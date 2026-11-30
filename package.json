@@ -45,14 +45,14 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@types/node": "catalog:",
-    "@typescript-eslint/parser": "^8.72.2",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vitest/eslint-plugin": "^1.6.28",
     "eslint": "^10.14.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
+    "lint-staged": "^17.6.2",
     "tsup": "catalog:",
     "tsx": "catalog:",
-    "turbo": "2.11.11",
+    "turbo": "2.11.13",
     "typescript": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
