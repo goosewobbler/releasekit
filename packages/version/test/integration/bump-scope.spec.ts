@@ -7,7 +7,7 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { executeCliCommand, runVersionJson } from '../utils/cli.js';
+import { executeCliCommand, runVersionEngine, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
@@ -73,6 +73,34 @@ describe('bump scope', () => {
 
     expect(versions['pkg-a']).toBe('2.0.0');
     expect(versions['pkg-b']).toBe('1.0.1');
+  });
+
+  it("should release a package with no tag of its own from its whole history, though another package's later tag is reachable", () => {
+    createRepo();
+    execSync('git tag -d pkg-b@v1.0.0', { cwd: tempDir });
+    commitTo('packages/pkg-b', 'feat', 'add a feature');
+    execSync('git tag pkg-a@v1.1.0', { cwd: tempDir });
+
+    expect(newVersions()).toEqual({ 'pkg-b': '1.1.0' });
+  });
+
+  it('should not bump a package with no commits in the range a PR preview reads, under the angular preset', () => {
+    createRepo({ version: { preset: 'angular' } });
+    commitTo('packages/pkg-a', 'fix', 'an earlier fix');
+    const base = execSync('git rev-parse HEAD', { cwd: tempDir, encoding: 'utf8' }).trim();
+    commitTo('packages/pkg-b', 'fix', 'the PR fix');
+
+    const output = runVersionEngine(tempDir, { baseRef: base });
+
+    expect(Object.fromEntries(output.updates.map((u) => [u.packageName, u.newVersion]))).toEqual({ 'pkg-b': '1.0.1' });
+  });
+
+  it('should not bump for commits that revert each other, under the angular preset', () => {
+    createRepo({ version: { preset: 'angular' } });
+    commitTo('packages/pkg-a', 'feat', 'add a feature');
+    execSync('git revert --no-edit HEAD', { cwd: tempDir });
+
+    expect(newVersions()).toEqual({});
   });
 
   it('should bump synced packages from every commit in the repo', () => {

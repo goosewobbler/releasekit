@@ -225,14 +225,17 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
 
   log(`Falling back to conventional commits`, 'debug');
   const currentVersion = current.version;
-  if (commits.count === 0) {
+  const range = await commits();
+  if (range.count === 0) {
     log(
       `No new commits found for ${name || 'project'}${latestTag ? ` since ${latestTag}` : ''}, skipping version bump`,
       'info',
     );
     return '';
   }
-  const releaseTypeFromCommits = createPreset(preset).recommendBump(commits.commits);
+  // Commits that all revert each other leave nothing to release, though angular's whatBump would still say patch.
+  const releaseTypeFromCommits =
+    range.commits.length > 0 ? createPreset(preset).recommendBump(range.commits) : undefined;
   log(`Conventional commits release type: ${releaseTypeFromCommits}`, 'debug');
   if (!releaseTypeFromCommits) {
     log(

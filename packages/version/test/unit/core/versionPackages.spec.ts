@@ -521,18 +521,16 @@ describe('versionPackages', () => {
         );
       });
 
-      it('should fall back to HEAD when baseRef cannot be resolved by git', async () => {
+      it('should fail when baseRef cannot be resolved by git', async () => {
         vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({
           exists: false,
           reachable: false,
           error: "Ref 'nonexistent-sha' not found in repository",
         });
 
-        await run({ ...defaultConfig, sync: true, baseRef: 'nonexistent-sha' });
-
-        expect(commitParser.readCommitRange).toHaveBeenCalledWith('/test/workspace', 'HEAD', 'conventionalcommits', [
-          '/test/workspace',
-        ]);
+        await expect(run({ ...defaultConfig, sync: true, baseRef: 'nonexistent-sha' })).rejects.toThrow(
+          "The base commit nonexistent-sha isn't in this checkout's history",
+        );
       });
 
       it('should create one tag per workspace package when packageSpecificTags is true', async () => {

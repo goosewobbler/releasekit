@@ -75,8 +75,6 @@ export interface VersionConfigBase {
   type?: ReleaseType;
   prereleaseIdentifier?: string;
   path?: string;
-  /** Pathspecs for the commits that bump this version, overriding `path`; empty means the whole repository. */
-  commitScope?: string[];
   name?: string;
   strictReachable?: boolean;
 }
@@ -174,6 +172,6 @@ export interface VersionOptions extends VersionConfigBase {
   latestTag: string;
   hasRealTag?: boolean;
   current: CurrentVersion;
-  /** The package's range, which an inferred bump reads. */
-  commits: CommitRange;
+  /** Reads the package's range, which only an inferred bump needs. */
+  commits: () => Promise<CommitRange>;
 }

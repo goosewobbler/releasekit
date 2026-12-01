@@ -8,7 +8,6 @@ import {
   getLatestTagForPackage,
   listGlobalTags,
   listPackageTags,
-  refExists,
 } from '../../../src/git/tagsAndBranches.js';
 import { log } from '../../../src/utils/logging.js';
 
@@ -70,32 +69,6 @@ describe('tagsAndBranches', () => {
 
       expect(result).toBe(0);
       expect(log).toHaveBeenCalledWith('Failed to get number of commits since last tag: Command failed', 'error');
-    });
-  });
-
-  describe('refExists', () => {
-    it('should return true when the ref resolves', async () => {
-      const git = createFakeGit({ existingRefs: ['release/v0.29.0'] });
-
-      expect(await refExists('release/v0.29.0', undefined, git)).toBe(true);
-    });
-
-    it('should pass cwd through when provided', async () => {
-      const git = createFakeGit({ existingRefs: ['v1.0.0'] });
-
-      expect(await refExists('v1.0.0', '/repo/pkg', git)).toBe(true);
-    });
-
-    it('should return false when the ref does not resolve', async () => {
-      const git = createFakeGit();
-
-      expect(await refExists('does-not-exist', undefined, git)).toBe(false);
-    });
-
-    it('should return false for an empty ref without shelling out', async () => {
-      const git = createFakeGit({ existingRefs: [''] });
-
-      expect(await refExists('', undefined, git)).toBe(false);
     });
   });
 

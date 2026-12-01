@@ -4,7 +4,12 @@ import type { Package } from '@manypkg/get-packages';
 import type { VersionChangelogEntry } from '@releasekit/core';
 import { shouldMatchPackageTargets, shouldProcessPackage } from '@releasekit/core';
 import semver from 'semver';
-import { changelogEntriesOf, extractRepoLevelChangelogEntries, readCommitRange } from '../changelog/commitParser.js';
+import {
+  type CommitRange,
+  changelogEntriesOf,
+  extractRepoLevelChangelogEntries,
+  readCommitRange,
+} from '../changelog/commitParser.js';
 import { checkUnreachableTags, getLatestTag, getLatestTagForPackage } from '../git/tagsAndBranches.js';
 import { updatePackageVersion } from '../package/packageManagement.js';
 import type { VersionRecord } from '../record/recordFile.js';
@@ -29,7 +34,7 @@ import {
 import { log } from '../utils/logging.js';
 import { checkManifestToBump, hasManifestToBump, updateNativeManifests } from '../utils/manifestUpdates.js';
 import { resolveVersionAction } from '../utils/versionAction.js';
-import { BaselineResolver, isGraduation } from './baselineResolver.js';
+import { type BaselineInput, BaselineResolver, isGraduation, type PackageBaseline } from './baselineResolver.js';
 import {
   expandTargetsForAtomicGroups,
   fallsBackToRepoTag,
@@ -37,7 +42,7 @@ import {
   type ResolvedGroup,
   resolveGroups,
 } from './groupResolution.js';
-import { computeGroup, type PackagePlan } from './groupVersion.js';
+import { computeGroup, type PackagePlan, type PlannedRange } from './groupVersion.js';
 import { calculateVersion } from './versionCalculator.js';
 import type { PackagesWithRoot } from './versionEngine.js';
 
@@ -216,6 +221,50 @@ function globalTag(ctx: RunContext, prefix: string | undefined): Promise<string>
   return tag;
 }
 
+const WHOLE_HISTORY: PackageBaseline = { revisionRange: 'HEAD', previousVersion: null, baselineUnreachable: false };
+
+/** Calls `fn` once, on first use. */
+function once<T>(fn: () => Promise<T>): () => Promise<T> {
+  let result: Promise<T> | undefined;
+  return () => {
+    result ??= fn();
+    return result;
+  };
+}
+
+/** Without a tag of its own a package's range is its whole history; a `baseRef` that can't be read fails the run. */
+async function resolveRange(
+  resolver: BaselineResolver,
+  baseRef: string | undefined,
+  input: BaselineInput,
+): Promise<PackageBaseline> {
+  if (!input.latestTag && !baseRef) {
+    return WHOLE_HISTORY;
+  }
+  const range = await resolver.resolve(input);
+  if (baseRef && range.baselineUnreachable) {
+    throw new Error(`The base commit ${baseRef} isn't in this checkout's history. Fetch it, or the full history.`);
+  }
+  return range;
+}
+
+async function readRange(
+  ctx: RunContext,
+  name: string | undefined,
+  dir: string,
+  revisionRange: string,
+  scope: string[],
+): Promise<CommitRange> {
+  try {
+    return await readCommitRange(dir, revisionRange, ctx.config.preset, scope);
+  } catch (error) {
+    throw new Error(
+      `Couldn't read the commits of ${name ?? 'the release'} (${revisionRange}): ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
+  }
+}
+
 /** A package's last release tag and the version it would bump to on its own. */
 async function planPackage(
   ctx: RunContext,
@@ -262,17 +311,19 @@ async function planPackage(
     repoRoot: ctx.repoRoot,
     ignorePaths: ctx.ignorePaths,
   });
-  const range = await ctx.resolver.resolve({
-    pkgDir: pkg.dir,
-    latestTag,
-    hasRealTag: latestTag !== '',
-    usedPackageSpecificTag,
-    globalTagPrefix: globalPrefix,
-    graduationName: name,
-    baselineTagPrefix: deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name),
-    formattedPrefix,
+  const load = once(async (): Promise<PlannedRange> => {
+    const range = await resolveRange(ctx.resolver, config.baseRef, {
+      pkgDir: pkg.dir,
+      latestTag,
+      hasRealTag: latestTag !== '',
+      usedPackageSpecificTag,
+      globalTagPrefix: globalPrefix,
+      graduationName: name,
+      baselineTagPrefix: deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name),
+      formattedPrefix,
+    });
+    return { range, commits: await readRange(ctx, name, pkg.dir, range.revisionRange, commitScope) };
   });
-  const commits = await readCommitRange(pkg.dir, range.revisionRange, config.preset, commitScope);
   const ownNext = await calculateVersion(config, {
     latestTag,
     versionPrefix: formattedPrefix,
@@ -281,7 +332,7 @@ async function planPackage(
     name,
     type: config.type,
     current,
-    commits,
+    commits: async () => (await load()).commits,
   });
 
   return {
@@ -290,8 +341,7 @@ async function planPackage(
     latestTag,
     usedPackageSpecificTag,
     globalPrefix,
-    range,
-    commits,
+    load,
     ownNext,
     changed: !!ownNext,
     commitScope,
@@ -360,6 +410,7 @@ async function collectEntries(
   const { pkg, latestTag } = plan;
   const name = pkg.packageJson.name;
   let sharedPackageEntries: ChangelogEntry[] | undefined;
+  const planned = await plan.load();
   const { revisionRange, previousVersion } = isGraduation(latestTag, version)
     ? await ctx.resolver.resolve({
         pkgDir: pkg.dir,
@@ -372,7 +423,7 @@ async function collectEntries(
         baselineTagPrefix: deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name),
         formattedPrefix,
       })
-    : plan.range;
+    : planned.range;
 
   if (!latestTag && !config.baseRef && !isCarry) {
     const currentVersion = pkg.packageJson.version;
@@ -393,9 +444,9 @@ async function collectEntries(
   }
 
   const commits =
-    revisionRange === plan.range.revisionRange
-      ? plan.commits
-      : await readCommitRange(pkg.dir, revisionRange, config.preset, plan.commitScope);
+    revisionRange === planned.range.revisionRange
+      ? planned.commits
+      : await readRange(ctx, name, pkg.dir, revisionRange, plan.commitScope);
   let entries = changelogEntriesOf(commits.commits);
 
   if (shared) {
@@ -702,8 +753,10 @@ async function releaseSyncGroup(
     baselineTagPrefix,
     formattedPrefix,
   };
-  const range = await baselineResolver.resolve(baselineInput);
-  const commits = await readCommitRange(repoRoot, range.revisionRange, config.preset, commitScope);
+  const load = once(async (): Promise<PlannedRange> => {
+    const range = await resolveRange(baselineResolver, config.baseRef, baselineInput);
+    return { range, commits: await readRange(ctx, mainPkgName, repoRoot, range.revisionRange, commitScope) };
+  });
   const nextVersion = await calculateVersion(config, {
     latestTag,
     versionPrefix: formattedPrefix,
@@ -712,7 +765,7 @@ async function releaseSyncGroup(
     name: versionSourceName,
     type: config.type,
     current: ctx.record.groupCurrent(packages.packages, config),
-    commits,
+    commits: async () => (await load()).commits,
   });
 
   if (!nextVersion) {
@@ -799,13 +852,14 @@ async function releaseSyncGroup(
   }
   log(`Updated ${updatedPackages.length} package(s) to version ${nextVersion}`, 'success');
 
+  const planned = await load();
   const { revisionRange, previousVersion } = isGraduation(latestTag, nextVersion)
     ? await baselineResolver.resolve({ ...baselineInput, nextVersion })
-    : range;
+    : planned.range;
   const changelogCommits =
-    revisionRange === range.revisionRange
-      ? commits
-      : await readCommitRange(repoRoot, revisionRange, config.preset, commitScope);
+    revisionRange === planned.range.revisionRange
+      ? planned.commits
+      : await readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope);
   let changelogEntries = changelogEntriesOf(changelogCommits.commits);
   if (changelogEntries.length === 0) {
     changelogEntries = [{ type: 'changed', description: `Update version to ${nextVersion}`, synthetic: true }];

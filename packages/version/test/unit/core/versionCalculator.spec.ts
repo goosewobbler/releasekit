@@ -3,11 +3,13 @@ import * as path from 'node:path';
 import type { ReleaseType } from 'semver';
 import semver from 'semver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CommitRange } from '../../../src/changelog/commitParser.js';
 import * as presets from '../../../src/core/presets.js';
 import { calculateVersion } from '../../../src/core/versionCalculator.js';
 import type { Config, CurrentVersion, VersionOptions } from '../../../src/types.js';
 import * as logging from '../../../src/utils/logging.js';
 import * as versionUtils from '../../../src/utils/versionUtils.js';
+import { rangeOf } from '../../utils/commitRange.js';
 
 vi.mock('../../../src/utils/logging.js');
 vi.mock('../../../src/utils/versionUtils.js');
@@ -19,9 +21,12 @@ vi.mock('semver');
 const released = (version: string): CurrentVersion => ({ version, recorded: true });
 const recommendBump = vi.fn<presets.ReleasePreset['recommendBump']>();
 
-type CalcOptions = Omit<VersionOptions, 'commits'> & Partial<Pick<VersionOptions, 'commits'>>;
+type CalcOptions = Omit<VersionOptions, 'commits'> & { commits?: CommitRange };
 const calc = (config: Config, options: CalcOptions) =>
-  calculateVersion(config, { commits: { count: 5, commits: [] }, ...options });
+  calculateVersion(config, {
+    ...options,
+    commits: async () => options.commits ?? rangeOf([{ type: 'fixed', description: 'x' }]),
+  });
 const firstRelease = (version: string): CurrentVersion => ({ version, recorded: false });
 
 describe('Version Calculator', () => {

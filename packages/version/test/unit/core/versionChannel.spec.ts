@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as presets from '../../../src/core/presets.js';
 import { calculateVersion } from '../../../src/core/versionCalculator.js';
 import type { Config, VersionOptions } from '../../../src/types.js';
+import { rangeOf } from '../../utils/commitRange.js';
 
 // These specs drive the real calculateVersion, semver and bumpVersion, stubbing only the commits' recommended bump,
 // so assertions check genuine output. versionCalculator.spec automocks versionUtils, which empties
@@ -28,7 +29,7 @@ const options = (overrides: Partial<VersionOptions> = {}): VersionOptions => ({
   path: '/repo/packages/pkg',
   name: 'my-pkg',
   current,
-  commits: { count: 3, commits: [] },
+  commits: async () => rangeOf([{ type: 'fixed', description: 'x' }]),
   ...overrides,
 });
 

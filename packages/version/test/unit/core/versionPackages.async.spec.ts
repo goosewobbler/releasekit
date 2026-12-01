@@ -356,17 +356,19 @@ describe('versionPackages (async)', () => {
       );
     });
 
-    it('should warn about the nearest reachable tag when a package has no prior tag but another tag is reachable', async () => {
+    it("should read a package's whole history when it has no tag, though another tag is reachable", async () => {
       vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
       vi.mocked(gitTags.getNearestReachableTag).mockResolvedValue('pkg-b@v1.0.0');
 
       await run({ packageSpecificTags: true }, [packageB]);
 
+      expect(commitParser.readCommitRange).toHaveBeenCalledWith('/path/to/package-b', 'HEAD', 'conventionalcommits', [
+        '/path/to/package-b',
+      ]);
       expect(logging.log).toHaveBeenCalledWith(
-        expect.stringContaining('No prior tag found for package-b — its changelog will start from pkg-b@v1.0.0'),
+        expect.stringContaining('No prior tag found for package-b — its changelog will include the full git history'),
         'warning',
       );
-      expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('full git history'), 'warning');
     });
 
     it('should not warn about a missing tag for a package that has one', async () => {
