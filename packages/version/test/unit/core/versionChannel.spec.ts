@@ -1,14 +1,12 @@
-import { Bumper, type BumperRecommendationResult } from 'conventional-recommended-bump';
 import type { ReleaseType } from 'semver';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as presets from '../../../src/core/presets.js';
 import { calculateVersion } from '../../../src/core/versionCalculator.js';
-import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import type { Config, VersionOptions } from '../../../src/types.js';
 
-// These specs drive the real calculateVersion, semver and bumpVersion, stubbing only git tag lookups and the
-// conventional-commit bumper, so assertions check genuine output. versionCalculator.spec automocks versionUtils,
-// which empties STANDARD_BUMP_TYPES and neuters this exact path.
-vi.mock('../../../src/git/tagsAndBranches.js');
+// These specs drive the real calculateVersion, semver and bumpVersion, stubbing only the commits' recommended bump,
+// so assertions check genuine output. versionCalculator.spec automocks versionUtils, which empties
+// STANDARD_BUMP_TYPES and neuters this exact path.
 
 let current: VersionOptions['current'] = { version: '0.1.0', recorded: false };
 
@@ -17,9 +15,10 @@ function baselineAt(version: string): void {
 }
 
 function inferredBump(releaseType: ReleaseType): void {
-  vi.spyOn(Bumper.prototype, 'config').mockReturnThis();
-  vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-  vi.spyOn(Bumper.prototype, 'bump').mockResolvedValue({ releaseType } as unknown as BumperRecommendationResult);
+  vi.spyOn(presets, 'createPreset').mockReturnValue({
+    parser: {},
+    recommendBump: () => releaseType as 'major' | 'minor' | 'patch',
+  });
 }
 
 const baseConfig: Partial<Config> = { preset: 'angular', versionPrefix: 'v' };
@@ -29,12 +28,8 @@ const options = (overrides: Partial<VersionOptions> = {}): VersionOptions => ({
   path: '/repo/packages/pkg',
   name: 'my-pkg',
   current,
+  commits: { count: 3, commits: [] },
   ...overrides,
-});
-
-beforeEach(() => {
-  vi.spyOn(gitTags, 'getCommitsLength').mockResolvedValue(3);
-  vi.spyOn(gitTags, 'refExists').mockResolvedValue(false);
 });
 
 afterEach(() => {

@@ -16,6 +16,7 @@ import type { Config } from '../../../src/types.js';
 import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
+import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
 const record = {
   current: (pkg: Package) => ({ version: pkg.packageJson.version, recorded: true }),
@@ -101,7 +102,8 @@ describe('versionPackages (async)', () => {
       JSON.stringify(allPackages.find((candidate) => String(p).startsWith(candidate.dir))?.packageJson ?? {}),
     );
 
-    vi.spyOn(commitParser, 'extractChangelogEntriesFromCommits').mockResolvedValue([]);
+    vi.spyOn(commitParser, 'readCommitRange').mockResolvedValue(rangeOf([]));
+    vi.spyOn(commitParser, 'changelogEntriesOf').mockImplementation(entriesOfRange);
     vi.spyOn(commitParser, 'extractRepoLevelChangelogEntries').mockResolvedValue([]);
   });
 
@@ -187,10 +189,11 @@ describe('versionPackages (async)', () => {
       expect(changelogFor('package-b')).toBeUndefined();
       expect(jsonOutput.setPackageUpdateTag).not.toHaveBeenCalledWith('package-b', expect.anything());
       // Checked before the changelog is built, so its repo-level entries don't reach sharedEntries.
-      expect(commitParser.extractChangelogEntriesFromCommits).not.toHaveBeenCalledWith(
+      expect(commitParser.extractRepoLevelChangelogEntries).not.toHaveBeenCalledWith(
         '/path/to/package-b',
         expect.anything(),
-        'conventionalcommits',
+        expect.anything(),
+        expect.anything(),
         expect.anything(),
       );
       expect(logging.log).toHaveBeenCalledWith(
@@ -471,8 +474,8 @@ describe('versionPackages (async)', () => {
     it('should emit repo-level entries as sharedEntries, not in individual package changelogs', async () => {
       const repoLevelEntry = { type: 'chore', description: 'Update CI workflow' };
       const pkgAEntry = { type: 'added', description: 'New feature in pkg-a' };
-      vi.mocked(commitParser.extractChangelogEntriesFromCommits).mockImplementation(async (dir) =>
-        dir.includes('package-a') ? [pkgAEntry] : [],
+      vi.mocked(commitParser.readCommitRange).mockImplementation(async (dir) =>
+        rangeOf(dir.includes('package-a') ? [pkgAEntry] : []),
       );
       vi.mocked(commitParser.extractRepoLevelChangelogEntries).mockResolvedValue([repoLevelEntry]);
 
@@ -661,17 +664,10 @@ describe('versionPackages (async)', () => {
       await expect(run({ strictReachable: true })).rejects.toBeInstanceOf(StrictReachableError);
     });
 
-    it('should still degrade a genuine changelog-extraction error to a minimal entry', async () => {
-      vi.mocked(commitParser.extractChangelogEntriesFromCommits).mockRejectedValue(new Error('git log failed'));
+    it('should fail the run when a range fails to read', async () => {
+      vi.mocked(commitParser.readCommitRange).mockRejectedValue(new Error('git log failed'));
 
-      await expect(run({ strictReachable: true })).resolves.toBeUndefined();
-      expect(logging.log).toHaveBeenCalledWith(
-        expect.stringContaining('Error extracting changelog entries'),
-        'warning',
-      );
-      expect(changelogFor('package-a')).toMatchObject({
-        entries: [{ type: 'changed', description: 'Update version to 1.1.0' }],
-      });
+      await expect(run()).rejects.toThrow('git log failed');
     });
   });
 });

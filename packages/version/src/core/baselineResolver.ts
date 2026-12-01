@@ -35,8 +35,8 @@ export interface BaselineInput {
   usedPackageSpecificTag: boolean;
   /** Overrides the run's `globalTagPrefix` with the prefix `latestTag` came from, when it isn't the package's own. */
   globalTagPrefix?: string;
-  /** Drives the prerelease→stable graduation floor. */
-  nextVersion: string;
+  /** Drives the prerelease→stable graduation floor; without it the range starts at `latestTag`. */
+  nextVersion?: string;
   /** Package name for the graduation stable-tag lookup (package-specific series). */
   graduationName?: string;
   /** Caller-derived baseline-tag prefix (`deriveBaselineTagPrefix`) for display-stripping `previousVersion`. */
@@ -54,6 +54,11 @@ export interface PackageBaseline {
   previousVersion: string | null;
   /** The package's own baseline ref was unreachable (shallow clone / unpushed / synthetic). */
   baselineUnreachable: boolean;
+}
+
+/** A stable release after the prerelease `latestTag`, whose changelog starts at the last stable tag instead. */
+export function isGraduation(latestTag: string, nextVersion: string | undefined): boolean {
+  return !!latestTag && !!nextVersion && isStableVersion(nextVersion) && !isStableTag(latestTag);
 }
 
 /**
@@ -77,7 +82,7 @@ export class BaselineResolver {
     // On graduation, aggregate the changelog from the last *stable* tag, not the prerelease `latestTag`
     // (which usually holds only the release-prep commit).
     let changelogBaseTag = latestTag;
-    if (hasRealTag && latestTag && isStableVersion(nextVersion) && !isStableTag(latestTag)) {
+    if (hasRealTag && isGraduation(latestTag, nextVersion)) {
       // Follow latestTag's source (package series vs global) - the other lookup returns '' here and
       // would over-include every commit.
       changelogBaseTag =

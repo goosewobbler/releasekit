@@ -18,6 +18,38 @@ export interface CommitWithHash {
   entry: ChangelogEntry;
 }
 
+export type ParsedCommit = Commit & { hash: string; message: string };
+
+/** A range's commits, newest first, parsed once for the bump, the changelog and the commit check. */
+export interface CommitRange {
+  /** Every commit git listed, before reverts were resolved. */
+  count: number;
+  /** The commits left once reverts are resolved. */
+  commits: ParsedCommit[];
+}
+
+/** `paths` are pathspecs, relative to `projectDir` or absolute. A git failure is thrown. */
+export async function readCommitRange(
+  projectDir: string,
+  revisionRange: string,
+  preset: Preset,
+  paths: string[] = ['.'],
+  git: Git = createGitCli(),
+): Promise<CommitRange> {
+  const output = await git.log({
+    range: revisionRange,
+    format: '%H|||%B---COMMIT_DELIMITER---',
+    extraArgs: ['--no-merges'],
+    paths,
+    cwd: projectDir,
+  });
+  return parseCommits(output, preset);
+}
+
+export function changelogEntriesOf(commits: ParsedCommit[]): ChangelogEntry[] {
+  return commits.flatMap((commit) => toChangelogEntry(commit.message, commit) ?? []);
+}
+
 export async function extractAllChangelogEntriesWithHash(
   projectDir: string,
   revisionRange: string,
@@ -90,7 +122,7 @@ export async function extractRepoLevelChangelogEntries(
   }
 }
 
-/** `paths` are pathspecs, relative to `projectDir` or absolute. */
+/** As {@link readCommitRange}, but a git failure is logged and gives no entries. */
 export async function extractChangelogEntriesFromCommits(
   projectDir: string,
   revisionRange: string,
@@ -99,15 +131,7 @@ export async function extractChangelogEntriesFromCommits(
   git: Git = createGitCli(),
 ): Promise<ChangelogEntry[]> {
   try {
-    const output = await git.log({
-      range: revisionRange,
-      format: '%H|||%B---COMMIT_DELIMITER---',
-      extraArgs: ['--no-merges'],
-      paths,
-      cwd: projectDir,
-    });
-
-    return parseLog(output, preset).map((c) => c.entry);
+    return changelogEntriesOf((await readCommitRange(projectDir, revisionRange, preset, paths, git)).commits);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
@@ -145,7 +169,7 @@ function parserFor(preset: Preset): CommitParser {
 }
 
 /** Parses `%H|||%B` log output, newest first, resolving reverts in the range. */
-function parseLog(output: string, preset: Preset): CommitWithHash[] {
+function parseCommits(output: string, preset: Preset): CommitRange {
   const commits = output.split('---COMMIT_DELIMITER---').flatMap((raw) => {
     const [hash, ...messageParts] = raw.split('|||');
     const message = messageParts.join('|||').trim();
@@ -154,8 +178,11 @@ function parseLog(output: string, preset: Preset): CommitWithHash[] {
     }
     return [Object.assign(parserFor(preset).parse(message), { hash: hash.trim(), message })];
   });
+  return { count: commits.length, commits: resolveReverts(commits, parserFor(preset)) };
+}
 
-  return resolveReverts(commits, parserFor(preset)).flatMap((commit) => {
+function parseLog(output: string, preset: Preset): CommitWithHash[] {
+  return parseCommits(output, preset).commits.flatMap((commit) => {
     const entry = toChangelogEntry(commit.message, commit);
     return entry ? [{ hash: commit.hash, entry }] : [];
   });

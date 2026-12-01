@@ -1,5 +1,6 @@
 import { type Preset, type VersionConfig, VersionConfigSchema, type VersionGroup } from '@releasekit/config';
 import type { ReleaseType } from 'semver';
+import type { CommitRange } from './changelog/commitParser.js';
 import { resolveTagTemplate } from './utils/formatting.js';
 
 /** `name` is the group's config key. */
@@ -169,8 +170,10 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
 }
 
 export interface VersionOptions extends VersionConfigBase {
-  /** Bounds the commits the bump reads. */
+  /** The tag the range starts after, for the re-run guard and logs. */
   latestTag: string;
   hasRealTag?: boolean;
   current: CurrentVersion;
+  /** The package's range, which an inferred bump reads. */
+  commits: CommitRange;
 }

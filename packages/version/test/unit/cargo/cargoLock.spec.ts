@@ -16,6 +16,7 @@ import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
 import type { Config } from '../../../src/types.js';
 import { enableJsonOutput, flushPendingWrites } from '../../../src/utils/jsonOutput.js';
+import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
 vi.mock('../../../src/git/tagVerification.js');
@@ -153,7 +154,8 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
     vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
     vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
-    vi.mocked(commitParser.extractChangelogEntriesFromCommits).mockResolvedValue([]);
+    vi.mocked(commitParser.readCommitRange).mockResolvedValue(rangeOf([]));
+    vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.extractRepoLevelChangelogEntries).mockResolvedValue([]);
 
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rk-cargo-lock-paths-')));

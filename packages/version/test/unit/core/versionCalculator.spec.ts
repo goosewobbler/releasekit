@@ -1,25 +1,27 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Bumper, type BumperRecommendationResult } from 'conventional-recommended-bump';
 import type { ReleaseType } from 'semver';
 import semver from 'semver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as presets from '../../../src/core/presets.js';
 import { calculateVersion } from '../../../src/core/versionCalculator.js';
-import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import type { Config, CurrentVersion, VersionOptions } from '../../../src/types.js';
 import * as logging from '../../../src/utils/logging.js';
 import * as versionUtils from '../../../src/utils/versionUtils.js';
 
-vi.mock('../../../src/git/tagsAndBranches.js');
 vi.mock('../../../src/utils/logging.js');
 vi.mock('../../../src/utils/versionUtils.js');
-vi.mock('conventional-recommended-bump');
 
 vi.mock('node:fs');
 vi.mock('node:path');
 vi.mock('semver');
 
 const released = (version: string): CurrentVersion => ({ version, recorded: true });
+const recommendBump = vi.fn<presets.ReleasePreset['recommendBump']>();
+
+type CalcOptions = Omit<VersionOptions, 'commits'> & Partial<Pick<VersionOptions, 'commits'>>;
+const calc = (config: Config, options: CalcOptions) =>
+  calculateVersion(config, { commits: { count: 5, commits: [] }, ...options });
 const firstRelease = (version: string): CurrentVersion => ({ version, recorded: false });
 
 describe('Version Calculator', () => {
@@ -31,8 +33,6 @@ describe('Version Calculator', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-
-    vi.spyOn(gitTags, 'getCommitsLength').mockResolvedValue(5);
 
     vi.spyOn(semver, 'prerelease').mockReturnValue(null);
 
@@ -191,12 +191,8 @@ describe('Version Calculator', () => {
       } as unknown as semver.SemVer;
     });
 
-    vi.spyOn(Bumper.prototype, 'bump').mockResolvedValue({
-      releaseType: 'patch' as const,
-      commits: [],
-      level: 0,
-      reason: 'test',
-    });
+    recommendBump.mockReturnValue('patch');
+    vi.spyOn(presets, 'createPreset').mockReturnValue({ parser: {}, recommendBump });
   });
 
   afterEach(() => {
@@ -207,14 +203,14 @@ describe('Version Calculator', () => {
     it('should apply bump to initial version when no tag exists', async () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.2.0');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         type: 'minor',
         versionPrefix: 'v',
         current: firstRelease('0.1.0'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('0.1.0', 'minor', undefined);
       expect(version).toBe('0.2.0');
@@ -230,7 +226,7 @@ describe('Version Calculator', () => {
       } as unknown as semver.SemVer);
 
       const config = { ...defaultConfig, stableOnly: true, type: 'minor' as const };
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         hasRealTag: false,
         type: 'minor',
@@ -240,7 +236,7 @@ describe('Version Calculator', () => {
         current: firstRelease('0.1.0-next.0'),
       };
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(version).toBe('0.1.0');
     });
@@ -256,7 +252,7 @@ describe('Version Calculator', () => {
         isPrerelease: true,
         prereleaseIdentifier: 'next',
       };
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         hasRealTag: false,
         type: 'major',
@@ -266,7 +262,7 @@ describe('Version Calculator', () => {
         current: firstRelease('1.0.0-rc.0'),
       };
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-rc.0', 'major', 'next');
       expect(version).toBe('1.0.0-next.0');
@@ -283,7 +279,7 @@ describe('Version Calculator', () => {
         isPrerelease: true,
         prereleaseIdentifier: 'next',
       };
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         hasRealTag: false,
         type: 'major',
@@ -293,7 +289,7 @@ describe('Version Calculator', () => {
         current: firstRelease('0.0.0'),
       };
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('0.0.0', 'major', 'next');
       expect(version).toBe('1.0.0-next.0');
@@ -318,7 +314,7 @@ describe('Version Calculator', () => {
     it('should warn but still apply the bump on a first-release stable manifest', async () => {
       stableFirstReleaseMocks();
       const config = { ...defaultConfig, stableOnly: true, type: 'major' as const };
-      const version = await calculateVersion(config as Config, stableFirstReleaseOptions);
+      const version = await calc(config as Config, stableFirstReleaseOptions);
       expect(version).toBe('2.0.0');
       expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
     });
@@ -326,7 +322,7 @@ describe('Version Calculator', () => {
     it('should abort a first-release stable-manifest bump under mismatchStrategy "error"', async () => {
       stableFirstReleaseMocks();
       const config = { ...defaultConfig, stableOnly: true, type: 'major' as const, mismatchStrategy: 'error' as const };
-      await expect(calculateVersion(config as Config, stableFirstReleaseOptions)).rejects.toThrow(
+      await expect(calc(config as Config, stableFirstReleaseOptions)).rejects.toThrow(
         /First-release version overshoot/,
       );
     });
@@ -334,7 +330,7 @@ describe('Version Calculator', () => {
     it('should apply the bump silently when allowFirstBump acknowledges it', async () => {
       stableFirstReleaseMocks();
       const config = { ...defaultConfig, stableOnly: true, type: 'major' as const, allowFirstBump: true };
-      const version = await calculateVersion(config as Config, stableFirstReleaseOptions);
+      const version = await calc(config as Config, stableFirstReleaseOptions);
       expect(version).toBe('2.0.0');
       expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
     });
@@ -347,7 +343,7 @@ describe('Version Calculator', () => {
         type: 'major' as const,
         mismatchStrategy: 'ignore' as const,
       };
-      const version = await calculateVersion(config as Config, stableFirstReleaseOptions);
+      const version = await calc(config as Config, stableFirstReleaseOptions);
       expect(version).toBe('2.0.0');
       expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
     });
@@ -355,7 +351,7 @@ describe('Version Calculator', () => {
 
   describe('Specified version type (explicit bump)', () => {
     it('should increment version based on specified type', async () => {
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         type: 'minor',
         versionPrefix: 'v',
@@ -364,7 +360,7 @@ describe('Version Calculator', () => {
 
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.1.0');
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'minor', undefined);
       expect(version).toBe('1.1.0');
@@ -376,14 +372,14 @@ describe('Version Calculator', () => {
       vi.spyOn(semver, 'prerelease').mockReturnValue(['next', 0]);
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0-next.0',
         type: 'major',
         versionPrefix: 'v',
         current: released('1.0.0-next.0'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-next.0', 'major', undefined);
       expect(version).toBe('2.0.0');
@@ -395,14 +391,14 @@ describe('Version Calculator', () => {
       vi.spyOn(semver, 'prerelease').mockReturnValue(['beta', 1]);
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.1.0');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0-beta.1',
         type: 'minor',
         versionPrefix: 'v',
         current: released('1.0.0-beta.1'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-beta.1', 'minor', undefined);
       expect(version).toBe('1.1.0');
@@ -414,21 +410,21 @@ describe('Version Calculator', () => {
       vi.spyOn(semver, 'prerelease').mockReturnValue(['alpha', 2]);
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0-alpha.2',
         type: 'patch',
         versionPrefix: 'v',
         current: released('1.0.0-alpha.2'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-alpha.2', 'patch', undefined);
       expect(version).toBe('1.0.1');
     });
 
     it('should still use prerelease identifiers when using prerelease bump types', async () => {
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         type: 'prerelease',
         versionPrefix: 'v',
@@ -438,14 +434,14 @@ describe('Version Calculator', () => {
 
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.0-alpha.1');
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'prerelease', 'alpha');
       expect(version).toBe('1.0.0-alpha.1');
     });
 
     it('should handle premajor bump type correctly', async () => {
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.3.0',
         type: 'premajor',
         versionPrefix: 'v',
@@ -455,7 +451,7 @@ describe('Version Calculator', () => {
 
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0-next.0');
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.3.0', 'premajor', 'next');
       expect(version).toBe('2.0.0-next.0');
@@ -469,7 +465,7 @@ describe('Version Calculator', () => {
         prereleaseIdentifier: 'next',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.3.0',
         versionPrefix: 'v',
         current: released('1.3.0'),
@@ -479,7 +475,7 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'normalizePrereleaseIdentifier').mockReturnValue('next');
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0-next.0');
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.3.0', 'major', 'next');
       expect(version).toBe('2.0.0-next.0');
@@ -493,7 +489,7 @@ describe('Version Calculator', () => {
         prereleaseIdentifier: 'next',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.3.0',
         versionPrefix: 'v',
         current: released('1.3.0'),
@@ -503,7 +499,7 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'normalizePrereleaseIdentifier').mockReturnValue('next');
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.4.0-next.0');
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.3.0', 'minor', 'next');
       expect(version).toBe('1.4.0-next.0');
@@ -517,7 +513,7 @@ describe('Version Calculator', () => {
         prereleaseIdentifier: 'next',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.3.1',
         versionPrefix: 'v',
         current: released('1.3.1'),
@@ -527,7 +523,7 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'normalizePrereleaseIdentifier').mockReturnValue('next');
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.3.2-next.0');
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.3.1', 'patch', 'next');
       expect(version).toBe('1.3.2-next.0');
@@ -535,163 +531,31 @@ describe('Version Calculator', () => {
   });
 
   describe('Conventional commits analysis', () => {
-    it('should call Bumper.commits with baseRef when config.baseRef is set', async () => {
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      const config = { ...defaultConfig, baseRef: 'deadbeef123' } as Config;
-      const options: VersionOptions = { latestTag: 'v1.0.0', versionPrefix: 'v', current: released('1.0.0') };
-
-      await calculateVersion(config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'deadbeef123' });
-    });
-
-    it('should bound the bumper to latestTag when baseRef is absent and the tag exists', async () => {
-      // Unbounded, conventional-recommended-bump scans the entire history and historical feats inflate the bump
-      // (a docs-only window bumps minor instead of patch).
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(true);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      const options: VersionOptions = { latestTag: 'v1.0.0', versionPrefix: 'v', current: released('1.0.0') };
-
-      await calculateVersion(defaultConfig as Config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'v1.0.0' });
-    });
-
-    it('should bound the bumper to a multi-segment baseline tag when baseRef is absent', async () => {
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(true);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.29.1');
-
-      const config = { ...defaultConfig, baselineTagTemplate: 'release/${prefix}${version}' } as Config;
-      const options: VersionOptions = {
-        latestTag: 'release/v0.29.0',
-        versionPrefix: 'v',
-        current: released('0.29.0'),
-      };
-
-      await calculateVersion(config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'release/v0.29.0' });
-    });
-
-    it('should leave the bumper unbounded when baseRef is absent and latestTag does not resolve', async () => {
-      // Falls back to unbounded rather than throwing, like the changelog path's rev-parse guard.
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(false);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      const options: VersionOptions = { latestTag: 'v1.0.0', versionPrefix: 'v', current: released('1.0.0') };
-
-      await calculateVersion(defaultConfig as Config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({});
-    });
-
-    it("should scan only the package directory's commits by default", async () => {
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(true);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      const options: VersionOptions = {
-        latestTag: 'v1.0.0',
-        versionPrefix: 'v',
-        path: '/repo/packages/a',
-        current: released('1.0.0'),
-      };
-
-      await calculateVersion(defaultConfig as Config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'v1.0.0', path: ['/repo/packages/a'] });
-    });
-
-    it('should scan and count commits within commitScope', async () => {
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(true);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-      const commitScope = ['/repo/packages/a', '/repo/crates/a', ':(exclude)/repo/packages/a/plugin'];
-
-      const options: VersionOptions = {
-        latestTag: 'v1.0.0',
-        versionPrefix: 'v',
-        path: '/repo/packages/a',
-        commitScope,
-        current: released('1.0.0'),
-      };
-
-      await calculateVersion(defaultConfig as Config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'v1.0.0', path: commitScope });
-      expect(gitTags.getCommitsLength).toHaveBeenCalledWith(commitScope, 'v1.0.0');
-    });
-
-    it('should scan the whole repository when commitScope is empty', async () => {
-      const commitsSpy = vi.spyOn(Bumper.prototype, 'commits').mockReturnThis();
-      vi.spyOn(gitTags, 'refExists').mockReturnValue(true);
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      const options: VersionOptions = {
-        latestTag: 'v1.0.0',
-        versionPrefix: 'v',
-        path: '/repo/packages/a',
-        commitScope: [],
-        current: released('1.0.0'),
-      };
-
-      await calculateVersion(defaultConfig as Config, options);
-
-      expect(commitsSpy).toHaveBeenCalledWith({ from: 'v1.0.0' });
-    });
-
-    it("should read a `type!:` header as breaking under angular, by the changelog's header rules", async () => {
-      const config = vi.spyOn(Bumper.prototype, 'config').mockReturnThis();
-      vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
-
-      await calculateVersion(defaultConfig as Config, {
-        latestTag: 'v1.0.0',
-        versionPrefix: 'v',
-        current: released('1.0.0'),
-      });
-
-      const breaking = config.mock.calls[0]?.[0]?.parser?.breakingHeaderPattern;
-      expect(breaking?.test('fix(core)!: drop the old flag')).toBe(true);
-      expect(breaking?.test('fix(parser): accept foo(x)!: y')).toBe(false);
-    });
-
     it('should use conventional commits when no type or branch pattern matches', async () => {
-      const config = vi.spyOn(Bumper.prototype, 'config').mockReturnThis();
-      vi.spyOn(Bumper.prototype, 'bump').mockResolvedValue({
-        releaseType: 'patch',
-      } as unknown as BumperRecommendationResult);
+      recommendBump.mockReturnValue('patch');
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
-      expect(Bumper.prototype.bump).toHaveBeenCalledWith(config.mock.calls[0]?.[0]?.whatBump);
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'patch', undefined);
       expect(version).toBe('1.0.1');
     });
 
     it('should return empty string if no commits since last tag', async () => {
-      vi.spyOn(gitTags, 'getCommitsLength').mockResolvedValue(0);
-      vi.spyOn(gitTags, 'refExists').mockResolvedValue(true);
-
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
+        commits: { count: 0, commits: [] },
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(version).toBe('');
       expect(logging.log).toHaveBeenCalledWith(
@@ -701,15 +565,15 @@ describe('Version Calculator', () => {
     });
 
     it('should return empty string if conventional-commits finds no relevant commits', async () => {
-      vi.spyOn(Bumper.prototype, 'bump').mockResolvedValue({} as unknown as BumperRecommendationResult);
+      recommendBump.mockReturnValue(undefined);
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(version).toBe('');
       expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('No relevant commits found'), 'info');
@@ -718,13 +582,13 @@ describe('Version Calculator', () => {
     it('should return initial version if no tags exist and conventional-commits suggests a type', async () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.0.1');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         versionPrefix: 'v',
         current: firstRelease('0.0.0'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(version).toBe('0.0.1');
     });
@@ -732,16 +596,14 @@ describe('Version Calculator', () => {
 
   describe('Pre-1.0 breaking changes (zeroMajor)', () => {
     function setupInferred(releaseType: ReleaseType): void {
-      vi.spyOn(Bumper.prototype, 'bump').mockResolvedValue({
-        releaseType,
-      } as unknown as BumperRecommendationResult);
+      recommendBump.mockReturnValue(releaseType as 'major' | 'minor' | 'patch');
     }
 
     it('should bump the 0.x minor for an inferred breaking change under the default (0.24.0 -> 0.25.0)', async () => {
       setupInferred('major');
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.25.0');
 
-      const version = await calculateVersion(defaultConfig as Config, {
+      const version = await calc(defaultConfig as Config, {
         latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
@@ -755,7 +617,7 @@ describe('Version Calculator', () => {
       setupInferred('major');
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
-      const version = await calculateVersion(defaultConfig as Config, {
+      const version = await calc(defaultConfig as Config, {
         latestTag: 'v1.2.0',
         versionPrefix: 'v',
         current: released('1.2.0'),
@@ -770,7 +632,7 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.0');
 
       const config = { ...defaultConfig, zeroMajor: 'strict' } as Config;
-      const version = await calculateVersion(config, {
+      const version = await calc(config, {
         latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
@@ -784,7 +646,7 @@ describe('Version Calculator', () => {
     it('should NOT downgrade an explicit major bump pre-1.0 (specifiedType: major on 0.24.0 -> 1.0.0)', async () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.0');
 
-      const version = await calculateVersion(defaultConfig as Config, {
+      const version = await calc(defaultConfig as Config, {
         latestTag: 'v0.24.0',
         type: 'major',
         versionPrefix: 'v',
@@ -799,7 +661,7 @@ describe('Version Calculator', () => {
       setupInferred('minor');
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.25.0');
 
-      const version = await calculateVersion(defaultConfig as Config, {
+      const version = await calc(defaultConfig as Config, {
         latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
@@ -815,7 +677,7 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.25.0-next.0');
 
       const config = { ...defaultConfig, isPrerelease: true, prereleaseIdentifier: 'next' } as Config;
-      const version = await calculateVersion(config, {
+      const version = await calc(config, {
         latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
@@ -829,33 +691,17 @@ describe('Version Calculator', () => {
 
   describe('Error handling', () => {
     it('should rethrow errors during conventional bump calculation', async () => {
-      vi.spyOn(Bumper.prototype, 'bump').mockRejectedValue(new Error('Failed to analyze commits'));
+      recommendBump.mockImplementation(() => {
+        throw new Error('Failed to analyze commits');
+      });
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
 
-      await expect(calculateVersion(defaultConfig as Config, options)).rejects.toThrow('Failed to analyze commits');
-
-      expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('Failed to calculate version'), 'error');
-    });
-
-    it('should return initial version if error includes "No names found"', async () => {
-      const error = new Error('No names found, cannot describe anything');
-      vi.spyOn(Bumper.prototype, 'bump').mockRejectedValue(error);
-
-      const options: VersionOptions = {
-        latestTag: 'v1.0.0',
-        versionPrefix: 'v',
-        current: released('1.0.0'),
-      };
-
-      const version = await calculateVersion(defaultConfig as Config, options);
-
-      expect(version).toBe('0.1.0');
-      expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('No tags found'), 'info');
+      await expect(calc(defaultConfig as Config, options)).rejects.toThrow('Failed to analyze commits');
     });
   });
 
@@ -929,7 +775,7 @@ describe('Version Calculator', () => {
     it('should apply bump to manifest version for first release with explicit bump', async () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         type: 'major',
         versionPrefix: 'v',
@@ -937,7 +783,7 @@ describe('Version Calculator', () => {
         current: firstRelease('1.0.0-beta.1'),
       };
 
-      const version = await calculateVersion(defaultConfig as Config, options);
+      const version = await calc(defaultConfig as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-beta.1', 'major', undefined);
       expect(version).toBe('2.0.0');
@@ -951,14 +797,14 @@ describe('Version Calculator', () => {
         type: 'major',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         versionPrefix: 'v',
         path: '/test/path',
         current: firstRelease('1.0.0-next.0'),
       };
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-next.0', 'major', undefined);
       expect(version).toBe('2.0.0');
     });
@@ -972,14 +818,14 @@ describe('Version Calculator', () => {
         type: 'patch',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: '',
         versionPrefix: 'v',
         path: '/test/path',
         current: firstRelease('1.0.0'),
       };
 
-      const version = await calculateVersion(config as Config, options);
+      const version = await calc(config as Config, options);
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'patch', undefined);
       expect(version).toBe('1.0.1');
     });
@@ -994,14 +840,14 @@ describe('Version Calculator', () => {
           type: 'patch',
         };
 
-        const options: VersionOptions = {
+        const options: CalcOptions = {
           latestTag: 'v1.0.0',
           versionPrefix: 'v',
           path: '/test',
           current: released('1.0.0'),
         };
 
-        const result = await calculateVersion(config as Config, options);
+        const result = await calc(config as Config, options);
 
         expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'patch', undefined);
         expect(result).toBe('1.0.1');
@@ -1015,7 +861,7 @@ describe('Version Calculator', () => {
           isPrerelease: true,
         };
 
-        const options: VersionOptions = {
+        const options: CalcOptions = {
           latestTag: 'v1.0.0',
           versionPrefix: 'v',
           path: '/test',
@@ -1024,7 +870,7 @@ describe('Version Calculator', () => {
 
         vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1-next.0');
 
-        const result = await calculateVersion(config as Config, options);
+        const result = await calc(config as Config, options);
 
         expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0', 'patch', 'next');
         expect(result).toBe('1.0.1-next.0');
@@ -1037,7 +883,7 @@ describe('Version Calculator', () => {
           type: 'patch',
         };
 
-        const options: VersionOptions = {
+        const options: CalcOptions = {
           latestTag: 'v1.0.0-next.0',
           versionPrefix: 'v',
           path: '/test',
@@ -1047,7 +893,7 @@ describe('Version Calculator', () => {
         vi.spyOn(semver, 'prerelease').mockReturnValue(['next', 0]);
         vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.0');
 
-        const result = await calculateVersion(config as Config, options);
+        const result = await calc(config as Config, options);
 
         expect(versionUtils.bumpVersion).toHaveBeenCalledWith('1.0.0-next.0', 'patch', undefined);
         expect(result).toBe('1.0.0');
@@ -1062,7 +908,7 @@ describe('Version Calculator', () => {
         stableOnly: true,
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0-next.6',
         versionPrefix: 'v',
         path: '/test',
@@ -1077,7 +923,7 @@ describe('Version Calculator', () => {
         prerelease: ['next', 6],
       } as unknown as semver.SemVer);
 
-      const result = await calculateVersion(config as Config, options);
+      const result = await calc(config as Config, options);
 
       expect(result).toBe('1.0.0');
       expect(versionUtils.bumpVersion).not.toHaveBeenCalled();
@@ -1089,7 +935,7 @@ describe('Version Calculator', () => {
         stableOnly: true,
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v2.0.0',
         versionPrefix: 'v',
         path: '/test',
@@ -1098,7 +944,7 @@ describe('Version Calculator', () => {
 
       vi.spyOn(semver, 'prerelease').mockReturnValue(null);
 
-      const result = await calculateVersion(config as Config, options);
+      const result = await calc(config as Config, options);
 
       expect(result).toBe('');
       expect(versionUtils.bumpVersion).not.toHaveBeenCalled();
@@ -1111,7 +957,7 @@ describe('Version Calculator', () => {
         type: 'minor',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v2.0.0',
         versionPrefix: 'v',
         path: '/test',
@@ -1120,7 +966,7 @@ describe('Version Calculator', () => {
 
       vi.spyOn(semver, 'prerelease').mockReturnValue(null);
 
-      const result = await calculateVersion(config as Config, options);
+      const result = await calc(config as Config, options);
 
       expect(versionUtils.bumpVersion).toHaveBeenCalledWith('2.0.0', 'minor', undefined);
       expect(result).toBe('2.1.0');
@@ -1133,7 +979,7 @@ describe('Version Calculator', () => {
         type: 'minor',
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.0.0-next.6',
         versionPrefix: 'v',
         path: '/test',
@@ -1148,7 +994,7 @@ describe('Version Calculator', () => {
         prerelease: ['next', 6],
       } as unknown as semver.SemVer);
 
-      const result = await calculateVersion(config as Config, options);
+      const result = await calc(config as Config, options);
 
       expect(result).toBe('1.0.0');
       expect(versionUtils.bumpVersion).not.toHaveBeenCalled();
@@ -1160,11 +1006,12 @@ describe('Version Calculator', () => {
         stableOnly: true,
       };
 
-      const options: VersionOptions = {
+      const options: CalcOptions = {
         latestTag: 'v1.1.0-beta.3',
         versionPrefix: 'v',
         path: '/test',
         current: released('1.1.0-beta.3'),
+        commits: { count: 0, commits: [] },
       };
 
       vi.spyOn(semver, 'prerelease').mockReturnValue(['beta', 3]);
@@ -1174,9 +1021,8 @@ describe('Version Calculator', () => {
         patch: 0,
         prerelease: ['beta', 3],
       } as unknown as semver.SemVer);
-      vi.spyOn(gitTags, 'getCommitsLength').mockResolvedValue(0);
 
-      const result = await calculateVersion(config as Config, options);
+      const result = await calc(config as Config, options);
 
       expect(result).toBe('1.1.0');
       expect(versionUtils.bumpVersion).not.toHaveBeenCalled();
