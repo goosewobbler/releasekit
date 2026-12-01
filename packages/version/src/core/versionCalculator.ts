@@ -220,7 +220,10 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
   const currentVersion = current.version;
   const range = await commits();
   if (range.count === 0) {
-    log(`No new commits found for ${name || 'project'} in ${range.revisionRange}, skipping version bump`, 'info');
+    log(
+      `No new commits found for ${name || 'project'} in ${range.revisionRange === 'HEAD' ? 'its whole history' : range.revisionRange}, skipping version bump`,
+      'info',
+    );
     return '';
   }
   // Commits that all revert each other leave nothing to release, though angular's whatBump would still say patch.
@@ -228,7 +231,10 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
     range.commits.length > 0 ? createPreset(preset).recommendBump(range.commits) : undefined;
   log(`Conventional commits release type: ${releaseTypeFromCommits}`, 'debug');
   if (!releaseTypeFromCommits) {
-    log(`No relevant commits found for ${name || 'project'} in ${range.revisionRange}, skipping version bump`, 'info');
+    log(
+      `No relevant commits found for ${name || 'project'} in ${range.revisionRange === 'HEAD' ? 'its whole history' : range.revisionRange}, skipping version bump`,
+      'info',
+    );
     return '';
   }
 

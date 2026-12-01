@@ -64,7 +64,8 @@ export function isGraduation(latestTag: string, nextVersion: string | undefined)
 /**
  * Owns the changelog floor: which `<tag>..HEAD` range a package's changelog is collected from and
  * whether that baseline is reachable (the per-package floor, B), plus the repo-level shared floor (C).
- * Both bound an unreachable baseline by the nearest reachable tag - never full history except in a fresh repo. See `CONTEXT.md` for the three baseline notions.
+ * Both bound an unreachable baseline by the nearest reachable tag. A package without a tag of its own doesn't come here:
+ * its range is its whole history. See `CONTEXT.md` for the three baseline notions.
  *
  * Constructed once per version run so the shared floor is computed once and reused across packages.
  */

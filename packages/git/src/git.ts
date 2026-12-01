@@ -18,8 +18,8 @@ import type {
 
 const DEFAULT_PUSH_TIMEOUT_MS = 120_000;
 
-/** Git can emit a lot on a big `log`. */
-const MAX_BUFFER = 1024 * 1024 * 10;
+/** A package's range can be the whole history of a large repo, read with each commit's message. */
+const MAX_BUFFER = 1024 * 1024 * 256;
 
 interface RunResult {
   stdout: string;
