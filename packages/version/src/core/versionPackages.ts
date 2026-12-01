@@ -171,7 +171,7 @@ async function createContext(
     ignorePaths: label === 'group',
     resolver,
     // A lone root package owns no directory, so every commit would read as project-wide.
-    ...(shared && shared.packageOwnedDirs.length > 0 ? { shared } : {}),
+    ...(shared && (shared.packageOwnedDirs.length > 0 || shared.sharedPackageDirs.length > 0) ? { shared } : {}),
   };
 }
 
