@@ -168,7 +168,7 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
 }
 
 export interface VersionOptions extends VersionConfigBase {
-  /** The tag the range starts after, for the re-run guard and logs. */
+  /** The package's last release tag, for the re-run guard. */
   latestTag: string;
   hasRealTag?: boolean;
   current: CurrentVersion;

@@ -3,7 +3,7 @@ import type { CommitRange, ParsedCommit } from '../../src/changelog/commitParser
 
 /** A range whose commits stand in for the changelog entries they give, read back by {@link entriesOfRange}. */
 export function rangeOf(entries: VersionChangelogEntry[]): CommitRange {
-  return { count: entries.length, commits: entries as unknown as ParsedCommit[] };
+  return { revisionRange: 'HEAD', count: entries.length, commits: entries as unknown as ParsedCommit[] };
 }
 
 export function entriesOfRange(commits: ParsedCommit[]): VersionChangelogEntry[] {

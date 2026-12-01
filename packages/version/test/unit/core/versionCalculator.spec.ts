@@ -557,14 +557,14 @@ describe('Version Calculator', () => {
         latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
-        commits: { count: 0, commits: [] },
+        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [] },
       };
 
       const version = await calc(defaultConfig as Config, options);
 
       expect(version).toBe('');
       expect(logging.log).toHaveBeenCalledWith(
-        'No new commits found for project since v1.0.0, skipping version bump',
+        'No new commits found for project in v1.0.0..HEAD, skipping version bump',
         'info',
       );
     });
@@ -1016,7 +1016,7 @@ describe('Version Calculator', () => {
         versionPrefix: 'v',
         path: '/test',
         current: released('1.1.0-beta.3'),
-        commits: { count: 0, commits: [] },
+        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [] },
       };
 
       vi.spyOn(semver, 'prerelease').mockReturnValue(['beta', 3]);

@@ -75,23 +75,11 @@ describe('BaselineResolver.resolve', () => {
     await expect(promise).rejects.toThrow(/not reachable/);
   });
 
-  it('should not throw under strictReachable when baseRef is set (baseRef takes precedence)', async () => {
+  it('should fail on an unreachable baseRef, even without strictReachable, not borrow the nearest tag', async () => {
     vi.mocked(verifyTag).mockResolvedValue(unreachable);
-    const result = await new BaselineResolver(makeOpts({ strictReachable: true, baseRef: 'abc123' })).resolve(
-      makeInput(),
+    await expect(new BaselineResolver(makeOpts({ baseRef: 'abc123' })).resolve(makeInput())).rejects.toThrow(
+      "The base commit abc123 isn't in this checkout's history",
     );
-    expect(result.revisionRange).toBe('HEAD');
-    expect(result.baselineUnreachable).toBe(true);
-    expect(getNearestReachableTag).not.toHaveBeenCalled();
-  });
-
-  it('should keep the full-history fallback for an unreachable baseRef, not the nearest-reachable floor', async () => {
-    // baseRef scopes the run to a PR's commits, a different intent from the tag floor, so it never borrows the
-    // nearest tag.
-    vi.mocked(verifyTag).mockResolvedValue(unreachable);
-    const result = await new BaselineResolver(makeOpts({ baseRef: 'abc123' })).resolve(makeInput());
-    expect(result.revisionRange).toBe('HEAD');
-    expect(result.baselineUnreachable).toBe(true);
     expect(getNearestReachableTag).not.toHaveBeenCalled();
   });
 

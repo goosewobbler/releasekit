@@ -64,8 +64,7 @@ export function isGraduation(latestTag: string, nextVersion: string | undefined)
 /**
  * Owns the changelog floor: which `<tag>..HEAD` range a package's changelog is collected from and
  * whether that baseline is reachable (the per-package floor, B), plus the repo-level shared floor (C).
- * Both bound an unreachable or untagged baseline by the nearest reachable tag - never full history
- * except in a fresh repo. See `CONTEXT.md` for the three baseline notions.
+ * Both bound an unreachable baseline by the nearest reachable tag - never full history except in a fresh repo. See `CONTEXT.md` for the three baseline notions.
  *
  * Constructed once per version run so the shared floor is computed once and reused across packages.
  */
@@ -109,16 +108,10 @@ export class BaselineResolver {
             `To allow fallback to all commits, set strictReachable to false.`,
         );
       } else if (baseRef) {
-        // baseRef scopes a PR, not a release, so the nearest-reachable floor doesn't apply (as in
-        // `sharedFloor`) and an unreachable one falls back to full history.
-        log(
-          `Baseline ref '${baseForRange}' could not be verified from HEAD (${verification.error}) — generating ` +
-            `the changelog from ALL history instead of since the last release. The ref is likely missing from the ` +
-            `checkout (shallow clone, or never pushed). Fetch/push the ref to make it available in this checkout.`,
-          'warning',
+        // baseRef scopes a PR, not a release, so the nearest-reachable floor doesn't apply.
+        throw new Error(
+          `The base commit ${baseForRange} isn't in this checkout's history (${verification.error}). Fetch it, or the full history.`,
         );
-        revisionRange = 'HEAD';
-        baselineUnreachable = true;
       } else {
         revisionRange = await this.nearestReachableRange();
         baselineUnreachable = true;

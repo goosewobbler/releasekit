@@ -223,7 +223,6 @@ function globalTag(ctx: RunContext, prefix: string | undefined): Promise<string>
 
 const WHOLE_HISTORY: PackageBaseline = { revisionRange: 'HEAD', previousVersion: null, baselineUnreachable: false };
 
-/** Calls `fn` once, on first use. */
 function once<T>(fn: () => Promise<T>): () => Promise<T> {
   let result: Promise<T> | undefined;
   return () => {
@@ -232,7 +231,7 @@ function once<T>(fn: () => Promise<T>): () => Promise<T> {
   };
 }
 
-/** Without a tag of its own a package's range is its whole history; a `baseRef` that can't be read fails the run. */
+/** Without a tag of its own, a package's range is its whole history. */
 async function resolveRange(
   resolver: BaselineResolver,
   baseRef: string | undefined,
@@ -241,11 +240,7 @@ async function resolveRange(
   if (!input.latestTag && !baseRef) {
     return WHOLE_HISTORY;
   }
-  const range = await resolver.resolve(input);
-  if (baseRef && range.baselineUnreachable) {
-    throw new Error(`The base commit ${baseRef} isn't in this checkout's history. Fetch it, or the full history.`);
-  }
-  return range;
+  return resolver.resolve(input);
 }
 
 async function readRange(
@@ -492,7 +487,8 @@ async function recordRelease(
   plan: PackagePlan,
   version: string,
   tag: string,
-  isCarry: boolean,
+  /** Collected before any write, as reading the range can fail. */
+  { entries, revisionRange, previousVersion, sharedPackageEntries }: PackageEntries,
 ): Promise<void> {
   const { config, formattedPrefix } = ctx;
   const name = plan.pkg.packageJson.name;
@@ -505,12 +501,6 @@ async function recordRelease(
   });
   setPackageUpdateAction(name, action, reason);
 
-  const { entries, revisionRange, previousVersion, sharedPackageEntries } = await collectEntries(
-    ctx,
-    plan,
-    version,
-    isCarry,
-  );
   addChangelogData({
     packageName: name,
     version,
@@ -544,9 +534,10 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   }
 
   const version = plan.ownNext;
+  const entries = await collectEntries(ctx, plan, version, false);
   bumpManifests(ctx, pkg, version);
   const tag = formatTag(version, ctx.formattedPrefix, name, config.tagTemplate, config.packageSpecificTags);
-  await recordRelease(ctx, plan, version, tag, false);
+  await recordRelease(ctx, plan, version, tag, entries);
   log(
     config.dryRun
       ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
@@ -614,10 +605,12 @@ async function versionGroup(
     'info',
   );
 
+  const versionOf = (plan: PackagePlan) => (group.sync === 'independent' ? plan.ownNext : groupVersion);
+  const entries = await Promise.all(releasing.map((plan) => collectEntries(ctx, plan, versionOf(plan), !plan.changed)));
   const released: ReleasedPackage[] = [];
-  for (const plan of releasing) {
+  for (const [i, plan] of releasing.entries()) {
     const name = plan.pkg.packageJson.name;
-    const version = group.sync === 'independent' ? plan.ownNext : groupVersion;
+    const version = versionOf(plan);
 
     if (group.sync !== 'independent' && semver.valid(plan.baseline) && semver.lt(plan.baseline, version)) {
       const singleMajorBump = semver.inc(plan.baseline, 'major') ?? plan.baseline;
@@ -637,7 +630,7 @@ async function versionGroup(
     // Always package-specific so each member's release is individually addressable.
     const tag = formatTag(version, ctx.formattedPrefix, name, config.tagTemplate, true);
     setPackageUpdateGroup(name, group.name);
-    await recordRelease(ctx, plan, version, tag, !plan.changed);
+    await recordRelease(ctx, plan, version, tag, entries[i]);
     released.push({ name, version });
     log(
       config.dryRun
@@ -773,6 +766,20 @@ async function releaseSyncGroup(
     return undefined;
   }
 
+  // Before any write, as reading the range can fail.
+  const planned = await load();
+  const { revisionRange, previousVersion } = isGraduation(latestTag, nextVersion)
+    ? await baselineResolver.resolve({ ...baselineInput, nextVersion })
+    : planned.range;
+  const changelogCommits =
+    revisionRange === planned.range.revisionRange
+      ? planned.commits
+      : await readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope);
+  let changelogEntries = changelogEntriesOf(changelogCommits.commits);
+  if (changelogEntries.length === 0) {
+    changelogEntries = [{ type: 'changed', description: `Update version to ${nextVersion}`, synthetic: true }];
+  }
+
   const updatedPackages: string[] = [];
   const processedPaths = new Set<string>();
 
@@ -851,19 +858,6 @@ async function releaseSyncGroup(
     return undefined;
   }
   log(`Updated ${updatedPackages.length} package(s) to version ${nextVersion}`, 'success');
-
-  const planned = await load();
-  const { revisionRange, previousVersion } = isGraduation(latestTag, nextVersion)
-    ? await baselineResolver.resolve({ ...baselineInput, nextVersion })
-    : planned.range;
-  const changelogCommits =
-    revisionRange === planned.range.revisionRange
-      ? planned.commits
-      : await readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope);
-  let changelogEntries = changelogEntriesOf(changelogCommits.commits);
-  if (changelogEntries.length === 0) {
-    changelogEntries = [{ type: 'changed', description: `Update version to ${nextVersion}`, synthetic: true }];
-  }
 
   const workspaceNames = updatedPackages.filter((n) => n !== 'root');
   const repoUrl = readRepoUrl(mainPkgPath) ?? (versionSourcePath ? readRepoUrl(versionSourcePath) : null);

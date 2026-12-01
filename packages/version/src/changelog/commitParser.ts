@@ -22,6 +22,7 @@ export type ParsedCommit = Commit & { hash: string; message: string };
 
 /** A range's commits, newest first, parsed once for the bump, the changelog and the commit check. */
 export interface CommitRange {
+  revisionRange: string;
   /** Every commit git listed, before reverts were resolved. */
   count: number;
   /** The commits left once reverts are resolved. */
@@ -43,7 +44,7 @@ export async function readCommitRange(
     paths,
     cwd: projectDir,
   });
-  return parseCommits(output, preset);
+  return { revisionRange, ...parseCommits(output, preset) };
 }
 
 export function changelogEntriesOf(commits: ParsedCommit[]): ChangelogEntry[] {
@@ -169,7 +170,7 @@ function parserFor(preset: Preset): CommitParser {
 }
 
 /** Parses `%H|||%B` log output, newest first, resolving reverts in the range. */
-function parseCommits(output: string, preset: Preset): CommitRange {
+function parseCommits(output: string, preset: Preset): Omit<CommitRange, 'revisionRange'> {
   const commits = output.split('---COMMIT_DELIMITER---').flatMap((raw) => {
     const [hash, ...messageParts] = raw.split('|||');
     const message = messageParts.join('|||').trim();

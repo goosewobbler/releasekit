@@ -4,7 +4,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { executeCliCommand, runVersionEngine, runVersionJson } from '../utils/cli.js';
@@ -93,6 +93,17 @@ describe('bump scope', () => {
     const output = runVersionEngine(tempDir, { baseRef: base });
 
     expect(Object.fromEntries(output.updates.map((u) => [u.packageName, u.newVersion]))).toEqual({ 'pkg-b': '1.0.1' });
+  });
+
+  it("should fail a run whose base commit isn't in the checkout before it bumps a manifest", () => {
+    createRepo();
+    commitTo('packages/pkg-a', 'fix', 'a fix');
+    const missing = '0123456789abcdef0123456789abcdef01234567';
+
+    expect(() => runVersionEngine(tempDir, { baseRef: missing, bump: 'minor', dryRun: false })).toThrow(
+      "isn't in this checkout's history",
+    );
+    expect(JSON.parse(readFileSync(join(tempDir, 'packages/pkg-a/package.json'), 'utf8')).version).toBe('1.0.0');
   });
 
   it('should not bump for commits that revert each other, under the angular preset', () => {
