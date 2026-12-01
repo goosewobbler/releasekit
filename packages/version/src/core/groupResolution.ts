@@ -124,11 +124,6 @@ export function resolveGroups(config: Config, packages: Package[]): GroupResolut
   };
 }
 
-/**
- * Drives strategy selection. `sync: true` stays on the sync strategy rather than the group engine: its
- * single-shared-tag / `monorepo`-changelog / root-bump output is depended on by standing-PR manifests
- * and downstream consumers.
- */
 export function hasExplicitGroups(config: Pick<Config, 'groups'>): boolean {
   return Object.keys(config.groups ?? {}).length > 0;
 }
@@ -136,6 +131,14 @@ export function hasExplicitGroups(config: Pick<Config, 'groups'>): boolean {
 /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
 export function isGroupMode(config: Pick<Config, 'sync' | 'groups'>): boolean {
   return !config.sync && hasExplicitGroups(config);
+}
+
+/** An async monorepo's packages don't fall back to the repo's latest tag, which is another package's release. */
+export function fallsBackToRepoTag(
+  config: Pick<Config, 'groups' | 'baselineTagTemplate'>,
+  packageCount: number,
+): boolean {
+  return hasExplicitGroups(config) || packageCount === 1 || !!config.baselineTagTemplate;
 }
 
 /**

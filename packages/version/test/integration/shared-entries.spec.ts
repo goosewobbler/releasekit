@@ -3,13 +3,14 @@
  * Requires `pnpm build` in @releasekit/version first.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runVersionJson } from '../utils/cli.js';
-import { createConventionalCommit } from '../utils/git.js';
+import { createConventionalCommit, initGitRepo } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
-import { cleanupTempDir } from '../utils/tempFixture.js';
+import { cleanupTempDir, symlinkNodeModules } from '../utils/tempFixture.js';
 import { createWorkspaceRepo } from '../utils/workspace.js';
 
 let tempDir: string;
@@ -42,6 +43,20 @@ describe('shared entries', () => {
     const output = runVersionJson(tempDir);
     const shared = Object.fromEntries((output.sharedEntries ?? []).map((e) => [e.description, e.sharedPackage]));
     expect(shared).toEqual({ 'fix the shared core': true, 'document the repo': undefined });
+  });
+
+  it('should record no project-wide entries for a lone package at the repo root', () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), 'rk-shared-entries-')));
+    createPackageJson(tempDir, 'my-app');
+    writeFileSync(join(tempDir, 'releasekit.config.json'), JSON.stringify({ version: { sync: false } }));
+    symlinkNodeModules(tempDir);
+    initGitRepo(tempDir);
+    createConventionalCommit(tempDir, 'feat', 'add a feature');
+
+    const output = runVersionJson(tempDir);
+
+    expect(output.updates.map((u) => u.packageName)).toEqual(['my-app']);
+    expect(output.sharedEntries ?? []).toEqual([]);
   });
 
   it("should record each package's shared-package entries from its own range, leaving out its own commits", () => {
