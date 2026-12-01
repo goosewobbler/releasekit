@@ -425,12 +425,8 @@ async function collectEntries(
     const suggestedTag = currentVersion
       ? formatTag(currentVersion, formattedPrefix, name, config.tagTemplate, config.packageSpecificTags)
       : undefined;
-    const scope =
-      revisionRange === 'HEAD'
-        ? 'include the full git history'
-        : `start from ${revisionRange.replace(/\.\.HEAD$/, '')}`;
     log(
-      `No prior tag found for ${name} — its changelog will ${scope}.` +
+      `No prior tag found for ${name} — its changelog will include the full git history.` +
         (suggestedTag
           ? ` Create a baseline tag to scope it: git tag ${suggestedTag} <release-sha> && git push origin ${suggestedTag}`
           : ''),
@@ -468,7 +464,8 @@ async function collectEntries(
       }).scope.filter((dir) => dir !== shared.workspaceRoot);
       const packageEntries = await extractRepoLevelChangelogEntries(
         pkg.dir,
-        revisionRange,
+        // A package with no tag of its own reads its whole history, so it takes the project-wide floor.
+        revisionRange === 'HEAD' ? sharedRevisionRange : revisionRange,
         config.preset,
         [...shared.packageOwnedDirs, ...ownDirs],
         shared.sharedPackageDirs,

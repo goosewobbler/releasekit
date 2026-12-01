@@ -225,12 +225,16 @@ async function resolvePRBase(
   const mergeBase = baseRef
     ? `HEAD has no merge base with ${remotes.map((name) => `${name}/${baseRef}`).join(' or ')} (not fetched, or the history is too shallow)`
     : 'the event names no base branch';
+  // On a PR-head checkout base.sha can be newer than where the PR branched. The engine fails on a base outside HEAD's
+  // history, so without a merge base the preview isn't scoped at all.
+  const eventBase = await createGitCli().mergeBase('HEAD', pr.base.sha, projectDir);
   warn(
-    `Could not find this PR's base commit: ${mergeRef}, and ${mergeBase}. The preview scopes from where HEAD meets pull_request.base.sha, which can lag the base branch and count commits merged there as this PR's.`,
+    `Could not find this PR's base commit: ${mergeRef}, and ${mergeBase}. ` +
+      (eventBase
+        ? "The preview scopes from where HEAD meets pull_request.base.sha, which can lag the base branch and count commits merged there as this PR's."
+        : "HEAD doesn't meet pull_request.base.sha either, so the preview counts every unreleased commit on the base branch, not just the PR's own."),
   );
-  // On a PR-head checkout base.sha can be newer than where the PR branched, and the version engine reads a base
-  // outside HEAD's history as "all history".
-  return (await createGitCli().mergeBase('HEAD', pr.base.sha, projectDir)) ?? pr.base.sha;
+  return eventBase ?? undefined;
 }
 
 /** A fork's or out-of-date `origin/<base>` gives a merge base older than `base.sha`. */

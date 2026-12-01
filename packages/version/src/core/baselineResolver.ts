@@ -14,7 +14,7 @@ export interface BaselineResolverOptions {
   tagTemplate?: string;
   packageSpecificTags: boolean;
   strictReachable: boolean;
-  /** Advisory standing-PR base SHA. Overrides the floor and never throws under strictReachable. */
+  /** Advisory standing-PR base SHA. Overrides the floor; one that isn't in HEAD's history fails the run. */
   baseRef?: string;
   sharedFloorCwd?: string;
   /**
@@ -47,7 +47,7 @@ export interface BaselineInput {
 
 export interface PackageBaseline {
   /** `<floor>..HEAD`, floored by the package's own baseline when reachable, else by the nearest
-   *  reachable tag; `'HEAD'` only when the repo has no reachable tag at all (fresh repo). */
+   *  reachable tag; `'HEAD'` when the repo has no reachable tag at all (fresh repo). */
   revisionRange: string;
   /** `null` when the package's own baseline is unreachable/absent - a nearest-reachable floor tag is
    *  noise (often another package's), not this package's predecessor, so it isn't claimed. */

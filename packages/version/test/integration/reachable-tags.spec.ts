@@ -2,10 +2,9 @@
  * Runs the built CLI against a temp git repo with a tag on a branch HEAD can't reach.
  * Requires `pnpm build` in @releasekit/version first.
  */
-import { execSync, spawnSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { VersionOutput } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { executeCliCommand, readVersionOutput, runVersionEngine, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
