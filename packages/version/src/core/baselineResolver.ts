@@ -33,7 +33,7 @@ export interface BaselineInput {
   /** Whether `latestTag` is a real git tag (vs. a manifest-fallback synthetic tag, or empty). */
   hasRealTag: boolean;
   usedPackageSpecificTag: boolean;
-  /** The prefix `latestTag` was found by when it isn't the package's own, if not the run's `globalTagPrefix`. */
+  /** Overrides the run's `globalTagPrefix` with the prefix `latestTag` came from, when it isn't the package's own. */
   globalTagPrefix?: string;
   /** Drives the prerelease→stable graduation floor. */
   nextVersion: string;

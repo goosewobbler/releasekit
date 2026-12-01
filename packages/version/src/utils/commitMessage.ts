@@ -8,9 +8,9 @@ export interface ReleasedPackage {
 const PLACEHOLDER = /\$\{(?:version|packageName|scope)\}/;
 
 /**
- * The release commit's message. A template with placeholders gets `${packageName}` as the released names and
- * `${version}` as the first released version. One without them is followed by the names and the shared version, or by
- * each `name@version` when the versions differ.
+ * A template with placeholders gets `${packageName}` as the released names and `${version}` as the first released
+ * version. One without them is followed by the names and the shared version, or by each `name@version` when the
+ * versions differ.
  */
 export function formatReleaseCommitMessage(
   template: string,

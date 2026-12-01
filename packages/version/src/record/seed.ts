@@ -62,8 +62,8 @@ async function syncLookup(config: Config, packages: Package[], root: string): Pr
 }
 
 /**
- * Mirrors a version run's lookup for a package versioned on its own or in a group: its own tag, else the repo's where
- * the run falls back to it. With `baselineTagTemplate` set, only the baseline tags are read.
+ * Mirrors planPackage's lookup: its own tag, else the repo's latest where fallsBackToRepoTag allows. With
+ * `baselineTagTemplate` set, only baseline tags are read.
  */
 async function packageLookup(config: Config, pkg: Package, repoTagFallback: boolean): Promise<ReleaseLookup> {
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);

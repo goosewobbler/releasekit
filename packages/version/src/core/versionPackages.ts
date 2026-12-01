@@ -54,7 +54,10 @@ export function strategyLabel(config: Pick<Config, 'sync' | 'groups'>): Strategy
   return hasExplicitGroups(config) ? 'group' : 'async';
 }
 
-/** Where project-wide entries come from. Only async releases record them (groups: https://github.com/goosewobbler/releasekit/issues/1004). */
+/**
+ * Where project-wide entries come from. Only async releases record them; groups don't yet:
+ * https://github.com/goosewobbler/releasekit/issues/1004
+ */
 interface SharedEntryScopes {
   workspaceRoot: string;
   packageOwnedDirs: string[];
@@ -81,8 +84,7 @@ const DEFAULT_COMMIT_MESSAGE = 'chore: release';
 const SYNC_COMMIT_MESSAGE = 'chore: release ${packageName} v${version}';
 
 /**
- * Versions the run's packages. Each group releases together; every other package releases on its own. `sync: true` is
- * one fixed group of every package, released with one changelog, a shared tag and the root manifests bumped.
+ * Each group releases together, and every other package on its own. `sync: true` is one fixed group of every package.
  */
 export async function versionPackages(
   config: Config,
@@ -97,7 +99,8 @@ export async function versionPackages(
 
   const ctx = await createContext(config, packages, record, label);
   const resolution = resolveGroups(config, packages.packages);
-  // Discovery already applied the targets in sync mode.
+  // Discovery applied the targets in sync mode, except alongside groups:
+  // https://github.com/goosewobbler/releasekit/issues/1111
   const expanded = label === 'sync' ? [] : expandTargetsForAtomicGroups(resolution, targets).targets;
   const targeted = (pkg: Package): boolean =>
     expanded.length === 0 || shouldMatchPackageTargets(pkg.packageJson.name, expanded);
@@ -333,7 +336,7 @@ interface PackageEntries {
   sharedPackageEntries?: ChangelogEntry[];
 }
 
-/** A package's changelog entries since its last release, and in async mode the project-wide entries it brings. */
+/** A package's changelog entries since its last release and, in async mode, the project-wide entries in its range. */
 async function collectEntries(
   ctx: RunContext,
   plan: PackagePlan,
@@ -433,7 +436,6 @@ async function collectEntries(
   return { entries, revisionRange, previousVersion, ...(sharedPackageEntries ? { sharedPackageEntries } : {}) };
 }
 
-/** Records a released package's tag, action, changelog and baseline tag. */
 async function recordRelease(
   ctx: RunContext,
   plan: PackagePlan,
@@ -503,7 +505,7 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   return { name, version };
 }
 
-/** Releases a declared group's changed members, or all of a fixed group's members, at the group's version. */
+/** Releases a declared group's changed members, or every member of a fixed group. */
 async function versionGroup(
   ctx: RunContext,
   group: ResolvedGroup,
@@ -647,8 +649,7 @@ async function releaseSyncGroup(
     log(`No valid package path found, using current working directory: ${mainPkgPath}`, 'warning');
   }
 
-  // With `baselineTagTemplate` set the baseline lookup above is authoritative - a consumer-facing
-  // package tag may have been moved off the branch.
+  // With `baselineTagTemplate` set, only the baseline lookup above counts.
   let usedPackageSpecificTag = false;
   if (versionSourceName && !config.baselineTagTemplate) {
     const packageSpecificTag = await getLatestTagForPackage(versionSourceName, formattedPrefix, {

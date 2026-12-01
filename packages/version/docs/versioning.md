@@ -354,7 +354,7 @@ Each declared group releases together, and every other package releases on its o
 
 *(Note: This mode relies heavily on monorepo tooling and structure, like `pnpm workspaces` and correctly configured package dependencies.)*
 
--   **Behaviour (Default - No `-t` flag):** Every package, including the only one in a single-package repo, is versioned on its own. The tool analyzes commits to determine which specific packages within the monorepo have changed since the last relevant commit/tag.
+-   **Behaviour (Default - No `-t` flag):** Each package is versioned on its own, and a single-package repo runs in this mode too. The tool analyzes commits to determine which specific packages within the monorepo have changed since the last relevant commit/tag.
     -   It calculates an appropriate version bump **independently for each changed package** based on the commits affecting that package.
     -   Only the `package.json` files of the changed packages are updated.
     -   A **single commit** is created grouping all the version bumps, using the commit message template, and each updated package gets its own tag.

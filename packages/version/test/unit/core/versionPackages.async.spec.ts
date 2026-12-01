@@ -407,8 +407,7 @@ describe('versionPackages (async)', () => {
     });
 
     it('should classify against the full workspace, not the release set, so a non-releasing package does not leak into shared', async () => {
-      // package-b's dir must still count as a package dir, so a commit touching only package-b is attributed to it
-      // (absent here), not dumped into shared.
+      // package-b isn't releasing, but a commit touching only it is still package-b's, not shared.
       await run(
         {
           allWorkspacePackages: [

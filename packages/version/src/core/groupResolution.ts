@@ -133,10 +133,7 @@ export function isGroupMode(config: Pick<Config, 'sync' | 'groups'>): boolean {
   return !config.sync && hasExplicitGroups(config);
 }
 
-/**
- * Whether a package without a tag of its own falls back to the repo's latest tag. An async monorepo's packages don't:
- * another package's release tag isn't theirs.
- */
+/** An async monorepo's packages don't fall back to the repo's latest tag, which is another package's release. */
 export function fallsBackToRepoTag(
   config: Pick<Config, 'groups' | 'baselineTagTemplate'>,
   packageCount: number,

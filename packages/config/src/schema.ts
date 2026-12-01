@@ -123,7 +123,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .boolean()
     .default(true)
     .describe(
-      'Version every package in lockstep, as one fixed group: one version and one changelog and tag (one per package with packageSpecificTags), with the root manifests bumped too. It overrides version.groups, with a warning; set false to use them.',
+      'Version every package in lockstep as one fixed group: one version, one changelog and one tag (one of each per package with packageSpecificTags), with the root manifests bumped too. Overrides version.groups, with a warning; set false to use groups.',
     ),
   groups: z
     .record(z.string(), VersionGroupSchema)

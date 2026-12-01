@@ -161,7 +161,7 @@ describe('versionPackages', () => {
       };
       await run(config);
 
-      // isRoot on the root package.json is a sync fingerprint group mode never produces.
+      // Only a sync release passes isRoot for the root package.json.
       expect(packageManagement.updatePackageVersion).toHaveBeenCalledWith(rootPackagePath, '1.1.0', undefined, {
         isRoot: true,
       });
