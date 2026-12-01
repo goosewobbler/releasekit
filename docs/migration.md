@@ -253,6 +253,11 @@ diagnostic output.
 
 ## Upgrading ReleaseKit
 
+### Ranges come from the version record
+
+- Each package counts its commits after the one its `releasekit.versions.json` entry records, not after its last tag. A commit that changes the record counts nothing, so commit a hand edit of the record on its own.
+- `version.strictReachable` is removed; a config that sets it fails to load. A shallow clone fails the version step anyway.
+
 ### `CHANGELOG.md` is LLM-free
 
 `CHANGELOG.md` no longer contains the LLM summary, categories, rewritten entries or `notes.releaseNotes.links`

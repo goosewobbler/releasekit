@@ -6,20 +6,20 @@ import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
 import { versionPackages } from '../../../src/core/versionPackages.js';
-import { StrictReachableError } from '../../../src/errors/strictReachableError.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
 import * as pubHandler from '../../../src/pub/pubHandler.js';
 import type { VersionRecord } from '../../../src/record/recordFile.js';
-import type { Config } from '../../../src/types.js';
+import type { Config, CurrentVersion } from '../../../src/types.js';
 import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
+let currents: Record<string, CurrentVersion> = {};
 const record = {
-  current: (pkg: Package) => ({ version: pkg.packageJson.version, recorded: true }),
+  current: (pkg: Package) => currents[pkg.packageJson.name] ?? { version: pkg.packageJson.version, recorded: true },
 } as unknown as VersionRecord;
 
 vi.mock('../../../src/package/packageManagement.js');
@@ -30,7 +30,6 @@ vi.mock('../../../src/utils/formatting.js', () => ({
   formatVersionPrefix: vi.fn(),
   formatTag: vi.fn(),
   deriveBaselineTagPrefix: vi.fn(),
-  displayTag: vi.fn(),
 }));
 vi.mock('../../../src/utils/jsonOutput.js');
 vi.mock('../../../src/core/versionCalculator.js');
@@ -40,7 +39,6 @@ vi.mock('../../../src/pub/pubHandler.js');
 
 const ROOT = '/path/to';
 const TAG_TEMPLATE = '${prefix}${version}';
-const BASELINE_TAG_TEMPLATE = 'release/${prefix}${version}';
 
 function pkg(name: string, version = '1.0.0'): Package {
   return { dir: `${ROOT}/${name}`, packageJson: { name, version } } as Package;
@@ -76,6 +74,7 @@ function changelogFor(name: string) {
 
 describe('versionPackages (async)', () => {
   beforeEach(() => {
+    currents = {};
     vi.resetAllMocks();
     vi.mocked(cargoHandler.isVersionedCrate).mockReturnValue(true);
     vi.mocked(pubHandler.isReleasablePubspec).mockReturnValue(true);
@@ -91,11 +90,6 @@ describe('versionPackages (async)', () => {
     vi.mocked(formatting.formatVersionPrefix).mockImplementation((prefix) => prefix);
     vi.mocked(formatting.formatTag).mockImplementation((version, prefix) => `${prefix}${version}`);
     vi.mocked(formatting.deriveBaselineTagPrefix).mockReturnValue(undefined);
-    vi.mocked(formatting.displayTag).mockImplementation((tag, baselineTagPrefix, formattedPrefix) =>
-      baselineTagPrefix && tag.startsWith(baselineTagPrefix)
-        ? `${formattedPrefix}${tag.slice(baselineTagPrefix.length)}`
-        : tag,
-    );
 
     vi.mocked(fs.existsSync).mockImplementation((p) => String(p).endsWith('package.json'));
     vi.mocked(fs.readFileSync).mockImplementation((p) =>
@@ -104,6 +98,8 @@ describe('versionPackages (async)', () => {
 
     vi.spyOn(commitParser, 'readCommitRange').mockResolvedValue(rangeOf([]));
     vi.spyOn(commitParser, 'changelogEntriesOf').mockImplementation(entriesOfRange);
+    vi.spyOn(commitParser, 'uncountedMerges').mockResolvedValue([]);
+    vi.spyOn(commitParser, 'recordCommits').mockResolvedValue(new Set());
     vi.spyOn(commitParser, 'extractRepoLevelChangelogEntries').mockResolvedValue([]);
   });
 
@@ -255,128 +251,87 @@ describe('versionPackages (async)', () => {
     });
   });
 
-  describe('changelog baseline', () => {
-    it('should read only the repo baseline tags and strip their prefix from previousVersion', async () => {
-      vi.mocked(formatting.deriveBaselineTagPrefix).mockImplementation((template) =>
-        template === BASELINE_TAG_TEMPLATE ? 'release/v' : undefined,
+  describe('ranges from the record', () => {
+    const released = (version: string, extra: Partial<CurrentVersion> = {}): CurrentVersion => ({
+      version,
+      recorded: true,
+      at: 'abc123',
+      ...extra,
+    });
+    const readRange = (range: string) =>
+      expect(commitParser.readCommitRange).toHaveBeenCalledWith(
+        packageA.dir,
+        range,
+        'conventionalcommits',
+        expect.anything(),
+        expect.anything(),
       );
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('release/v1.0.0');
 
-      await run({ baselineTagTemplate: BASELINE_TAG_TEMPLATE }, [packageA]);
+    beforeEach(() => {
+      vi.mocked(formatting.formatTag).mockImplementation((version) => `v${version}`);
+    });
 
+    it('should count commits after the one its last release was computed at, reading no tags', async () => {
+      currents = { 'package-a': released('1.0.0') };
+
+      await run({}, [packageA]);
+
+      readRange('abc123..HEAD');
+      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'v1.0.0', revisionRange: 'abc123..HEAD' });
       expect(gitTags.getLatestTagForPackage).not.toHaveBeenCalled();
-      expect(gitTags.getLatestTag).toHaveBeenCalledWith('release/v');
+      expect(gitTags.getLatestTag).not.toHaveBeenCalled();
+    });
+
+    it('should count a graduation from its last stable release', async () => {
+      currents = { 'package-a': released('1.1.0-next.2', { lastStable: { version: '1.0.0', at: 'def456' } }) };
+      vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0');
+
+      await run({}, [packageA]);
+
+      readRange('def456..HEAD');
+      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'v1.0.0', revisionRange: 'def456..HEAD' });
+    });
+
+    it('should count a graduation with no stable release from its whole history', async () => {
+      currents = { 'package-a': released('1.1.0-next.2') };
+      vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0');
+
+      await run({}, [packageA]);
+
+      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'v1.1.0-next.2', revisionRange: 'HEAD' });
+    });
+
+    it('should keep a prerelease on the range since its last prerelease', async () => {
+      currents = { 'package-a': released('1.1.0-next.2', { lastStable: { version: '1.0.0', at: 'def456' } }) };
+      vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0-next.3');
+
+      await run({}, [packageA]);
+
       expect(changelogFor('package-a')).toMatchObject({
-        previousVersion: 'v1.0.0',
-        revisionRange: 'release/v1.0.0..HEAD',
+        previousVersion: 'v1.1.0-next.2',
+        revisionRange: 'abc123..HEAD',
       });
-      // Same baseline as the changelog, in consumer-facing display form.
-      expect(jsonOutput.setPackageUpdatePreviousVersion).toHaveBeenCalledWith('package-a', 'v1.0.0');
     });
 
-    it('should record a baseline tag when baselineTagTemplate is set', async () => {
-      vi.mocked(formatting.formatTag).mockImplementation((version, prefix, _name, template) =>
-        template === BASELINE_TAG_TEMPLATE ? `release/${prefix}${version}` : `${prefix}${version}`,
-      );
-
-      await run({ baselineTagTemplate: BASELINE_TAG_TEMPLATE }, [packageA]);
-
-      expect(jsonOutput.addBaselineTag).toHaveBeenCalledWith('release/v1.1.0');
-      expect(jsonOutput.addTag).toHaveBeenCalledWith('v1.1.0');
-    });
-
-    it('should warn and omit previousVersion when the baseline tag is unreachable', async () => {
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('v1.0.0');
-      // Resolves as a ref but can't be verified from HEAD (shallow clone / unpushed tag).
-      vi.mocked(tagVerification.verifyTag).mockResolvedValue({ exists: false, reachable: false, error: 'not found' });
+    it('should count a package with no entry from its whole history, with a warning', async () => {
+      currents = { 'package-a': { version: '1.0.0', recorded: false } };
 
       await run({}, [packageA]);
 
-      expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('could not be verified from HEAD'), 'warning');
-      // Omitted so the changelog doesn't claim an undiffed baseline.
+      readRange('HEAD');
       expect(changelogFor('package-a')).toMatchObject({ previousVersion: null, revisionRange: 'HEAD' });
-    });
-
-    it('should aggregate the changelog from the last stable tag when a prerelease graduates', async () => {
-      // The prerelease tag's range would hold only the release-prep commit.
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('package-a@v1.1.0-next.0');
-      vi.mocked(gitTags.getLatestStableTagForPackage).mockResolvedValue('package-a@v1.0.0');
-
-      await run({ packageSpecificTags: true }, [packageA]);
-
-      expect(gitTags.getLatestStableTagForPackage).toHaveBeenCalled();
-      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'package-a@v1.0.0' });
-    });
-
-    it('should not use the stable base when releasing a prerelease', async () => {
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('package-a@v1.1.0-next.0');
-      vi.mocked(gitTags.getLatestStableTagForPackage).mockResolvedValue('package-a@v1.0.0');
-      vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0-next.1');
-
-      await run({ packageSpecificTags: true }, [packageA]);
-
-      expect(gitTags.getLatestStableTagForPackage).not.toHaveBeenCalled();
-      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'package-a@v1.1.0-next.0' });
-    });
-
-    it('should graduate against the repo stable tag when packageSpecificTags is off', async () => {
-      vi.mocked(formatting.deriveBaselineTagPrefix).mockImplementation((template, prefix) =>
-        template === TAG_TEMPLATE ? prefix : undefined,
-      );
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('v1.1.0-next.0');
-      vi.mocked(gitTags.getLatestStableTag).mockResolvedValue('v1.0.0');
-
-      await run({ packageSpecificTags: false }, [packageB]);
-
-      expect(gitTags.getLatestStableTag).toHaveBeenCalledWith('v');
-      expect(gitTags.getLatestStableTagForPackage).not.toHaveBeenCalled();
-      expect(changelogFor('package-b')).toMatchObject({ previousVersion: 'v1.0.0' });
-    });
-
-    it('should graduate against the repo stable tag when packageSpecificTags is on but the package has no tags', async () => {
-      // The stable base must follow latestTag to the repo's tags: the empty package series would include every commit.
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('v1.1.0-next.0');
-      vi.mocked(gitTags.getLatestStableTag).mockResolvedValue('v1.0.0');
-
-      await run({ packageSpecificTags: true }, [packageB]);
-
-      expect(gitTags.getLatestStableTag).toHaveBeenCalled();
-      expect(gitTags.getLatestStableTagForPackage).not.toHaveBeenCalled();
-      expect(changelogFor('package-b')).toMatchObject({ previousVersion: 'v1.0.0' });
-    });
-
-    it('should warn about full git history when a package has no prior tag and no reachable baseline', async () => {
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-
-      await run({ packageSpecificTags: true }, [packageB]);
-
       expect(logging.log).toHaveBeenCalledWith(
-        expect.stringContaining('No prior tag found for package-b — its changelog will include the full git history'),
+        expect.stringContaining('package-a has no entry in releasekit.versions.json'),
         'warning',
       );
     });
 
-    it("should read a package's whole history when it has no tag, though another tag is reachable", async () => {
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-      vi.mocked(gitTags.getNearestReachableTag).mockResolvedValue('pkg-b@v1.0.0');
+    it("should count a PR preview's commits from its base", async () => {
+      currents = { 'package-a': released('1.0.0') };
 
-      await run({ packageSpecificTags: true }, [packageB]);
+      await run({ baseRef: 'base789' }, [packageA]);
 
-      expect(commitParser.readCommitRange).toHaveBeenCalledWith('/path/to/package-b', 'HEAD', 'conventionalcommits', [
-        '/path/to/package-b',
-      ]);
-      expect(logging.log).toHaveBeenCalledWith(
-        expect.stringContaining('No prior tag found for package-b — its changelog will include the full git history'),
-        'warning',
-      );
-    });
-
-    it('should not warn about a missing tag for a package that has one', async () => {
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('package-a@v1.0.0');
-
-      await run({}, [packageA]);
-
-      expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('No prior tag found'), 'warning');
+      expect(changelogFor('package-a')).toMatchObject({ revisionRange: 'base789..HEAD' });
     });
   });
 
@@ -556,63 +511,6 @@ describe('versionPackages (async)', () => {
     });
   });
 
-  describe('tag lookup', () => {
-    it("should use the package's own tag when it has one", async () => {
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('package-a@v1.0.0');
-
-      await run({}, [packageA]);
-
-      expect(gitTags.getLatestTagForPackage).toHaveBeenCalledWith('package-a', 'v', {
-        tagTemplate: TAG_TEMPLATE,
-        packageSpecificTags: undefined,
-      });
-      expect(gitTags.getLatestTag).not.toHaveBeenCalled();
-      expect(calculator.calculateVersion).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ latestTag: 'package-a@v1.0.0' }),
-      );
-    });
-
-    it("should fall back to the repo's latest tag with the tag template's prefix", async () => {
-      vi.mocked(formatting.deriveBaselineTagPrefix).mockImplementation((template, prefix) =>
-        template === TAG_TEMPLATE ? prefix : undefined,
-      );
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('v0.9.0');
-
-      await run({}, [packageA]);
-
-      expect(gitTags.getLatestTag).toHaveBeenCalledWith('v');
-      expect(calculator.calculateVersion).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ latestTag: 'v0.9.0' }),
-      );
-      expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'v0.9.0', revisionRange: 'v0.9.0..HEAD' });
-    });
-
-    it("should fall back to the repo's latest tag of any prefix with packageSpecificTags", async () => {
-      vi.mocked(formatting.deriveBaselineTagPrefix).mockImplementation((template, prefix) =>
-        template === TAG_TEMPLATE ? prefix : undefined,
-      );
-
-      await run({ packageSpecificTags: true }, [packageA]);
-
-      expect(gitTags.getLatestTag).toHaveBeenCalledWith(undefined);
-    });
-
-    it('should version from the record as a first release when there is no tag at all', async () => {
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-
-      await run({}, [packageA]);
-
-      expect(calculator.calculateVersion).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ latestTag: '', current: { version: '1.0.0', recorded: true } }),
-      );
-      expect(jsonOutput.setPackageUpdateAction).toHaveBeenCalledWith('package-a', 'first-release', expect.any(String));
-      expect(jsonOutput.addTag).toHaveBeenCalledWith('v1.1.0');
-    });
-  });
-
   describe('custom tag formats', () => {
     it('should use the tagTemplate for tag creation', async () => {
       vi.mocked(formatting.formatTag).mockReturnValue('release/v1.1.0');
@@ -624,7 +522,7 @@ describe('versionPackages (async)', () => {
         'v',
         'package-a',
         'release/${prefix}${version}',
-        undefined,
+        false,
       );
       expect(jsonOutput.addTag).toHaveBeenCalledWith('release/v1.1.0');
     });
@@ -639,33 +537,16 @@ describe('versionPackages (async)', () => {
       expect(jsonOutput.addTag).toHaveBeenCalledWith('package-a/v1.1.0');
     });
 
-    it('should use the formatted versionPrefix in tags and lookups', async () => {
+    it('should use the formatted versionPrefix in tags', async () => {
       vi.mocked(formatting.formatVersionPrefix).mockReturnValue('ver');
 
       await run({ versionPrefix: 'ver/' }, [packageA]);
 
-      expect(gitTags.getLatestTagForPackage).toHaveBeenCalledWith('package-a', 'ver', expect.anything());
       expect(jsonOutput.addTag).toHaveBeenCalledWith('ver1.1.0');
     });
   });
 
-  // Both tests share strictReachable:true so the only variable is the error type.
-  describe('strictReachable (#372)', () => {
-    beforeEach(() => {
-      // A real tag so the resolver verifies the baseline.
-      vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('v1.0.0');
-    });
-
-    it('should abort the run with a StrictReachableError when the baseline is unreachable', async () => {
-      vi.mocked(tagVerification.verifyTag).mockResolvedValue({
-        exists: true,
-        reachable: false,
-        error: 'exists but is not an ancestor of HEAD',
-      });
-
-      await expect(run({ strictReachable: true })).rejects.toBeInstanceOf(StrictReachableError);
-    });
-
+  describe('range reads', () => {
     it('should fail the run when a range fails to read', async () => {
       vi.mocked(commitParser.readCommitRange).mockRejectedValue(new Error('git log failed'));
 

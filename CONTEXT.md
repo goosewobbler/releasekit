@@ -6,17 +6,16 @@ Shared *domain* vocabulary for releasekit. (Architecture terms — module / seam
 
 Conflating these is the historical source of the `fix(version)` bug cluster (#330/#334/#339/#348). They are not one concept.
 
-- **Version source (A)** — the semver a package is bumped *from*: its own tag → manifest version → `0.1.0`, with tag/manifest mismatch detection. Owned by `getBestVersionSource`. Answers *"bump from what?"*.
-- **Changelog floor / per-package floor (B)** — the `<tag>..HEAD` revision range a package's *own* changelog entries, and the shared-package entries its notes list, are collected from. On prerelease→stable **graduation** the floor is the last *stable* tag (aggregate since last stable), which can differ from the version source's tag.
+- **Version source (A)** — the semver a package is bumped *from*: its entry in `releasekit.versions.json` → manifest version → `0.1.0`. Answers *"bump from what?"*.
+- **Changelog floor / per-package floor (B)** — the `<at>..HEAD` range a package's *own* commits are counted and listed from, `at` being the commit its last release was computed at; commits that change the record don't count. On prerelease→stable **graduation** the floor is the last *stable* release's `at`. With no entry, the whole history.
 - **Shared floor / repo-level floor (C)** — the range bounding the run's *project-wide* ("shared") entries (CI, infra, shared-package changes) in the standing PR and the root changelog, so an untagged package doesn't flood them with full history. Under `sharedChangelogFloor: union` (the default) it's the oldest releasing package's baseline; under `sinceLastRelease`, the nearest reachable tag.
 
-**BaselineResolver** — per-run module owning **B + C** (not A): reachability, graduation-aware floor, dual-tag handling, and the shared-floor cache. Receives already-discovered tag facts; returns `{ revisionRange, sharedRevisionRange, previousVersion, baselineUnreachable }` per package.
+**BaselineResolver** — per-run module owning **C** and its cache.
 
 ## Tags
 
 - **Consumer tag** — user-facing release tag from `tagTemplate` (e.g. `v1.2.3`); drives GitHub Releases.
-- **Baseline (marker) tag** — internal tag from `baselineTagTemplate` (e.g. `release/v1.2.3`); stays on branch history for range math when the consumer tag is force-moved off it. `previousVersion` is the floor tag display-stripped back to consumer form.
-- **baselineUnreachable** — the configured floor ref exists but isn't reachable from HEAD (shallow clone / unpushed), or is a manifest-fallback synthetic tag; the range collapses to full history and `previousVersion` is suppressed.
+- **Baseline (marker) tag** — internal tag from `baselineTagTemplate` (e.g. `release/v1.2.3`); stays on branch history to seed the record when the consumer tag is force-moved off it.
 
 ## Release taxonomy (feature: grouped / prerequisite releases)
 

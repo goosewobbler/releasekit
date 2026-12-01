@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runVersionJson } from '../utils/cli.js';
-import { createConventionalCommit } from '../utils/git.js';
+import { createConventionalCommit, rangeAfter } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
 import { createWorkspaceRepo } from '../utils/workspace.js';
@@ -76,9 +76,9 @@ describe('group mode', () => {
     expect(
       Object.fromEntries(output.changelogs.map((c) => [c.packageName, [c.previousVersion, c.revisionRange]])),
     ).toEqual({
-      core: ['core/v2.3.0', 'core/v2.3.0..HEAD'],
-      utils: ['utils/v2.5.0', 'utils/v2.5.0..HEAD'],
-      docs: ['docs/v1.0.0', 'docs/v1.0.0..HEAD'],
+      core: ['core/v2.3.0', rangeAfter(tempDir, 'core/v2.3.0')],
+      utils: ['utils/v2.5.0', rangeAfter(tempDir, 'utils/v2.5.0')],
+      docs: ['docs/v1.0.0', rangeAfter(tempDir, 'docs/v1.0.0')],
     });
   });
 

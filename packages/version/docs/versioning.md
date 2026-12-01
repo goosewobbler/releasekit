@@ -59,25 +59,11 @@ This allows you to maintain consistent versioning across JavaScript and Rust com
 
 ## Version Source Selection
 
-`releasekit-version` uses a smart version source selection strategy to determine the base version for calculating the next version:
+Each package's version and last release come from its entry in `releasekit.versions.json`: the version, and the commit the release was computed at.
 
-1. First, it checks for Git tags reachable from HEAD, ignoring newer tags on unmerged branches. When tags exist but none is reachable (a shallow clone, or tags only on unmerged branches), `version.strictReachable` fails the run; otherwise it falls back to the manifest version.
-   
-2. Then, it checks manifest files (package.json, Cargo.toml):
-   - Reads version from package.json if it exists
-   - Falls back to Cargo.toml if package.json doesn't exist or has no version
-   
-3. Finally, it compares the versions:
-   - If both Git tag and manifest versions exist, it uses the newer version
-   - If the versions are equal, it prefers the Git tag for better history tracking
-   - If only one source has a version, it uses that
-   - If no version is found, it uses the default initial version (0.1.0)
-
-This strategy ensures that:
-- Version numbers never go backwards
-- Git history is respected when possible
-- Manifest files are considered as valid version sources
-- The tool always has a valid base version to work from
+1. The next version is bumped from the entry's version. A package without an entry starts from its first enabled ecosystem's manifest version, else `0.1.0`.
+2. The commits counted are those in the package's paths after the entry's commit. A commit that changes `releasekit.versions.json` doesn't count, since it records a release. A stable release after prereleases counts from the last stable release, and a package without an entry counts its whole history.
+3. Ranges count a pull request's own commits, not its merge commit, so use squash or rebase merges, or give the branch's commits conventional messages. A merge commit with a conventional subject (GitHub's "Pull request title" merge message) whose branch commits aren't conventional gets a warning.
 
 For example:
 ```

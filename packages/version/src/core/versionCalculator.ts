@@ -1,5 +1,5 @@
 import { shouldMatchPackageTargets } from '@releasekit/core';
-import { createGitCli, isTagAfter } from '@releasekit/git';
+import { createGitCli } from '@releasekit/git';
 import type { ReleaseType } from 'semver';
 import semver from 'semver';
 import type { Config, VersionOptions } from '../types.js';
@@ -94,14 +94,10 @@ function guardFirstReleaseBump(config: Config, name: string | undefined, current
 }
 
 export async function calculateVersion(config: Config, options: VersionOptions): Promise<string> {
-  const { latestTag } = options;
-  if (
-    config.skipTaggedAfter &&
-    options.hasRealTag !== false &&
-    latestTag &&
-    (await isTagAfter(createGitCli(), latestTag, config.skipTaggedAfter, options.path))
-  ) {
-    log(`Skipping ${options.name || 'project'}: ${latestTag} already released ${config.skipTaggedAfter}`, 'info');
+  const { at } = options.current;
+  const commit = config.skipReleasedAfter;
+  if (commit && at && (at === commit || (await createGitCli().isAncestor(commit, at, options.path)))) {
+    log(`Skipping ${options.name || 'project'}: its release at ${at} already covers ${commit}`, 'info');
     return '';
   }
   const scoped = applyOverrideScope(config, options);

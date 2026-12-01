@@ -144,14 +144,14 @@ describe('version record', () => {
       expect(VersionRecord.open(root, 'head').current(hybrid, config)).toEqual({ version: '2.0.0', recorded: false });
     });
 
-    it('should start a group with no entries from the highest of its manifest versions, else 0.1.0', () => {
+    it('should start a group with no entries from the highest of its manifest versions, else 0.1.0', async () => {
       const a = manifests('a', { 'package.json': JSON.stringify({ name: 'a', version: '1.2.0' }) });
       const b = manifests('b', { 'package.json': JSON.stringify({ name: 'b', version: '1.10.0' }) });
       const unversioned = manifests('c', { 'package.json': JSON.stringify({ name: 'c' }) });
       const record = VersionRecord.open(root, 'head');
 
-      expect(record.groupCurrent([a, b], {} as Config)).toEqual({ version: '1.10.0', recorded: false });
-      expect(record.groupCurrent([unversioned], {} as Config)).toEqual({ version: '0.1.0', recorded: false });
+      expect(await record.groupCurrent([a, b], {} as Config)).toEqual({ version: '1.10.0', recorded: false });
+      expect(await record.groupCurrent([unversioned], {} as Config)).toEqual({ version: '0.1.0', recorded: false });
     });
   });
 

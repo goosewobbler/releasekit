@@ -56,3 +56,8 @@ export function createConventionalCommit(
     execFileSync('git', ['commit', '--no-verify', '-m', header], { cwd: dir });
   }
 }
+
+/** The range a release recorded at `tag`'s commit counts from. */
+export function rangeAfter(cwd: string, tag: string): string {
+  return `${execFileSync('git', ['rev-parse', `${tag}^{commit}`], { cwd, encoding: 'utf8' }).trim()}..HEAD`;
+}

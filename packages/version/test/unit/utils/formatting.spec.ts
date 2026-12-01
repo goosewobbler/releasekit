@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildTagStripPatternFromTemplate,
   deriveBaselineTagPrefix,
-  displayTag,
   formatTag,
   formatVersionPrefix,
 } from '../../../src/utils/formatting.js';
@@ -239,28 +238,6 @@ describe('formatting', () => {
 
     it('should return empty string when template starts with ${version}', () => {
       expect(deriveBaselineTagPrefix('${' + 'version}', 'v')).toBe('');
-    });
-  });
-
-  describe('displayTag', () => {
-    it('should return the tag unchanged when baselineTagPrefix is undefined', () => {
-      expect(displayTag('release/v1.2.3', undefined, 'v')).toBe('release/v1.2.3');
-    });
-
-    it('should return the tag unchanged when it does not start with the baseline prefix', () => {
-      expect(displayTag('v1.2.3', 'release/v', 'v')).toBe('v1.2.3');
-    });
-
-    it('should replace the baseline prefix with the consumer prefix', () => {
-      expect(displayTag('release/v1.2.3', 'release/v', 'v')).toBe('v1.2.3');
-    });
-
-    it('should handle an empty consumer prefix', () => {
-      expect(displayTag('release/1.2.3', 'release/', '')).toBe('1.2.3');
-    });
-
-    it('should handle baseline prefix equal to the full tag', () => {
-      expect(displayTag('release/v', 'release/v', 'v')).toBe('v');
     });
   });
 });

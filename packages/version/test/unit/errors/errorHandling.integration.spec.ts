@@ -1,7 +1,6 @@
 import { EXIT_CODES, exitCodeForError } from '@releasekit/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseVersionError } from '../../../src/errors/baseError.js';
-import { StrictReachableError } from '../../../src/errors/strictReachableError.js';
 import { createVersionError, VersionError, VersionErrorCode } from '../../../src/errors/versionError.js';
 
 describe('Error Handling Integration', () => {
@@ -86,10 +85,7 @@ describe('Error Handling Integration', () => {
 
   describe('Exit codes', () => {
     it('should give every error code its exit-code family rather than the generic exit 1', () => {
-      const errors: BaseVersionError[] = [
-        ...Object.values(VersionErrorCode).map((code) => createVersionError(code)),
-        new StrictReachableError('baseline unreachable'),
-      ];
+      const errors: BaseVersionError[] = Object.values(VersionErrorCode).map((code) => createVersionError(code));
 
       const unmapped = errors.filter((e) => exitCodeForError(e) === EXIT_CODES.GENERAL_ERROR).map((e) => e.code);
 

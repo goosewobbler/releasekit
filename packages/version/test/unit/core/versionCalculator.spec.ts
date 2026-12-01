@@ -209,7 +209,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.2.0');
 
       const options: CalcOptions = {
-        latestTag: '',
         type: 'minor',
         versionPrefix: 'v',
         current: firstRelease('0.1.0'),
@@ -232,7 +231,6 @@ describe('Version Calculator', () => {
 
       const config = { ...defaultConfig, stableOnly: true, type: 'minor' as const };
       const options: CalcOptions = {
-        latestTag: '',
         hasRealTag: false,
         type: 'minor',
         versionPrefix: 'v',
@@ -258,7 +256,6 @@ describe('Version Calculator', () => {
         prereleaseIdentifier: 'next',
       };
       const options: CalcOptions = {
-        latestTag: '',
         hasRealTag: false,
         type: 'major',
         versionPrefix: 'v',
@@ -285,7 +282,6 @@ describe('Version Calculator', () => {
         prereleaseIdentifier: 'next',
       };
       const options: CalcOptions = {
-        latestTag: '',
         hasRealTag: false,
         type: 'major',
         versionPrefix: 'v',
@@ -307,7 +303,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
     }
     const stableFirstReleaseOptions: VersionOptions = {
-      latestTag: '',
       hasRealTag: false,
       type: 'major',
       versionPrefix: 'v',
@@ -357,7 +352,6 @@ describe('Version Calculator', () => {
   describe('Specified version type (explicit bump)', () => {
     it('should increment version based on specified type', async () => {
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         type: 'minor',
         versionPrefix: 'v',
         current: released('1.0.0'),
@@ -378,7 +372,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0-next.0',
         type: 'major',
         versionPrefix: 'v',
         current: released('1.0.0-next.0'),
@@ -397,7 +390,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.1.0');
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0-beta.1',
         type: 'minor',
         versionPrefix: 'v',
         current: released('1.0.0-beta.1'),
@@ -416,7 +408,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0-alpha.2',
         type: 'patch',
         versionPrefix: 'v',
         current: released('1.0.0-alpha.2'),
@@ -430,7 +421,6 @@ describe('Version Calculator', () => {
 
     it('should still use prerelease identifiers when using prerelease bump types', async () => {
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         type: 'prerelease',
         versionPrefix: 'v',
         prereleaseIdentifier: 'alpha',
@@ -447,7 +437,6 @@ describe('Version Calculator', () => {
 
     it('should handle premajor bump type correctly', async () => {
       const options: CalcOptions = {
-        latestTag: 'v1.3.0',
         type: 'premajor',
         versionPrefix: 'v',
         prereleaseIdentifier: 'next',
@@ -471,7 +460,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.3.0',
         versionPrefix: 'v',
         current: released('1.3.0'),
       };
@@ -495,7 +483,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.3.0',
         versionPrefix: 'v',
         current: released('1.3.0'),
       };
@@ -519,7 +506,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.3.1',
         versionPrefix: 'v',
         current: released('1.3.1'),
       };
@@ -541,7 +527,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.1');
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
@@ -554,7 +539,6 @@ describe('Version Calculator', () => {
 
     it('should return empty string if no commits since last tag', async () => {
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
         commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [] },
@@ -573,7 +557,6 @@ describe('Version Calculator', () => {
       recommendBump.mockReturnValue(undefined);
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
@@ -588,7 +571,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.0.1');
 
       const options: CalcOptions = {
-        latestTag: '',
         versionPrefix: 'v',
         current: firstRelease('0.0.0'),
       };
@@ -609,7 +591,6 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.25.0');
 
       const version = await calc(defaultConfig as Config, {
-        latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
       });
@@ -623,7 +604,6 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
       const version = await calc(defaultConfig as Config, {
-        latestTag: 'v1.2.0',
         versionPrefix: 'v',
         current: released('1.2.0'),
       });
@@ -638,7 +618,6 @@ describe('Version Calculator', () => {
 
       const config = { ...defaultConfig, zeroMajor: 'strict' } as Config;
       const version = await calc(config, {
-        latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
       });
@@ -652,7 +631,6 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('1.0.0');
 
       const version = await calc(defaultConfig as Config, {
-        latestTag: 'v0.24.0',
         type: 'major',
         versionPrefix: 'v',
         current: released('0.24.0'),
@@ -667,7 +645,6 @@ describe('Version Calculator', () => {
       const bumpSpy = vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('0.25.0');
 
       const version = await calc(defaultConfig as Config, {
-        latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
       });
@@ -683,7 +660,6 @@ describe('Version Calculator', () => {
 
       const config = { ...defaultConfig, isPrerelease: true, prereleaseIdentifier: 'next' } as Config;
       const version = await calc(config, {
-        latestTag: 'v0.24.0',
         versionPrefix: 'v',
         current: released('0.24.0'),
       });
@@ -701,7 +677,6 @@ describe('Version Calculator', () => {
       });
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0',
         versionPrefix: 'v',
         current: released('1.0.0'),
       };
@@ -781,7 +756,6 @@ describe('Version Calculator', () => {
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
 
       const options: CalcOptions = {
-        latestTag: '',
         type: 'major',
         versionPrefix: 'v',
         path: '/test/path',
@@ -803,7 +777,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: '',
         versionPrefix: 'v',
         path: '/test/path',
         current: firstRelease('1.0.0-next.0'),
@@ -824,7 +797,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: '',
         versionPrefix: 'v',
         path: '/test/path',
         current: firstRelease('1.0.0'),
@@ -846,7 +818,6 @@ describe('Version Calculator', () => {
         };
 
         const options: CalcOptions = {
-          latestTag: 'v1.0.0',
           versionPrefix: 'v',
           path: '/test',
           current: released('1.0.0'),
@@ -867,7 +838,6 @@ describe('Version Calculator', () => {
         };
 
         const options: CalcOptions = {
-          latestTag: 'v1.0.0',
           versionPrefix: 'v',
           path: '/test',
           current: released('1.0.0'),
@@ -889,7 +859,6 @@ describe('Version Calculator', () => {
         };
 
         const options: CalcOptions = {
-          latestTag: 'v1.0.0-next.0',
           versionPrefix: 'v',
           path: '/test',
           current: released('1.0.0-next.0'),
@@ -914,7 +883,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0-next.6',
         versionPrefix: 'v',
         path: '/test',
         current: released('1.0.0-next.6'),
@@ -941,7 +909,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v2.0.0',
         versionPrefix: 'v',
         path: '/test',
         current: released('2.0.0'),
@@ -963,7 +930,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v2.0.0',
         versionPrefix: 'v',
         path: '/test',
         current: released('2.0.0'),
@@ -985,7 +951,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.0.0-next.6',
         versionPrefix: 'v',
         path: '/test',
         current: released('1.0.0-next.6'),
@@ -1012,7 +977,6 @@ describe('Version Calculator', () => {
       };
 
       const options: CalcOptions = {
-        latestTag: 'v1.1.0-beta.3',
         versionPrefix: 'v',
         path: '/test',
         current: released('1.1.0-beta.3'),

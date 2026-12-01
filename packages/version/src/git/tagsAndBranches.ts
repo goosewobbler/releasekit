@@ -1,6 +1,5 @@
 import { createGitCli, type Git } from '@releasekit/git';
 import semver from 'semver';
-import { StrictReachableError } from '../errors/strictReachableError.js';
 import { escapeRegExp, resolveTagTemplate } from '../utils/formatting.js';
 import { log } from '../utils/logging.js';
 import { isStableTag } from '../utils/versionUtils.js';
@@ -88,36 +87,6 @@ export async function getLatestTag(versionPrefix?: string, git: Git = createGitC
   } catch (error) {
     log(`Failed to get latest tag: ${error instanceof Error ? error.message : String(error)}`, 'error');
     return '';
-  }
-}
-
-export type TagSeries =
-  | { packageName: string; versionPrefix?: string; options: TagSearchOptions }
-  | { globalPrefix: string | undefined };
-
-/** Called once no tag in `series` is reachable from HEAD. */
-export async function checkUnreachableTags(
-  series: TagSeries[],
-  strict: boolean,
-  git: Git = createGitCli(),
-): Promise<void> {
-  for (const entry of series) {
-    const [tag] =
-      'globalPrefix' in entry
-        ? await listSemverTags(entry.globalPrefix, git)
-        : await listPackageTags(entry.packageName, entry.versionPrefix, entry.options, git);
-    if (!tag) {
-      continue;
-    }
-    const subject = 'globalPrefix' in entry ? 'No release tag' : `No release tag for ${entry.packageName}`;
-    const found =
-      `${subject} is reachable from the current commit, but '${tag}' exists: the checkout is shallow (fetch the ` +
-      `full history with fetch-depth: 0), or the tag is on a branch HEAD doesn't contain.`;
-    if (strict) {
-      throw new StrictReachableError(`${found} To ignore it instead, set strictReachable to false.`);
-    }
-    log(`${found} Ignoring it.`, 'warning');
-    return;
   }
 }
 

@@ -113,7 +113,6 @@ Configure via `releasekit.config.json`:
     "skip": ["docs", "e2e"],
     "mainPackage": "primary-package",
     "packageSpecificTags": false,
-    "strictReachable": false,
     "cargo": {
       "enabled": true,
       "paths": ["crates/"]

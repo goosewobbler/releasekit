@@ -29,13 +29,13 @@ export interface CommitRange {
   commits: ParsedCommit[];
 }
 
-/** `paths` are pathspecs, relative to `projectDir` or absolute. A git failure is thrown. */
+/** `paths` are pathspecs, relative to `projectDir` or absolute. `skip` commits are left out. A git failure is thrown. */
 export async function readCommitRange(
   projectDir: string,
   revisionRange: string,
   preset: Preset,
   paths: string[] = ['.'],
-  git: Git = createGitCli(),
+  { skip, git = createGitCli() }: { skip?: ReadonlySet<string>; git?: Git } = {},
 ): Promise<CommitRange> {
   const output = await git.log({
     range: revisionRange,
@@ -44,7 +44,57 @@ export async function readCommitRange(
     paths,
     cwd: projectDir,
   });
-  return { revisionRange, ...parseCommits(output, preset) };
+  return { revisionRange, ...parseCommits(output, preset, skip) };
+}
+
+/** The commits that change `recordFile`: release bookkeeping, which no range counts. */
+export async function recordCommits(recordFile: string, cwd: string, git: Git = createGitCli()): Promise<Set<string>> {
+  const output = await git.log({
+    range: 'HEAD',
+    format: '%H',
+    extraArgs: ['--no-merges', '--full-history'],
+    paths: [recordFile],
+    cwd,
+  });
+  return new Set(output.split('\n').filter(Boolean));
+}
+
+/**
+ * Subjects of the range's merge commits that carry a conventional type (e.g. a PR title GitHub used as the merge
+ * message) while the commits they merge into `paths` carry none. Ranges skip merge commits, so these count nothing.
+ */
+export async function uncountedMerges(
+  projectDir: string,
+  revisionRange: string,
+  preset: Preset,
+  paths: string[],
+  git: Git = createGitCli(),
+): Promise<string[]> {
+  const merges = await git.log({ range: revisionRange, format: '%P|||%s', extraArgs: ['--merges'], cwd: projectDir });
+  const uncounted: string[] = [];
+  for (const line of merges.split('\n').filter(Boolean)) {
+    const [parents, subject] = line.split('|||');
+    const [first, ...merged] = parents.split(' ');
+    if (!parserFor(preset).parse(subject).type || merged.length === 0) {
+      continue;
+    }
+    const branches = await Promise.all(
+      merged.map((parent) =>
+        git.log({
+          range: `${first}..${parent}`,
+          format: '%H|||%B---COMMIT_DELIMITER---',
+          extraArgs: ['--no-merges'],
+          paths,
+          cwd: projectDir,
+        }),
+      ),
+    );
+    const commits = branches.flatMap((branch) => parseCommits(branch, preset).commits);
+    if (commits.length > 0 && !commits.some((commit) => commit.type)) {
+      uncounted.push(subject);
+    }
+  }
+  return uncounted;
 }
 
 export function changelogEntriesOf(commits: ParsedCommit[]): ChangelogEntry[] {
@@ -132,7 +182,7 @@ export async function extractChangelogEntriesFromCommits(
   git: Git = createGitCli(),
 ): Promise<ChangelogEntry[]> {
   try {
-    return changelogEntriesOf((await readCommitRange(projectDir, revisionRange, preset, paths, git)).commits);
+    return changelogEntriesOf((await readCommitRange(projectDir, revisionRange, preset, paths, { git })).commits);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
@@ -170,11 +220,15 @@ function parserFor(preset: Preset): CommitParser {
 }
 
 /** Parses `%H|||%B` log output, newest first, resolving reverts in the range. */
-function parseCommits(output: string, preset: Preset): Omit<CommitRange, 'revisionRange'> {
+function parseCommits(
+  output: string,
+  preset: Preset,
+  skip: ReadonlySet<string> = new Set(),
+): Omit<CommitRange, 'revisionRange'> {
   const commits = output.split('---COMMIT_DELIMITER---').flatMap((raw) => {
     const [hash, ...messageParts] = raw.split('|||');
     const message = messageParts.join('|||').trim();
-    if (!message) {
+    if (!message || skip.has(hash.trim())) {
       return [];
     }
     return [Object.assign(parserFor(preset).parse(message), { hash: hash.trim(), message })];

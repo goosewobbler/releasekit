@@ -74,12 +74,13 @@ The atomic unit: a version bump + changelog entry + git commit + git tag + regis
 
 ---
 
-## Tags as source of truth
+## The version record
 
-Git tags mark what was last released. Conventional commits between the last tag and `HEAD` determine the next version bump. There are no version files to keep in sync — the tag *is* the current version baseline. This means:
+`releasekit.versions.json` records each package's version and the commit its last release was computed at. Conventional commits in the package's paths after that commit determine the next bump; commits that change the record are release bookkeeping and don't count, and a stable release after prereleases counts from the last stable release. Tags name releases but don't decide versions. This means:
 
-- A shallow clone (`fetch-depth: 1`) will produce wrong results; always use `fetch-depth: 0`.
-- Deleting or moving a tag manually changes what ReleaseKit sees as the baseline.
+- A shallow clone fails the version step; always use `fetch-depth: 0`.
+- Editing an entry declares that version released at that commit.
+- A package without an entry starts from its manifest and counts its whole history. Until #1097, its last release tag seeds an entry.
 - `version.packageSpecificTags: true` creates per-package tags (e.g. `scope-core@v1.2.3`) instead of a single repo-wide tag.
 
 ### Pre-1.0 breaking changes
