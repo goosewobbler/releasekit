@@ -158,7 +158,9 @@ const VersionConfigBaseSchema = z.strictObject({
   mainPackage: z
     .string()
     .optional()
-    .describe("Names a sync release's changelog when packageSpecificTags is off, and supplies its repository URL."),
+    .describe(
+      'The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog.',
+    ),
   skip: z
     .array(z.string())
     .optional()

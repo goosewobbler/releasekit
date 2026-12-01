@@ -31,5 +31,5 @@ export function formatReleaseCommitMessage(
     message = `${template} ${released.map((pkg) => `${pkg.name}@${pkg.version}`).join(', ')}`;
   }
   // Collapse the gap an empty ${packageName} leaves (e.g. 'chore: release  v1.0.0').
-  return message.replace(/\s{2,}/g, ' ').trim();
+  return message.replace(/[ \t]{2,}/g, ' ').trim();
 }

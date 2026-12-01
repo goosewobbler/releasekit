@@ -84,6 +84,17 @@ describe('the version record', () => {
     expect(versions(runVersionJson(tempDir))).toEqual({ monorepo: '0.4.0', 'pkg-a': '0.4.0', 'pkg-b': '0.4.0' });
   });
 
+  it("should start an async package with no tag of its own from its manifest, not the repo's latest tag", () => {
+    tempDir = createWorkspaceRepo('rk-version-record-', {
+      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
+      tags: ['v2.0.0', 'pkg-a@v0.1.0'],
+    });
+    commitFeature('pkg-b');
+
+    expect(versions(runVersionJson(tempDir))).toEqual({ 'pkg-b': '0.2.0' });
+  });
+
   it("should start a fixed group member with no entry from the group's version", () => {
     tempDir = createWorkspaceRepo('rk-version-record-', {
       packages: { core: 'core', utils: 'utils' },

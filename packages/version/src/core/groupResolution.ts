@@ -134,6 +134,17 @@ export function isGroupMode(config: Pick<Config, 'sync' | 'groups'>): boolean {
 }
 
 /**
+ * Whether a package without a tag of its own falls back to the repo's latest tag. An async monorepo's packages don't:
+ * another package's release tag isn't theirs.
+ */
+export function fallsBackToRepoTag(
+  config: Pick<Config, 'groups' | 'baselineTagTemplate'>,
+  packageCount: number,
+): boolean {
+  return hasExplicitGroups(config) || packageCount === 1 || !!config.baselineTagTemplate;
+}
+
+/**
  * Targeting any member of an atomic group (`fixed` or `independent`) pulls in the whole group; we expand
  * rather than error. `linked` groups are untouched - partial targeting is well defined there.
  */

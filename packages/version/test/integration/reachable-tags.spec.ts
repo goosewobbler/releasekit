@@ -150,12 +150,15 @@ describe('baseline tag reachability', () => {
     });
 
     it.each([
-      ['one package', ['packages/core']],
-      ['several packages', ['packages/core', 'packages/utils']],
+      ['one package', ['packages/core'], true],
+      ['several packages', ['packages/core', 'packages/utils'], true],
+      ['several packages and a reachable repo tag', ['packages/core', 'packages/utils'], false],
     ])(
       'should fail when strictReachable is set and the only package tag is on an unmerged branch (%s)',
-      (_, packages) => {
-        git('tag -d v1.0.0');
+      (_, packages, deleteRepoTag) => {
+        if (deleteRepoTag) {
+          git('tag -d v1.0.0');
+        }
         mkdirSync(join(tempDir, 'packages/utils'), { recursive: true });
         createPackageJson(join(tempDir, 'packages/utils'), '@test/utils', '1.0.0');
         writeConfig(true, packages);

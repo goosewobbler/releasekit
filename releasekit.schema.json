@@ -168,7 +168,7 @@
         },
         "mainPackage": {
           "type": "string",
-          "description": "Names a sync release's changelog when packageSpecificTags is off, and supplies its repository URL."
+          "description": "The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog."
         },
         "skip": {
           "type": "array",

@@ -33,6 +33,7 @@ import { resolveVersionAction } from '../utils/versionAction.js';
 import { BaselineResolver } from './baselineResolver.js';
 import {
   expandTargetsForAtomicGroups,
+  fallsBackToRepoTag,
   hasExplicitGroups,
   type ResolvedGroup,
   resolveGroups,
@@ -68,6 +69,7 @@ interface RunContext {
   formattedPrefix: string;
   /** The repo's latest release tag with each prefix, for a package without a tag of its own. */
   globalTags: Map<string | undefined, Promise<string>>;
+  repoTagFallback: boolean;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
   resolver: BaselineResolver;
@@ -87,7 +89,7 @@ export async function versionPackages(
   packages: PackagesWithRoot,
   record: VersionRecord,
   targets: string[] = [],
-  discovered: Package[] = packages.packages,
+  candidates: Package[] = packages.packages,
 ): Promise<void> {
   const label = strategyLabel(config);
   setVersioningStrategy(label);
@@ -104,7 +106,7 @@ export async function versionPackages(
   let sharedVersion: string | undefined;
   for (const group of resolution.groups) {
     if (group.implicit) {
-      const result = await releaseSyncGroup(ctx, packages, discovered);
+      const result = await releaseSyncGroup(ctx, packages, candidates);
       if (result) {
         released.push(...result.released);
         sharedVersion = result.version;
@@ -155,15 +157,18 @@ async function createContext(
     sharedFloorCwd: process.cwd(),
     sharedChangelogFloor: config.sharedChangelogFloor,
   });
+  const shared = label === 'async' ? sharedEntryScopes(config, packages.packages, repoRoot) : undefined;
   return {
     config,
     record,
     repoRoot,
     formattedPrefix,
     globalTags: new Map(),
+    repoTagFallback: fallsBackToRepoTag(config, packages.packages.length),
     ignorePaths: label === 'group',
     resolver,
-    ...(label === 'async' ? { shared: sharedEntryScopes(config, packages.packages, repoRoot) } : {}),
+    // A lone root package owns no directory, so every commit would read as project-wide.
+    ...(shared && shared.packageOwnedDirs.length > 0 ? { shared } : {}),
   };
 }
 
@@ -230,7 +235,7 @@ async function planPackage(
     usedPackageSpecificTag = !!latestTag;
   }
   const globalPrefix = globalPrefixFor(config, formattedPrefix, name);
-  if (!latestTag) {
+  if (!latestTag && ctx.repoTagFallback) {
     latestTag = await globalTag(ctx, globalPrefix);
   }
   if (!latestTag && !config.baseRef && !excluded) {
@@ -245,7 +250,7 @@ async function planPackage(
                 options: { tagTemplate: config.tagTemplate, packageSpecificTags: config.packageSpecificTags },
               },
             ]),
-        { globalPrefix },
+        ...(ctx.repoTagFallback ? [{ globalPrefix }] : []),
       ],
       config.strictReachable ?? false,
     );
@@ -598,7 +603,7 @@ async function versionGroup(
 async function releaseSyncGroup(
   ctx: RunContext,
   packages: PackagesWithRoot,
-  discovered: Package[],
+  candidates: Package[],
 ): Promise<{ released: ReleasedPackage[]; version: string } | undefined> {
   const { config, formattedPrefix, repoRoot } = ctx;
   const { tagTemplate, prereleaseIdentifier, dryRun, mainPackage } = config;
@@ -699,7 +704,7 @@ async function releaseSyncGroup(
 
   const rootPackage = packages.packages.find((p) => path.resolve(p.dir) === path.resolve(repoRoot));
   // A root that is a package this run leaves out (version.packages, --target, --exclude) isn't released.
-  const rootLeftOut = !rootPackage && discovered.some((p) => path.resolve(p.dir) === path.resolve(repoRoot));
+  const rootLeftOut = !rootPackage && candidates.some((p) => path.resolve(p.dir) === path.resolve(repoRoot));
   if (rootLeftOut) {
     log('Not bumping the root manifests: the root package is left out of this release', 'info');
     processedPaths.add(path.join(repoRoot, 'package.json'));

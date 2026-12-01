@@ -65,6 +65,13 @@ describe('release commits', () => {
       );
     });
 
+    it('should keep the lines of a multi-line template', () => {
+      const commitMessage = 'chore: release ${packageName}\n\nRelease-Notes: see CHANGELOG';
+      expect(releaseBoth({ ...modes.async, commitMessage })).toBe(
+        'chore: release pkg-a, pkg-b\n\nRelease-Notes: see CHANGELOG',
+      );
+    });
+
     it('should list each version when the released versions differ', () => {
       tempDir = createWorkspaceRepo('rk-release-commits-', {
         packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },

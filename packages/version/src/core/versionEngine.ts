@@ -62,6 +62,8 @@ export class VersionEngine {
   private targetsExpanded = false;
   /** Every discovered package, for the dependency graph bundling walks. */
   private discoveredPackages: Package[] = [];
+  /** The packages a release could include before `version.packages` and targets narrow it. */
+  private candidatePackages: Package[] = [];
 
   constructor(config: Config, runOptions?: VersionRunOptions) {
     if (!config) {
@@ -537,6 +539,7 @@ export class VersionEngine {
         ? filterPackagesByConfig(discoveredPackages, this.config.packages, mergedPackages.root)
         : discoveredPackages;
       const releasable = matchedPackages.filter((pkg) => !skippedPrivate.has(pkg));
+      this.candidatePackages = discoveredPackages.filter((pkg) => !skippedPrivate.has(pkg));
       this.config.releasablePackageDirs = releasable.map((p) => p.dir);
 
       // Runs on the full discovered set, before the target pre-filter below, so prerequisites aren't pruned.
@@ -679,7 +682,7 @@ export class VersionEngine {
         packages,
         record,
         this.targetsExpanded ? this.runtimeTargets : targets,
-        this.discoveredPackages,
+        this.candidatePackages,
       );
       await raiseCargoDependentRequirements(packages.root ?? cwd(), this.config.dryRun ?? false);
       await syncCargoLockfiles(packages.root ?? cwd(), this.config.dryRun ?? false);

@@ -2,7 +2,7 @@ import type { Package } from '@manypkg/get-packages';
 import { shouldProcessPackage } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
 import semver from 'semver';
-import { isGroupMode } from '../core/groupResolution.js';
+import { fallsBackToRepoTag, isGroupMode } from '../core/groupResolution.js';
 import {
   getLatestStableTag,
   getLatestStableTagForPackage,
@@ -62,10 +62,10 @@ async function syncLookup(config: Config, packages: Package[], root: string): Pr
 }
 
 /**
- * Mirrors a version run's lookup for a package versioned on its own or in a group: its own tag, else the repo's. With
- * `baselineTagTemplate` set, only the baseline tags are read.
+ * Mirrors a version run's lookup for a package versioned on its own or in a group: its own tag, else the repo's where
+ * the run falls back to it. With `baselineTagTemplate` set, only the baseline tags are read.
  */
-async function packageLookup(config: Config, pkg: Package): Promise<ReleaseLookup> {
+async function packageLookup(config: Config, pkg: Package, repoTagFallback: boolean): Promise<ReleaseLookup> {
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
   const name = pkg.packageJson.name;
   const lookup = { sourceName: name, sourceDir: pkg.dir };
@@ -74,7 +74,7 @@ async function packageLookup(config: Config, pkg: Package): Promise<ReleaseLooku
       tagTemplate: config.tagTemplate,
       packageSpecificTags: config.packageSpecificTags,
     });
-    if (tag) {
+    if (tag || !repoTagFallback) {
       return { ...lookup, tag, packageTag: true };
     }
   }
@@ -139,6 +139,7 @@ export async function seedMissingEntries(
       hasManifestToBump(pkg.dir, config, { repoRoot: root, ignorePaths: isGroupMode(config) }),
   );
 
+  const repoTagFallback = fallsBackToRepoTag(config, packages.length);
   const seeded: VersionRecordEntries = { ...record };
   const unseeded: Array<{ name: string; reason: string }> = [];
   let syncSeed: Seed | undefined;
@@ -149,7 +150,7 @@ export async function seedMissingEntries(
       syncSeed ??= await seedFrom(await syncLookup(config, packages, root), config, root);
       seed = syncSeed;
     } else {
-      seed = await seedFrom(await packageLookup(config, pkg), config, root);
+      seed = await seedFrom(await packageLookup(config, pkg, repoTagFallback), config, root);
     }
     if ('reason' in seed) {
       unseeded.push({ name, reason: seed.reason });
