@@ -2768,7 +2768,30 @@ describe('runStandingPRUpdate', () => {
       expect(body).toContain('#7');
     });
 
-    it('should warn that merging supersedes a release whose publish was refused', async () => {
+    it('should keep warning about an unretried failure after a later standing PR merges', async () => {
+      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
+      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
+      vi.mocked(runVersionStep).mockResolvedValue(
+        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
+      );
+      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
+      const forge = await mockForge({
+        standingPR: null,
+        recentlyClosedPRs: [
+          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
+          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
+        ],
+        comments: [{ id: 1, prNumber: 7, body: failureReportBody() }],
+      });
+
+      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
+
+      const body = forge.createdPullRequests[0]?.body;
+      expect(body).toContain('partially published');
+      expect(body).toContain('#7');
+    });
+
+    it('should say to restore the record after a refused release that cannot be retried', async () => {
       mergedVersions = { '@scope/core': '0.24.0' };
       const forged = {
         ...baseManifest,

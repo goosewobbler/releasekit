@@ -413,7 +413,7 @@ function refusalRecovery(input: RefusalReportInput): string[] {
         : [
             "Retrying won't help: a retry reads the same manifest and merged commit, so it is refused again.",
             '',
-            "Restore `releasekit.versions.json` to its state before this release, in a commit of its own, and the next standing PR computes these versions again. Don't delete tags or revert the rest of the release commit.",
+            "Restore `releasekit.versions.json` to its state before this release, in a commit of its own. The next standing PR then computes these versions again and replaces their `CHANGELOG.md` sections. Don't delete tags or revert the rest of the release commit.",
           ];
   }
 }
@@ -510,7 +510,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` to its state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` to its state before that release, in a commit of its own, and the next release computes those versions again and replaces their changelog sections. Don't revert the rest of its release commit.`,
       '',
     ];
   }
@@ -522,7 +522,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
     : `is partially published** (${published}/${total} packages on the registry)`;
   return [
     `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
-    `> ${retryHint} to publish its versions, **or** leave it: a package that didn't publish is released at its next bump, on top of its unpublished version. Do not delete tags for versions that were published.`,
+    `> ${retryHint} to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.`,
     '',
   ];
 }

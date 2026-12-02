@@ -135,6 +135,16 @@ describe('Pipeline: root changelog keeps its history', () => {
     expect(prepended.indexOf(freshSections)).toBeLessThan(prepended.indexOf('## [1.0.0]'));
   });
 
+  it("should replace a version's section rather than add a second, keeping other packages' at that version", async () => {
+    const refused = '## [@x/a@1.1.0] - 2026-01-01\n\n- Written by the refused release\n';
+    const other = '## [@x/c@1.1.0] - 2026-01-01\n\n- Another package at the same version\n';
+    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, `${HEADER}\n${refused}\n${other}`);
+
+    expect(out.match(/## \[@x\/a@1\.1\.0\]/g)).toHaveLength(1);
+    expect(out).not.toContain('Written by the refused release');
+    expect(out).toContain('- Another package at the same version');
+  });
+
   it('should keep a header-only file and add the sections after it', async () => {
     const header = '# Changelog\n\nOur own intro.\n';
     const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, header);

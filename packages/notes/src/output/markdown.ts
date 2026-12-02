@@ -221,18 +221,36 @@ const HEADING_RE = /^#{1,3} (.*)$/gm;
 // Link targets don't count: `## [Unreleased](…/compare/v1.2.3...HEAD)` isn't a version heading.
 const LINK_TARGET_RE = /\]\([^()[\]]*\)/g;
 
+const VERSION_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
+
+/** Each heading that names a version, in order, keyed by its text up to the version (a package name, not a date). */
+function versionHeadings(markdown: string): Array<{ index: number; key: string }> {
+  return [...markdown.matchAll(HEADING_RE)].flatMap((heading) => {
+    const text = (heading[1] ?? '').replace(LINK_TARGET_RE, ']');
+    const version = text.match(VERSION_RE);
+    return version ? [{ index: heading.index, key: text.slice(0, (version.index ?? 0) + version[0].length) }] : [];
+  });
+}
+
 function versionSectionsStart(markdown: string): number {
-  for (const heading of markdown.matchAll(HEADING_RE)) {
-    if (/\d\.\d+\.\d/.test((heading[1] ?? '').replace(LINK_TARGET_RE, ']'))) {
-      return heading.index;
+  return versionHeadings(markdown)[0]?.index ?? -1;
+}
+
+/** Drops the sections `keys` name, as a release whose publish was refused is computed again. */
+function withoutSections(markdown: string, keys: Set<string>): string {
+  const headings = versionHeadings(markdown);
+  let result = markdown;
+  for (const [i, heading] of [...headings.entries()].reverse()) {
+    if (keys.has(heading.key)) {
+      result = result.slice(0, heading.index) + result.slice(headings[i + 1]?.index ?? result.length);
     }
   }
-  return -1;
+  return result;
 }
 
 function prependChangelog(existingPath: string, rendered: string): string {
-  const existing = fs.existsSync(existingPath) ? fs.readFileSync(existingPath, 'utf-8') : '';
-  if (existing.trim() === '') {
+  const current = fs.existsSync(existingPath) ? fs.readFileSync(existingPath, 'utf-8') : '';
+  if (current.trim() === '') {
     return rendered;
   }
 
@@ -241,9 +259,10 @@ function prependChangelog(existingPath: string, rendered: string): string {
     warn(
       `Rendered changelog has no version heading (a "#", "##" or "###" heading with a version); nothing added to ${existingPath}`,
     );
-    return existing;
+    return current;
   }
   const sections = `${rendered.slice(sectionsStart).trimEnd()}\n`;
+  const existing = withoutSections(current, new Set(versionHeadings(sections).map((heading) => heading.key)));
 
   const headerEnd = versionSectionsStart(existing);
   if (headerEnd === 0) {

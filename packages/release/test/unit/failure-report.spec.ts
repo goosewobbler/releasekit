@@ -444,7 +444,7 @@ describe('renderSupersedeWarning', () => {
     expect(text).toContain('v0.24.0 is partially published');
     expect(text).toContain('2/4 packages');
     expect(text).toContain('#42');
-    expect(text).toContain('released at its next bump');
+    expect(text).toContain('only bumps it once it has new commits');
   });
 
   it('should reference the release:retry label as the primary reconcile path when available', () => {
@@ -456,7 +456,7 @@ describe('renderSupersedeWarning', () => {
       retryLabelAvailable: true,
     }).join('\n');
     expect(text).toContain('release:retry');
-    expect(text).toContain('released at its next bump');
+    expect(text).toContain('only bumps it once it has new commits');
   });
 
   it('should offer a retry, not a partial-publish fraction, after a refusal that can clear', () => {

@@ -247,22 +247,17 @@ Re-run when the failed run was batch mode or a standing-PR publish. The publish 
 
 A successful retry marks the failure report resolved and clears the supersede warning described below.
 
-### Recovery path 2 — supersede (let the next bump replace it)
+### If you don't retry
 
-If you would rather move on, leave it. The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from where the failed release was computed:
-
-- A package that didn't publish is released again at its next bump, on top of its unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0). That release ships the failed version's changes too, but its changelog lists only the newer commits. Until then, the failed version stays unpublished.
-- In per-package mode, tags for packages that did publish are already on the remote; leave them.
-
-The gap is a version hole on the registry, with no GitHub Release for the skipped version. To publish the failed versions as they are, retry instead. After a refused publish that can't be retried, restore `releasekit.versions.json` to its state before the release, in a commit of its own, and the next release computes those versions again.
+The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait. In per-package mode, tags for packages that did publish are already on the remote; leave them.
 
 ### The supersede warning on the next standing PR
 
 So a failed publish does not silently fade away, ReleaseKit warns while a partially-published release remains unresolved. The **next** standing PR's body and the release preview include a block such as:
 
-> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions, **or** leave it: a package that didn't publish is released at its next bump, on top of its unpublished version. Do not delete tags for versions that were published.
+> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
-This gives you an honest choice between the two recovery paths. The warning is keyed off the failure report on the most recently merged standing PR and its resolved status, so it clears automatically once the failed release is retried successfully or superseded by the next release. After a refused publish that can't be retried, the warning says to restore the record instead.
+The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds; merging a later release doesn't clear it. After a refused publish that can't be retried, the warning says to restore the record instead.
 
 ### A refused publish
 
@@ -270,7 +265,7 @@ Before it creates a tag or publishes anything, `standing-pr publish` checks the 
 
 The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. Retrying won't help, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown; retry those once the API is reachable. The report says which applies.
 
-To recover, restore `releasekit.versions.json` to its state before the refused release, in a commit of its own, as in [Recovery path 2](#recovery-path-2--supersede-let-the-next-bump-replace-it). The next standing PR then computes those versions again. Don't delete tags or revert the rest of the release commit.
+To recover, restore `releasekit.versions.json` to its state before the refused release, in a commit of its own (`git checkout <release commit>^ -- releasekit.versions.json`). Nothing of the release was published, so the next standing PR computes those versions again and replaces their `CHANGELOG.md` sections. Don't delete tags or revert the rest of the release commit.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 

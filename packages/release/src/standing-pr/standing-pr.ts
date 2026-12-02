@@ -31,7 +31,12 @@ import { z } from 'zod';
 import { ATTRIBUTION_FOOTER } from '../attribution.js';
 import { formatDuration, parseDuration } from '../duration.js';
 import { renderSupersedeWarning } from '../failure-report/failure-report.js';
-import { detectUnresolvedFailure, postFailureReport, resolveFailureReportIfPresent } from '../failure-report/post.js';
+import {
+  detectUnresolvedFailure,
+  postFailureReport,
+  resolveFailureReportIfPresent,
+  type UnresolvedFailure,
+} from '../failure-report/post.js';
 import { getHeadCommitMessage, matchesSkipPattern, requireGitHubContext } from '../git.js';
 import { findMergedPRsForCommit, forgeFor } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
@@ -1734,20 +1739,17 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   let supersedeWarning: string[] | undefined;
   try {
-    const latestMerged = await findLatestMergedStandingPR(forge, branch);
-    if (latestMerged !== null) {
-      const unresolved = await detectUnresolvedFailure(forge, latestMerged);
-      if (unresolved) {
-        supersedeWarning = renderSupersedeWarning({
-          previousLabel: unresolved.previousLabel,
-          published: unresolved.published,
-          total: unresolved.total,
-          refused: unresolved.refused,
-          retryable: unresolved.retryable,
-          standingPrNumber: unresolved.prNumber,
-          retryLabelAvailable: true,
-        });
-      }
+    const unresolved = await findUnresolvedStandingRelease(forge, branch);
+    if (unresolved) {
+      supersedeWarning = renderSupersedeWarning({
+        previousLabel: unresolved.previousLabel,
+        published: unresolved.published,
+        total: unresolved.total,
+        refused: unresolved.refused,
+        retryable: unresolved.retryable,
+        standingPrNumber: unresolved.prNumber,
+        retryLabelAvailable: true,
+      });
     }
   } catch (err) {
     warn(`Could not check for unresolved publish failures: ${err instanceof Error ? err.message : String(err)}`);
@@ -2060,14 +2062,32 @@ export async function findLatestMergedStandingPR(forge: Forge, branch: string): 
 }
 
 async function latestMergedStandingPR(forge: Forge, branch: string): Promise<MergedStandingPR | null> {
+  return (await recentlyMergedStandingPRs(forge, branch))[0] ?? null;
+}
+
+/** Newest first. */
+async function recentlyMergedStandingPRs(forge: Forge, branch: string): Promise<MergedStandingPR[]> {
   const prs = await forge.listRecentlyClosedPullRequests(branch, 10);
 
   // 'updated' ordering only guarantees the newest merge is in the page; late activity on an older merged PR can
   // sort it above a newer merge, so pick by mergedAt.
-  const merged = prs
+  return prs
     .flatMap((pr) => (pr.mergedAt != null ? [{ number: pr.number, mergedAt: pr.mergedAt }] : []))
     .sort((a, b) => new Date(b.mergedAt).getTime() - new Date(a.mergedAt).getTime());
-  return merged[0] ?? null;
+}
+
+/**
+ * The newest recently merged standing PR whose publish failed and hasn't been retried. A later release doesn't resolve
+ * it: the record already holds its versions, so a package that didn't publish is only bumped again by a new commit.
+ */
+export async function findUnresolvedStandingRelease(forge: Forge, branch: string): Promise<UnresolvedFailure | null> {
+  for (const merged of await recentlyMergedStandingPRs(forge, branch)) {
+    const unresolved = await detectUnresolvedFailure(forge, merged.number);
+    if (unresolved) {
+      return unresolved;
+    }
+  }
+  return null;
 }
 
 // Long enough for a slow publish, short enough that one which crashed without reporting can't hold updates for good.
@@ -2172,7 +2192,7 @@ export async function findReleaseInFlight(options: FindReleaseInFlightOptions): 
       return { reason: `a release is still publishing: ${release.label}` };
     }
     if ('reported' in lapse) {
-      info(`${release.label} has a publish-failure report, so the next release supersedes it`);
+      info(`${release.label} has a publish-failure report, so this update goes ahead`);
     } else {
       warn(
         `${release.label} is still untagged ${formatDuration(lapse.age)} after it landed, with no publish-failure ` +
