@@ -12,6 +12,7 @@ import {
   recordCommits,
   uncountedMerges,
 } from '../changelog/commitParser.js';
+import { inHistory, tagExists } from '../git/tagsAndBranches.js';
 import { updatePackageVersion } from '../package/packageManagement.js';
 import type { VersionRecord } from '../record/recordFile.js';
 import { VERSION_RECORD_FILE, versionRecordPath } from '../record/versionRecord.js';
@@ -76,6 +77,7 @@ interface RunContext {
   repoRoot: string;
   formattedPrefix: string;
   recordCommits: () => Promise<Set<string>>;
+  warnedMerges: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
   resolver: BaselineResolver;
@@ -101,6 +103,11 @@ export async function versionPackages(
   log(`Versioning ${packages.packages.length} package(s) as ${label}`, 'info');
 
   const ctx = await createContext(config, packages, record, label);
+  if (config.baseRef && !(await inHistory(config.baseRef, ctx.repoRoot))) {
+    throw new Error(
+      `The base commit ${config.baseRef} isn't in this checkout's history. Fetch it, or the full history.`,
+    );
+  }
   const resolution = resolveGroups(config, packages.packages);
   // Discovery applied the targets in sync mode, except alongside groups:
   // https://github.com/goosewobbler/releasekit/issues/1111
@@ -166,6 +173,7 @@ async function createContext(
     repoRoot,
     formattedPrefix,
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
+    warnedMerges: new Set(),
     ignorePaths: label === 'group',
     resolver,
     // A lone root package owns no directory, so every commit would read as project-wide.
@@ -205,17 +213,22 @@ function rangeOf(config: Config, current: CurrentVersion, nextVersion?: string):
   return from ? `${from}..HEAD` : 'HEAD';
 }
 
-/** The tag of the release a changelog follows: the last stable one on a graduation, if there is one. */
-function previousTagOf(
+/**
+ * The tag of the release a changelog follows: the last stable one on a graduation, if there is one. A tag that doesn't
+ * exist, as for a group member with no entry of its own, gives none rather than a compare link that 404s.
+ */
+async function previousTagOf(
+  ctx: RunContext,
   current: CurrentVersion,
   nextVersion: string,
   tagOf: (version: string) => string,
-): string | null {
+): Promise<string | null> {
   if (!current.recorded) {
     return null;
   }
   const graduating = !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
-  return tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
+  const tag = tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
+  return (await tagExists(tag, ctx.repoRoot)) ? tag : null;
 }
 
 function once<T>(fn: () => Promise<T>): () => Promise<T> {
@@ -236,9 +249,11 @@ async function readRange(
   try {
     const [range, merges] = await Promise.all([
       readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip: await ctx.recordCommits() }),
-      uncountedMerges(dir, revisionRange, ctx.config.preset, scope),
+      // Only feeds a warning, so a failure here mustn't stop the release.
+      uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
     ]);
-    for (const subject of merges) {
+    for (const subject of merges.filter((merge) => !ctx.warnedMerges.has(merge))) {
+      ctx.warnedMerges.add(subject);
       log(
         `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} aren't conventional, ` +
           'so it counts nothing. Squash or rebase merges, or use conventional commit messages on the branch.',
@@ -349,7 +364,7 @@ async function collectEntries(
   const name = pkg.packageJson.name;
   let sharedPackageEntries: ChangelogEntry[] | undefined;
   const revisionRange = rangeOf(config, current, version);
-  const previousVersion = previousTagOf(current, version, tagOf);
+  const previousVersion = await previousTagOf(ctx, current, version, tagOf);
 
   if (!current.recorded && !config.baseRef && !isCarry) {
     log(
@@ -374,6 +389,7 @@ async function collectEntries(
       config.preset,
       shared.packageOwnedDirs,
       shared.sharedPackageDirs,
+      { skip: await ctx.recordCommits() },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
     for (const entry of repoLevelEntries) {
@@ -394,6 +410,7 @@ async function collectEntries(
         config.preset,
         [...shared.packageOwnedDirs, ...ownDirs],
         shared.sharedPackageDirs,
+        { skip: await ctx.recordCommits() },
       );
       sharedPackageEntries = packageEntries.filter((e) => e.sharedPackage);
     }
@@ -725,8 +742,7 @@ async function releaseSyncGroup(
   // One entry per workspace package in per-package tag mode, so notes can write each package's
   // CHANGELOG.md and publish can match tags to the right release notes.
   const perPackage = config.packageSpecificTags && workspaceNames.length > 0;
-  // The version source's tag, as the release's previous tag.
-  const previousVersion = previousTagOf(current, nextVersion, (version) =>
+  const previousVersion = await previousTagOf(ctx, current, nextVersion, (version) =>
     formatTag(
       version,
       formattedPrefix,

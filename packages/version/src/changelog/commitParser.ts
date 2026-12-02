@@ -70,7 +70,13 @@ export async function uncountedMerges(
   paths: string[],
   git: Git = createGitCli(),
 ): Promise<string[]> {
-  const merges = await git.log({ range: revisionRange, format: '%P|||%s', extraArgs: ['--merges'], cwd: projectDir });
+  const merges = await git.log({
+    range: revisionRange,
+    format: '%P|||%s',
+    extraArgs: ['--merges', '--full-history'],
+    paths,
+    cwd: projectDir,
+  });
   const uncounted: string[] = [];
   for (const line of merges.split('\n').filter(Boolean)) {
     const [parents, subject] = line.split('|||');
@@ -154,12 +160,12 @@ export async function extractRepoLevelChangelogEntries(
   preset: Preset,
   packageDirs: string[],
   sharedPackageDirs: string[],
-  git: Git = createGitCli(),
+  { skip = new Set(), git = createGitCli() }: { skip?: ReadonlySet<string>; git?: Git } = {},
 ): Promise<ChangelogEntry[]> {
   try {
     const allCommits = await extractAllChangelogEntriesWithHash(projectDir, revisionRange, preset, git);
     const packageHashes = await hashesTouching(git, projectDir, revisionRange, packageDirs);
-    const repoLevelCommits = allCommits.filter((commit) => !packageHashes.has(commit.hash));
+    const repoLevelCommits = allCommits.filter((commit) => !packageHashes.has(commit.hash) && !skip.has(commit.hash));
 
     if (repoLevelCommits.length > 0) {
       log(`Found ${repoLevelCommits.length} repo-level commit(s)`, 'debug');

@@ -101,7 +101,7 @@ describe('bump scope', () => {
     const missing = '0123456789abcdef0123456789abcdef01234567';
 
     expect(() => runVersionEngine(tempDir, { baseRef: missing, bump: 'minor', dryRun: false })).toThrow(
-      `Couldn't read the commits of pkg-a (${missing}..HEAD)`,
+      "isn't in this checkout's history",
     );
     expect(JSON.parse(readFileSync(join(tempDir, 'packages/pkg-a/package.json'), 'utf8')).version).toBe('1.0.0');
   });

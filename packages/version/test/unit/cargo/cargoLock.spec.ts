@@ -158,6 +158,8 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
     vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
+    vi.mocked(gitTags.tagExists).mockResolvedValue(true);
+    vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.mocked(commitParser.extractRepoLevelChangelogEntries).mockResolvedValue([]);
 
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rk-cargo-lock-paths-')));

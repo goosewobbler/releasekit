@@ -100,6 +100,8 @@ describe('versionPackages (async)', () => {
     vi.spyOn(commitParser, 'changelogEntriesOf').mockImplementation(entriesOfRange);
     vi.spyOn(commitParser, 'uncountedMerges').mockResolvedValue([]);
     vi.spyOn(commitParser, 'recordCommits').mockResolvedValue(new Set());
+    vi.mocked(gitTags.tagExists).mockResolvedValue(true);
+    vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.spyOn(commitParser, 'extractRepoLevelChangelogEntries').mockResolvedValue([]);
   });
 
@@ -187,6 +189,7 @@ describe('versionPackages (async)', () => {
       // Checked before the changelog is built, so its repo-level entries don't reach sharedEntries.
       expect(commitParser.extractRepoLevelChangelogEntries).not.toHaveBeenCalledWith(
         '/path/to/package-b',
+        expect.anything(),
         expect.anything(),
         expect.anything(),
         expect.anything(),
@@ -326,6 +329,15 @@ describe('versionPackages (async)', () => {
       );
     });
 
+    it("should give no previousVersion when the previous release's tag doesn't exist", async () => {
+      currents = { 'package-a': released('1.0.0') };
+      vi.mocked(gitTags.tagExists).mockResolvedValue(false);
+
+      await run({}, [packageA]);
+
+      expect(changelogFor('package-a')).toMatchObject({ previousVersion: null, revisionRange: 'abc123..HEAD' });
+    });
+
     it("should count a PR preview's commits from its base", async () => {
       currents = { 'package-a': released('1.0.0') };
 
@@ -349,6 +361,7 @@ describe('versionPackages (async)', () => {
         'conventionalcommits',
         expect.any(Array),
         expect.any(Array),
+        expect.anything(),
       );
     });
 
@@ -363,6 +376,7 @@ describe('versionPackages (async)', () => {
         'conventionalcommits',
         expect.any(Array),
         expect.any(Array),
+        expect.anything(),
       );
     });
 
@@ -384,6 +398,7 @@ describe('versionPackages (async)', () => {
         'conventionalcommits',
         ['/path/to/package-a', '/path/to/package-b'],
         [],
+        expect.anything(),
       );
     });
 
@@ -405,6 +420,7 @@ describe('versionPackages (async)', () => {
         'conventionalcommits',
         ['/path/to/package-a'],
         ['/path/to/package-b'],
+        expect.anything(),
       );
     });
 
@@ -425,6 +441,7 @@ describe('versionPackages (async)', () => {
         'conventionalcommits',
         ['/path/to/core', '/path/to/package-a'],
         [],
+        expect.anything(),
       );
     });
 

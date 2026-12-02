@@ -226,6 +226,7 @@ describe('ranges from the record', () => {
     createRepo();
     commitTo('feat', 'a feature before the release');
     const at = git('rev-parse', 'HEAD');
+    git('tag', 'pkg-a@v1.0.0');
     commitTo('fix', 'a fix after the release');
     writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// squashed into a record edit\n');
     writeRecord({ 'packages/pkg-a': { name: 'pkg-a', version: '1.0.0', at } });
@@ -245,7 +246,9 @@ describe('ranges from the record', () => {
   ])('should count a graduation %s', (_case, hasStable) => {
     createRepo();
     const stableAt = commitTo('feat', 'an early feature');
+    git('tag', 'pkg-a@v1.0.0');
     const prereleaseAt = commitTo('feat', 'a feature for the prerelease');
+    git('tag', 'pkg-a@v1.1.0-next.0');
     commitTo('fix', 'a fix since the prerelease');
     recordRelease({
       version: '1.1.0-next.0',
