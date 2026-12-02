@@ -2,6 +2,8 @@ import { createGitCli, type Git } from '@releasekit/git';
 import semver from 'semver';
 import { parseVersionRecord, VERSION_RECORD_FILE, type VersionRecordEntries } from './versionRecord.js';
 
+const READ_BATCH = 16;
+
 /** A recorded release: the version, and the commit it was computed at. */
 export interface RecordedRelease {
   version: string;
@@ -9,7 +11,7 @@ export interface RecordedRelease {
 }
 
 /**
- * Each package's releases, oldest first and keyed as the record keys them, from every committed version of the record
+ * Each package's releases by version, keyed by package name so a package that moved keeps them, from every committed version of the record
  * in `HEAD`'s history and then `latest`, the run's own record. Of a package's releases from before the record, only the
  * last one seeding recorded is in it.
  */
@@ -26,8 +28,13 @@ export async function recordedReleases(
     cwd: root,
   });
   const snapshots: VersionRecordEntries[] = [];
-  for (const commit of log.split('\n').filter(Boolean).reverse()) {
-    const text = await git.readFileAt(commit, VERSION_RECORD_FILE, root);
+  const commits = log.split('\n').filter(Boolean).reverse();
+  const texts: Array<string | null> = [];
+  for (let i = 0; i < commits.length; i += READ_BATCH) {
+    const batch = commits.slice(i, i + READ_BATCH);
+    texts.push(...(await Promise.all(batch.map((commit) => git.readFileAt(commit, VERSION_RECORD_FILE, root)))));
+  }
+  for (const text of texts) {
     try {
       snapshots.push(text ? parseVersionRecord(text) : {});
     } catch {
@@ -36,7 +43,7 @@ export async function recordedReleases(
   }
   const releases = new Map<string, RecordedRelease[]>();
   for (const entries of [...snapshots, latest]) {
-    for (const [key, { version, at }] of Object.entries(entries)) {
+    for (const { name: key, version, at } of Object.values(entries)) {
       const known = releases.get(key) ?? [];
       // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
       const index = known.findIndex((release) => release.version === version || release.at === at);

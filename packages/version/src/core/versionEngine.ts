@@ -418,7 +418,10 @@ export class VersionEngine {
             'warning',
           );
         }
-        const entry = entries[versionRecordKey(repoRoot, pkg.dir)];
+        // By name too, as the run moves a moved package's entry to its new path.
+        const entry =
+          entries[versionRecordKey(repoRoot, pkg.dir)] ??
+          Object.values(entries).find((e) => e.name === pkg.packageJson.name);
         if (!entry) {
           return pkg.packageJson.name;
         }

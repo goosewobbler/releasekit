@@ -165,14 +165,7 @@ export class VersionRecord {
     if (unique.length <= 1) {
       return unique[0];
     }
-    const git = createGitCli();
-    for (const candidate of unique) {
-      const others = unique.filter((commit) => commit !== candidate);
-      if ((await Promise.all(others.map((commit) => git.isAncestor(commit, candidate, this.root)))).every(Boolean)) {
-        return candidate;
-      }
-    }
-    return unique[0];
+    return (await createGitCli().independent(unique, this.root))[0];
   }
 
   /**

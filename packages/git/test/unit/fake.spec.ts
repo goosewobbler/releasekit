@@ -9,7 +9,6 @@ describe('FakeGit queries', () => {
       headSha: 'deadbeef',
       currentBranch: 'release/next',
       remoteUrls: { origin: 'git@github.com:o/r.git' },
-      commitCounts: { 'v1..HEAD': 3 },
       status: ' M a.ts\n',
       stagedChanges: false,
     });
@@ -21,8 +20,6 @@ describe('FakeGit queries', () => {
     expect(await git.currentBranch()).toBe('release/next');
     expect(await git.remoteUrl('origin')).toBe('git@github.com:o/r.git');
     expect(await git.remoteUrl('upstream')).toBeNull();
-    expect(await git.countCommits('v1..HEAD')).toBe(3);
-    expect(await git.countCommits('absent..HEAD')).toBe(0);
     expect(await git.status({ porcelain: true })).toBe(' M a.ts\n');
     expect(await git.hasStagedChanges()).toBe(false);
   });

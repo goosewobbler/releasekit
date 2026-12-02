@@ -2,7 +2,7 @@ import { createFakeGit } from '@releasekit/git';
 import { describe, expect, it } from 'vitest';
 import { recordedReleases } from '../../../src/record/history.js';
 
-const entry = (version: string, at: string) => ({ name: 'lib', version, at });
+const entry = (version: string, at: string, name = 'lib') => ({ name, version, at });
 
 describe('recordedReleases', () => {
   it("should list each package's releases oldest first, once each", async () => {
@@ -60,7 +60,9 @@ describe('recordedReleases', () => {
       files: { 'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.1.0', 'y') }) },
     });
 
-    expect(await recordedReleases('/ws', { lib: entry('1.0.5', 'm'), app: entry('2.0.0', 't') }, git)).toEqual(
+    expect(
+      await recordedReleases('/ws', { 'packages/lib': entry('1.0.5', 'm'), app: entry('2.0.0', 't', 'app') }, git),
+    ).toEqual(
       new Map([
         [
           'lib',
@@ -72,5 +74,20 @@ describe('recordedReleases', () => {
         ['app', [{ version: '2.0.0', at: 't' }]],
       ]),
     );
+  });
+
+  it('should keep the releases of a package that moved', async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r2\nr1\n' },
+      files: {
+        'r1:releasekit.versions.json': JSON.stringify({ 'packages/d': entry('1.1.0', 'x', 'd') }),
+        'r2:releasekit.versions.json': JSON.stringify({ 'libs/d': entry('1.2.0', 'y', 'd') }),
+      },
+    });
+
+    expect((await recordedReleases('/ws', {}, git)).get('d')).toEqual([
+      { version: '1.1.0', at: 'x' },
+      { version: '1.2.0', at: 'y' },
+    ]);
   });
 });

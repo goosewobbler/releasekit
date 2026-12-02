@@ -10,7 +10,6 @@ Conflating these is the historical source of the `fix(version)` bug cluster (#33
 - **Changelog floor / per-package floor (B)** — the `<at>..HEAD` range a package's *own* commits are counted and listed from, `at` being the commit its last release was computed at; commits that change the record don't count. On prerelease→stable **graduation** the floor is the last *stable* release's `at`. With no entry, the whole history.
 - **Shared floor / repo-level floor (C)** — the range bounding the run's *project-wide* ("shared") entries (CI, infra, shared-package changes) in the standing PR and the root changelog, so a package without an entry doesn't flood them with its whole history. Under `sharedChangelogFloor: union` (the default) it's each releasing package's own floor; under `sinceLastRelease`, and for a package without an entry, the newest release in the record.
 
-
 ## Tags
 
 - **Consumer tag** — user-facing release tag from `tagTemplate` (e.g. `v1.2.3`); drives GitHub Releases.

@@ -49,6 +49,7 @@ const packages = [pkg('app', ['lib']), pkg('cli', ['lib', 'app']), pkg('lib')];
 const commits = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'HEAD'];
 const git = {
   isAncestor: async (commit: string, of: string) => commits.indexOf(commit) <= commits.indexOf(of),
+  independent: async (list: string[]) => [list.reduce((a, b) => (commits.indexOf(a) > commits.indexOf(b) ? a : b))],
 } as unknown as Git;
 
 /** Each package's recorded releases, oldest first. */
@@ -180,6 +181,32 @@ describe('recordBundledReleases', () => {
 
     expect(getJsonData().bundledReleases).toEqual([
       { packageName: 'newdep', version: '1.0.0', entries: [{ type: 'fix', description: 'commits in c3..c5' }] },
+    ]);
+  });
+
+  it("should range each release from the newest of its package's releases in its history, not the previous version", async () => {
+    currents.app = { version: '1.0.0', recorded: true, at: 'c0' };
+    changelog('app', 'c0', '1.1.0');
+    vi.mocked(history.recordedReleases).mockResolvedValue(
+      new Map([
+        ['app', [{ version: '1.0.0', at: 'c0' }]],
+        [
+          'dep',
+          [
+            { version: '1.0.0', at: 'c1' },
+            { version: '1.9.1', at: 'c4' },
+            { version: '2.0.0-beta.0', at: 'c2' },
+          ],
+        ],
+      ]),
+    );
+
+    await bundle([pkg('app', ['dep']), pkg('dep')]);
+
+    expect(getJsonData().bundledReleases.map((r) => r.entries[0]?.description)).toEqual([
+      'commits in c0..c1',
+      'commits in c2..c4',
+      'commits in c1..c2',
     ]);
   });
 
