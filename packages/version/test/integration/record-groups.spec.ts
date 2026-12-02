@@ -75,14 +75,14 @@ describe('groups in the version record', () => {
     expect(newVersions(runVersionJson(tempDir))).toEqual({ core: '3.0.1', utils: '3.0.1' });
   });
 
-  it("should release an independent group's changed members as one release", () => {
+  it("should release an independent group's changed members together when one is targeted", () => {
     createRepo({ groups: { lib: { packages: ['core', 'utils', 'docs'], sync: 'independent' } } });
     const at = git('rev-parse', 'HEAD');
     commitRecord({ core: { version: '1.0.0', at }, utils: { version: '1.0.0', at }, docs: { version: '1.0.0', at } });
     change('core', 'fix');
     change('utils', 'feat');
 
-    const output = runVersionJson(tempDir);
+    const output = runVersionJson(tempDir, '--target core');
 
     expect(newVersions(output)).toEqual({ core: '1.0.1', utils: '1.1.0' });
     expect(output.tags).toEqual(['core@v1.0.1', 'utils@v1.1.0']);
