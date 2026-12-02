@@ -3,7 +3,7 @@
  * Requires `pnpm build` in @releasekit/version first.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { VersionOutput } from '@releasekit/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -41,7 +41,11 @@ function writePackage(name: string, version: string, spec: PackageSpec = {}) {
   );
 }
 
-function createRepo(packages: Record<string, PackageSpec>, config: Record<string, unknown>) {
+function createRepo(
+  packages: Record<string, PackageSpec>,
+  config: Record<string, unknown>,
+  recorded = Object.keys(packages),
+) {
   tagDay = 1;
   tempDir = createWorkspaceRepo('rk-bundled-', {
     packages: Object.fromEntries(Object.keys(packages).map((name) => [name, name])),
@@ -53,6 +57,12 @@ function createRepo(packages: Record<string, PackageSpec>, config: Record<string
   }
   execFileSync('git', ['add', '-A'], { cwd: tempDir });
   execFileSync('git', ['commit', '-qm', 'chore: set up packages'], { cwd: tempDir });
+  // A repo that has adopted the version record: each `recorded` package's 1.0.0 release is at the setup commit.
+  const at = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf8' }).trim();
+  const record = Object.fromEntries(recorded.map((name) => [`packages/${name}`, { name, version: '1.0.0', at }]));
+  writeFileSync(join(tempDir, 'releasekit.versions.json'), JSON.stringify(record));
+  execFileSync('git', ['add', '-A'], { cwd: tempDir });
+  execFileSync('git', ['commit', '-qm', 'chore: adopt the version record'], { cwd: tempDir });
 }
 
 /** Dated a day apart, so tags created in the same second don't tie on creation time. */
@@ -68,10 +78,15 @@ function change(name: string, type: string, message: string) {
   createConventionalCommit(tempDir, type, message, undefined, false, [`packages/${name}`]);
 }
 
-/** Releases `name` at `version` on its own, as an earlier run would have. */
+/** Releases `name` at `version` on its own, as an earlier run would have, recording it in the version record. */
 function release(name: string, version: string, spec?: PackageSpec) {
+  const at = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf8' }).trim();
+  const recordPath = join(tempDir, 'releasekit.versions.json');
+  const record = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, 'utf8')) : {};
+  writeFileSync(recordPath, JSON.stringify({ ...record, [`packages/${name}`]: { name, version, at } }));
   writePackage(name, version, spec);
-  execFileSync('git', ['commit', '-qam', `chore: release ${name} v${version}`], { cwd: tempDir });
+  execFileSync('git', ['add', '-A'], { cwd: tempDir });
+  execFileSync('git', ['commit', '-qm', `chore: release ${name} v${version}`], { cwd: tempDir });
   tag(name, version);
 }
 
@@ -85,7 +100,7 @@ function storedReleases(output: VersionOutput): Record<string, string[]> {
   );
 }
 
-describe('bundled releases', () => {
+describe('bundled releases', { timeout: 15_000 }, () => {
   afterEach(() => {
     cleanupTempDir(tempDir);
   });
@@ -199,7 +214,7 @@ describe('bundled releases', () => {
     ["a primary's first release", {}],
     ['a sync release', { sync: true, packageSpecificTags: false, tagTemplate: 'v${version}' }],
   ])('should bundle nothing for %s', (_, config) => {
-    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'], ...config });
+    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'], ...config }, ['lib']);
     tag('lib', '1.0.0');
     change('lib', 'fix', 'fix lib');
     change('app', 'feat', 'add to app');

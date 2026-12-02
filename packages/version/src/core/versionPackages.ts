@@ -37,7 +37,6 @@ import {
 import { log } from '../utils/logging.js';
 import { checkManifestToBump, hasManifestToBump, updateNativeManifests } from '../utils/manifestUpdates.js';
 import { resolveVersionAction } from '../utils/versionAction.js';
-import { BaselineResolver } from './baselineResolver.js';
 import {
   expandTargetsForAtomicGroups,
   hasExplicitGroups,
@@ -80,7 +79,7 @@ interface RunContext {
   warnedMerges: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
-  resolver: BaselineResolver;
+  newestRelease: () => Promise<string>;
   shared?: SharedEntryScopes;
 }
 
@@ -161,11 +160,6 @@ async function createContext(
 ): Promise<RunContext> {
   const repoRoot = packages.root ?? process.cwd();
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
-  const resolver = new BaselineResolver({
-    baseRef: config.baseRef,
-    sharedFloorCwd: process.cwd(),
-    sharedChangelogFloor: config.sharedChangelogFloor,
-  });
   const shared = label === 'async' ? sharedEntryScopes(config, packages.packages, repoRoot) : undefined;
   return {
     config,
@@ -175,7 +169,10 @@ async function createContext(
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
     warnedMerges: new Set(),
     ignorePaths: label === 'group',
-    resolver,
+    newestRelease: once(async () => {
+      const at = await record.newestAt();
+      return at ? `${at}..HEAD` : 'HEAD';
+    }),
     // A lone root package owns no directory, so every commit would read as project-wide.
     ...(shared && (shared.packageOwnedDirs.length > 0 || shared.sharedPackageDirs.length > 0) ? { shared } : {}),
   };
@@ -298,6 +295,20 @@ async function planPackage(ctx: RunContext, pkg: Package, current: CurrentVersio
   };
 }
 
+/**
+ * The range a release's project-wide entries come from. Under `union` each package contributes its own range, and one
+ * without an entry takes the newest release in the record; under `sinceLastRelease` every package does.
+ */
+async function sharedRange(ctx: RunContext, revisionRange: string): Promise<string> {
+  if (ctx.config.baseRef) {
+    return revisionRange;
+  }
+  if (ctx.config.sharedChangelogFloor !== 'sinceLastRelease' && revisionRange !== 'HEAD') {
+    return revisionRange;
+  }
+  return ctx.newestRelease();
+}
+
 function bumpManifests(ctx: RunContext, pkg: Package, version: string): void {
   const { config } = ctx;
   const name = pkg.packageJson.name;
@@ -378,8 +389,7 @@ async function collectEntries(
   let entries = changelogEntriesOf(commits.commits);
 
   if (shared) {
-    // Bounded so one untagged package can't flood "Project-wide changes" with the entire history.
-    const sharedRevisionRange = await ctx.resolver.sharedFloor(revisionRange);
+    const sharedRevisionRange = await sharedRange(ctx, revisionRange);
     const repoLevelEntries = await extractRepoLevelChangelogEntries(
       pkg.dir,
       sharedRevisionRange,

@@ -18,8 +18,10 @@ import * as logging from '../../../src/utils/logging.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
 let currents: Record<string, CurrentVersion> = {};
+let newestAt: string | undefined;
 const record = {
   current: (pkg: Package) => currents[pkg.packageJson.name] ?? { version: pkg.packageJson.version, recorded: true },
+  newestAt: async () => newestAt,
 } as unknown as VersionRecord;
 
 vi.mock('../../../src/package/packageManagement.js');
@@ -83,7 +85,7 @@ describe('versionPackages (async)', () => {
     vi.mocked(tagVerification.verifyTag).mockResolvedValue({ exists: true, reachable: true });
     vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
     vi.mocked(gitTags.getLatestTag).mockResolvedValue('v1.0.0');
-    vi.mocked(gitTags.getNearestReachableTag).mockResolvedValue('');
+    newestAt = undefined;
 
     vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0');
 
@@ -338,16 +340,15 @@ describe('versionPackages (async)', () => {
   });
 
   describe('project-wide entries', () => {
-    it('should bound repo-level entries by the nearest reachable tag when the package has no tag', async () => {
-      // git describe sees per-package prefixed tags, so an untagged package doesn't collapse to full history.
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-      vi.mocked(gitTags.getNearestReachableTag).mockResolvedValue('wdio-dioxus-bridge@v1.0.0-next.2');
+    it("should floor a package's project-wide entries at the newest recorded release when it has no entry", async () => {
+      currents = { 'package-a': { version: '1.0.0', recorded: false } };
+      newestAt = 'abc999';
 
-      await run({ packageSpecificTags: true }, [packageA]);
+      await run({}, [packageA]);
 
       expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
         expect.any(String),
-        'wdio-dioxus-bridge@v1.0.0-next.2..HEAD',
+        'abc999..HEAD',
         'conventionalcommits',
         expect.any(Array),
         expect.any(Array),
@@ -355,14 +356,30 @@ describe('versionPackages (async)', () => {
       );
     });
 
-    it('should fall back to HEAD range for shared entries when no tag is reachable', async () => {
-      vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
+    it('should read the whole history for project-wide entries when the record is empty', async () => {
+      currents = { 'package-a': { version: '1.0.0', recorded: false } };
 
-      await run({ packageSpecificTags: true }, [packageA]);
+      await run({}, [packageA]);
 
       expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
         expect.any(String),
         'HEAD',
+        'conventionalcommits',
+        expect.any(Array),
+        expect.any(Array),
+        expect.anything(),
+      );
+    });
+
+    it('should floor every package at the newest recorded release under sinceLastRelease', async () => {
+      currents = { 'package-a': { version: '1.0.0', recorded: true, at: 'old111' } };
+      newestAt = 'abc999';
+
+      await run({ sharedChangelogFloor: 'sinceLastRelease' }, [packageA]);
+
+      expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
+        expect.any(String),
+        'abc999..HEAD',
         'conventionalcommits',
         expect.any(Array),
         expect.any(Array),

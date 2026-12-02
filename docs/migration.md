@@ -255,6 +255,9 @@ diagnostic output.
 
 ### Ranges come from the version record
 
+- Bundled release notes and the project-wide floor read past releases from the record's history, so a primary's
+  first release after upgrading doesn't bundle releases from before the record. Bundling no longer needs
+  `packageSpecificTags`.
 - Each package counts its commits after the one its `releasekit.versions.json` entry records, not after its last tag. A commit that changes the record counts nothing, so commit a hand edit of the record on its own.
 - `version.strictReachable` is removed; a config that sets it fails to load. A shallow clone fails the version step anyway.
 
@@ -347,7 +350,7 @@ In async mode (`sync: false`, no `groups`, more than one package in the run):
 
 ### Primaries bundle their packages' releases
 
-- In async mode or grouped releases with per-package tags and `version.primaryPackages` set, a primary's release
+- In async mode or grouped releases with `version.primaryPackages` set, a primary's release
   notes and GitHub release body end with a section for each group-mate and internal dependency that released since
   the primary's previous release. See
   [Monorepo Support](../packages/notes/docs/monorepo.md#bundled-release-notes).

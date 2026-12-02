@@ -2,8 +2,6 @@
 
 A conceptual overview for contributors and users evaluating ReleaseKit.
 
-[ADR 0008](./adr/0008-versions-live-in-a-version-record.md) replaces the tag baseline this doc describes with a committed version record. Until it ships ([#958](https://github.com/goosewobbler/releasekit/issues/958), [#1066](https://github.com/goosewobbler/releasekit/issues/1066)), this doc describes the current behaviour.
-
 ---
 
 ## The three-stage pipeline

@@ -1,7 +1,6 @@
 import { createFakeGit, type Git } from '@releasekit/git';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  getCommitsLength,
   getLatestStableTag,
   getLatestStableTagForPackage,
   getLatestTag,
@@ -31,45 +30,6 @@ describe('tagsAndBranches', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('getCommitsLength', () => {
-    it('should return the number of commits since a specific tag', async () => {
-      const git = createFakeGit({ commitCounts: { 'v0.9.0..HEAD': 5 } });
-
-      const result = await getCommitsLength(['packages/test'], 'v0.9.0', git);
-
-      expect(result).toBe(5);
-    });
-
-    it('should fall back to the nearest tag via describe when no sinceTag is given', async () => {
-      const git = createFakeGit({ nearestTag: 'v0.9.0', commitCounts: { 'v0.9.0..HEAD': 5 } });
-
-      const result = await getCommitsLength(['packages/test'], undefined, git);
-
-      expect(result).toBe(5);
-    });
-
-    it('should return 0 when describe finds no reachable tag', async () => {
-      const git = createFakeGit({ nearestTag: null });
-
-      const result = await getCommitsLength(['packages/test'], undefined, git);
-
-      expect(result).toBe(0);
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('Failed to get number of commits'), 'error');
-    });
-
-    it('should return 0 if the git command fails', async () => {
-      const git = createFakeGit();
-      git.countCommits = async () => {
-        throw new Error('Command failed');
-      };
-
-      const result = await getCommitsLength(['packages/test'], 'v0.9.0', git);
-
-      expect(result).toBe(0);
-      expect(log).toHaveBeenCalledWith('Failed to get number of commits since last tag: Command failed', 'error');
-    });
   });
 
   describe('getLatestTag', () => {

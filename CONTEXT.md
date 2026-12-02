@@ -8,9 +8,8 @@ Conflating these is the historical source of the `fix(version)` bug cluster (#33
 
 - **Version source (A)** — the semver a package is bumped *from*: its entry in `releasekit.versions.json` → manifest version → `0.1.0`. Answers *"bump from what?"*.
 - **Changelog floor / per-package floor (B)** — the `<at>..HEAD` range a package's *own* commits are counted and listed from, `at` being the commit its last release was computed at; commits that change the record don't count. On prerelease→stable **graduation** the floor is the last *stable* release's `at`. With no entry, the whole history.
-- **Shared floor / repo-level floor (C)** — the range bounding the run's *project-wide* ("shared") entries (CI, infra, shared-package changes) in the standing PR and the root changelog, so an untagged package doesn't flood them with full history. Under `sharedChangelogFloor: union` (the default) it's the oldest releasing package's baseline; under `sinceLastRelease`, the nearest reachable tag.
+- **Shared floor / repo-level floor (C)** — the range bounding the run's *project-wide* ("shared") entries (CI, infra, shared-package changes) in the standing PR and the root changelog, so a package without an entry doesn't flood them with its whole history. Under `sharedChangelogFloor: union` (the default) it's each releasing package's own floor; under `sinceLastRelease`, and for a package without an entry, the newest release in the record.
 
-**BaselineResolver** — per-run module owning **C** and its cache.
 
 ## Tags
 

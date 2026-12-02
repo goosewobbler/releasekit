@@ -44,9 +44,13 @@ export function readVersionRecord(root: string): VersionRecordEntries {
   if (!fs.existsSync(file)) {
     return {};
   }
+  return parseVersionRecord(fs.readFileSync(file, 'utf-8'));
+}
+
+export function parseVersionRecord(text: string): VersionRecordEntries {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    parsed = JSON.parse(text);
   } catch (error) {
     throw new Error(`${VERSION_RECORD_FILE} isn't valid JSON: ${error instanceof Error ? error.message : error}`);
   }

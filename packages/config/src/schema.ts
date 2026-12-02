@@ -147,13 +147,13 @@ const VersionConfigBaseSchema = z.strictObject({
     .array(z.string())
     .default([])
     .describe(
-      "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases with per-package tags, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release.",
+      "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them.",
     ),
   sharedChangelogFloor: z
     .enum(['union', 'sinceLastRelease'])
     .default('union')
     .describe(
-      'How project-wide entries in the standing PR and the root changelog are bounded in async mode (see sharedPackages); each package\'s own notes list the shared-package entries since its previous release. "union" (default): repo-level commits accrue from the union of the releasing packages\' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. "sinceLastRelease": floor the block by the single nearest tag reachable across the repo, so global commits already shown by the most recent release don\'t recur (recommended for per-package-tag monorepos).',
+      'How project-wide entries in the standing PR and the root changelog are bounded in async mode (see sharedPackages); each package\'s own notes list the shared-package entries since its previous release. "union" (default): repo-level commits accrue from the union of the releasing packages\' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. "sinceLastRelease": floor the block at the newest release in the version record, so global commits already shown by the most recent release don\'t recur (recommended for per-package-tag monorepos). A package with no entry takes that floor in either mode.',
     ),
   mainPackage: z
     .string()

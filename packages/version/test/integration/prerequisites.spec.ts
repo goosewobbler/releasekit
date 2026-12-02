@@ -48,6 +48,25 @@ describe('--include-prerequisites', () => {
     cleanupTempDir(tempDir);
   });
 
+  it('should leave out a prerequisite with no commits since its recorded release', () => {
+    createRepo();
+    addDependencies();
+    commitTo('lib', 'fix', 'correct a typo');
+    const at = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf8' }).trim();
+    const record = Object.fromEntries(
+      ['app', 'lib', 'util'].map((name) => [`packages/${name}`, { name, version: '1.0.0', at }]),
+    );
+    writeFileSync(join(tempDir, 'releasekit.versions.json'), JSON.stringify(record));
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    execFileSync('git', ['commit', '-qm', 'chore: release lib'], { cwd: tempDir });
+    commitTo('app', 'feat', 'add a command');
+
+    const result = executeCliCommand('--json --target app --include-prerequisites', tempDir);
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('Prerequisites: releasing 1 package(s)');
+  });
+
   it.each([
     ['async', {}],
     ['group', { groups: { apps: { packages: ['app'], sync: 'fixed' } } }],

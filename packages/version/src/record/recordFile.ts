@@ -150,6 +150,10 @@ export class VersionRecord {
     };
   }
 
+  async newestAt(): Promise<string | undefined> {
+    return this.newest(Object.values(this.entries).map((entry) => entry.at));
+  }
+
   /** The commit that comes last in history; the record's commits are all ancestors of `HEAD`. */
   private async newest(commits: string[]): Promise<string | undefined> {
     const unique = [...new Set(commits)];

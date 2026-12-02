@@ -10,37 +10,6 @@ export interface TagSearchOptions {
   packageSpecificTags?: boolean;
 }
 
-/** Empty `paths` counts every commit in the repository. */
-export async function getCommitsLength(paths: string[], sinceTag?: string, git: Git = createGitCli()): Promise<number> {
-  try {
-    if (sinceTag && sinceTag.trim() !== '') {
-      return await git.countCommits(`${sinceTag}..HEAD`, { paths });
-    }
-
-    const latestTag = await git.describeTags();
-    if (!latestTag) {
-      throw new Error('No names found, cannot describe anything.');
-    }
-    return await git.countCommits(`${latestTag}..HEAD`, { paths });
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    log(`Failed to get number of commits since last tag: ${errorMessage}`, 'error');
-    return 0;
-  }
-}
-
-/**
- * Unlike `getLatestTag`, which only sees bare semver tags, also finds per-package tags such as `pkg@vX.Y.Z` and
- * `release/vX.Y.Z`.
- */
-export async function getNearestReachableTag(cwd?: string, git: Git = createGitCli()): Promise<string> {
-  try {
-    return (await git.describeTags(cwd)) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 async function listSemverTags(versionPrefix: string | undefined, git: Git, merged?: string): Promise<string[]> {
   const tags = await git.listTags({ sort: '-creatordate', merged, cwd: process.cwd() });
   return tags.filter((tag) => {
