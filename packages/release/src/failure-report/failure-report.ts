@@ -413,7 +413,7 @@ function refusalRecovery(input: RefusalReportInput): string[] {
         : [
             "Retrying won't help: a retry reads the same manifest and merged commit, so it is refused again.",
             '',
-            "Restore `releasekit.versions.json` and the changelogs to their state before this release, in a commit of its own. The next standing PR then computes these versions again. Don't delete tags or revert the rest of the release commit.",
+            "Restore `releasekit.versions.json` and the changelogs to their state before this release, in a commit of its own, with the manifest of any package this was the first release of. The next standing PR then computes these versions again. Don't delete tags or revert the rest of the release commit.",
           ];
   }
 }
@@ -510,7 +510,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: if you haven't already, restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: if you haven't already, restore \`releasekit.versions.json\` and the changelogs to their state before that release, with the manifest of any package it was the first release of, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
     ];
   }

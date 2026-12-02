@@ -271,7 +271,7 @@ To recover, restore `releasekit.versions.json` and the changelogs to their state
 git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
 ```
 
-Use your changelog file's name if `changelog.file` sets another.
+Use your changelog file's name if `changelog.file` sets another. For a package the refused release was the first release of, restore its manifest too: with no entry, its version starts from the manifest, which already holds the refused version.
 
 Nothing of the release was published, so the next standing PR computes those versions again. Don't delete tags or revert the rest of the release commit.
 
