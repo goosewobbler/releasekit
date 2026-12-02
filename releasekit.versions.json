@@ -1,0 +1,22 @@
+{
+  "packages/notes": {
+    "name": "@releasekit/notes",
+    "version": "0.48.0",
+    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+  },
+  "packages/publish": {
+    "name": "@releasekit/publish",
+    "version": "0.48.0",
+    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+  },
+  "packages/release": {
+    "name": "@releasekit/release",
+    "version": "0.48.0",
+    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+  },
+  "packages/version": {
+    "name": "@releasekit/version",
+    "version": "0.48.0",
+    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+  }
+}
