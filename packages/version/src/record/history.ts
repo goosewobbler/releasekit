@@ -11,9 +11,10 @@ export interface RecordedRelease {
 }
 
 /**
- * Each package's releases by version, keyed by package name so a package that moved keeps them, from every committed version of the record
- * in `HEAD`'s history and then `latest`, the run's own record. Of a package's releases from before the record, only the
- * last one seeding recorded is in it.
+ * Each package's releases by version, keyed as the record keys them, from every committed version of the record in
+ * `HEAD`'s history and then `latest`, the run's own record. A package that moved keeps its earlier releases when its
+ * name is unique in `latest`. Of a package's releases from before the record, only the last one seeding recorded is in
+ * it.
  */
 export async function recordedReleases(
   root: string,
@@ -42,15 +43,30 @@ export async function recordedReleases(
     }
   }
   const releases = new Map<string, RecordedRelease[]>();
+  const names = new Map<string, string>();
+  const add = (key: string, { version, at }: RecordedRelease) => {
+    const known = releases.get(key) ?? [];
+    // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
+    const index = known.findIndex((release) => release.version === version || release.at === at);
+    releases.set(
+      key,
+      index < 0 ? [...known, { version, at }] : known.map((release, i) => (i === index ? { version, at } : release)),
+    );
+  };
   for (const entries of [...snapshots, latest]) {
-    for (const { name: key, version, at } of Object.values(entries)) {
-      const known = releases.get(key) ?? [];
-      // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
-      const index = known.findIndex((release) => release.version === version || release.at === at);
-      releases.set(
-        key,
-        index < 0 ? [...known, { version, at }] : known.map((release, i) => (i === index ? { version, at } : release)),
-      );
+    for (const [key, { name, version, at }] of Object.entries(entries)) {
+      names.set(key, name);
+      add(key, { version, at });
+    }
+  }
+  for (const [key, list] of [...releases]) {
+    const movedTo = Object.entries(latest).filter(([, entry]) => entry.name === names.get(key));
+    if (!Object.hasOwn(latest, key) && movedTo.length === 1) {
+      const [newKey] = movedTo[0] as [string, unknown];
+      releases.delete(key);
+      for (const release of [...list].reverse()) {
+        add(newKey, release);
+      }
     }
   }
   return new Map([...releases].map(([key, list]) => [key, list.sort((a, b) => semver.compare(a.version, b.version))]));

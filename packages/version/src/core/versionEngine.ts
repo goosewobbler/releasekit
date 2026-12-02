@@ -409,6 +409,17 @@ export class VersionEngine {
       // A malformed record fails the run where the record is opened, with its own message.
     }
     const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch(() => new Set<string>());
+    const packageKeys = new Set(packages.map((pkg) => versionRecordKey(repoRoot, pkg.dir)));
+    // As the run moves a moved package's entry to its new path: only when its name is unambiguous.
+    const movedEntry = (pkg: Package) => {
+      if (packages.filter((other) => other.packageJson.name === pkg.packageJson.name).length > 1) {
+        return undefined;
+      }
+      const candidates = Object.entries(entries).filter(
+        ([key, entry]) => entry.name === pkg.packageJson.name && !packageKeys.has(key),
+      );
+      return candidates.length === 1 ? candidates[0]?.[1] : undefined;
+    };
     const results = await Promise.all(
       packages.map(async (pkg) => {
         const { scope, pathsError } = resolveCommitScope(pkg.dir, this.config, { repoRoot, ignorePaths });
@@ -418,10 +429,7 @@ export class VersionEngine {
             'warning',
           );
         }
-        // By name too, as the run moves a moved package's entry to its new path.
-        const entry =
-          entries[versionRecordKey(repoRoot, pkg.dir)] ??
-          Object.values(entries).find((e) => e.name === pkg.packageJson.name);
+        const entry = entries[versionRecordKey(repoRoot, pkg.dir)] ?? movedEntry(pkg);
         if (!entry) {
           return pkg.packageJson.name;
         }

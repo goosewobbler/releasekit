@@ -60,9 +60,7 @@ describe('recordedReleases', () => {
       files: { 'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.1.0', 'y') }) },
     });
 
-    expect(
-      await recordedReleases('/ws', { 'packages/lib': entry('1.0.5', 'm'), app: entry('2.0.0', 't', 'app') }, git),
-    ).toEqual(
+    expect(await recordedReleases('/ws', { lib: entry('1.0.5', 'm'), app: entry('2.0.0', 't', 'app') }, git)).toEqual(
       new Map([
         [
           'lib',
@@ -76,18 +74,34 @@ describe('recordedReleases', () => {
     );
   });
 
-  it('should keep the releases of a package that moved', async () => {
+  it('should keep the releases of a package that moved, and keep apart packages that share a name', async () => {
     const git = createFakeGit({
       commits: { '*': 'r2\nr1\n' },
       files: {
-        'r1:releasekit.versions.json': JSON.stringify({ 'packages/d': entry('1.1.0', 'x', 'd') }),
-        'r2:releasekit.versions.json': JSON.stringify({ 'libs/d': entry('1.2.0', 'y', 'd') }),
+        'r1:releasekit.versions.json': JSON.stringify({
+          'packages/d': entry('1.1.0', 'x', 'd'),
+          'packages/foo': entry('1.0.0', 'x', 'foo'),
+        }),
+        'r2:releasekit.versions.json': JSON.stringify({
+          'libs/d': entry('1.2.0', 'y', 'd'),
+          'packages/foo': entry('1.0.0', 'x', 'foo'),
+          'crates/foo': entry('0.3.0', 'y', 'foo'),
+        }),
       },
     });
+    const latest = {
+      'libs/d': entry('1.2.0', 'y', 'd'),
+      'packages/foo': entry('1.0.0', 'x', 'foo'),
+      'crates/foo': entry('0.3.0', 'y', 'foo'),
+    };
 
-    expect((await recordedReleases('/ws', {}, git)).get('d')).toEqual([
+    const releases = await recordedReleases('/ws', latest, git);
+
+    expect(releases.get('libs/d')).toEqual([
       { version: '1.1.0', at: 'x' },
       { version: '1.2.0', at: 'y' },
     ]);
+    expect(releases.get('packages/foo')).toEqual([{ version: '1.0.0', at: 'x' }]);
+    expect(releases.get('crates/foo')).toEqual([{ version: '0.3.0', at: 'y' }]);
   });
 });

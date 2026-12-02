@@ -210,6 +210,34 @@ describe('recordBundledReleases', () => {
     ]);
   });
 
+  it('should leave out the history of every newest earlier release when they diverged', async () => {
+    currents.app = { version: '1.0.0', recorded: true, at: 'c0' };
+    changelog('app', 'c0', '1.1.0');
+    vi.mocked(history.recordedReleases).mockResolvedValue(
+      new Map([
+        ['app', [{ version: '1.0.0', at: 'c0' }]],
+        [
+          'dep',
+          [
+            { version: '1.0.0', at: 'c1' },
+            { version: '1.0.1', at: 'c2' },
+            { version: '1.1.0', at: 'c4' },
+          ],
+        ],
+      ]),
+    );
+    const independent = vi.spyOn(git, 'independent').mockResolvedValueOnce(['c2', 'c1']);
+
+    await bundle([pkg('app', ['dep']), pkg('dep')]);
+
+    expect(commitParser.readCommitRange).toHaveBeenCalledWith('/ws/dep', 'c2..c4', 'angular', expect.anything(), {
+      skip: expect.anything(),
+      exclude: ['c1'],
+      git,
+    });
+    independent.mockRestore();
+  });
+
   it("should start a primary's first stable release after only prereleases at its latest prerelease", async () => {
     currents.app = { version: '1.0.0-rc.2', recorded: true, at: 'c3' };
     changelog('app', 'c3', '1.0.0');

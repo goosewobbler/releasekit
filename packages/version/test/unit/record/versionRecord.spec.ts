@@ -181,5 +181,25 @@ describe('version record', () => {
 
       await expect(VersionRecord.open(root, head).assertAncestors()).rejects.toThrow(`a (packages/a) at ${missing}`);
     });
+
+    it("should keep a group's last stable release recorded at a short commit", async () => {
+      const first = git('rev-parse', '--short', 'HEAD');
+      git('-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'next');
+      const second = git('rev-parse', '--short', 'HEAD');
+      writeFileSync(
+        file(),
+        JSON.stringify({
+          'packages/a': { name: 'a', version: '1.1.0-next.0', at: second, lastStable: { version: '1.0.0', at: first } },
+          'packages/b': { name: 'b', version: '1.0.1', at: second },
+        }),
+      );
+
+      const current = await VersionRecord.open(root, 'head').groupCurrent(
+        [pkg('a', 'packages/a'), pkg('b', 'packages/b')],
+        {} as Config,
+      );
+
+      expect(current.lastStable).toEqual({ version: '1.0.1', at: second });
+    });
   });
 });

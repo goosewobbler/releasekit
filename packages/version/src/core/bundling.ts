@@ -12,7 +12,7 @@ import semver from 'semver';
 import { changelogEntriesOf, readCommitRange, recordCommits } from '../changelog/commitParser.js';
 import { recordedReleases } from '../record/history.js';
 import type { VersionRecord } from '../record/recordFile.js';
-import { versionRecordPath } from '../record/versionRecord.js';
+import { versionRecordKey, versionRecordPath } from '../record/versionRecord.js';
 import type { Config, CurrentVersion } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
 import { setBundled } from '../utils/jsonOutput.js';
@@ -112,15 +112,15 @@ export async function recordBundledReleases(
     return known;
   };
   const recordedAts = [...new Set([...history.values()].flatMap((list) => list.map((release) => release.at)))];
-  /** The newest of `commits` in `at`'s history, `at` aside. */
-  const newestBefore = async (commits: string[], at: string): Promise<string | undefined> => {
+  /** The newest of `commits` in `at`'s history, `at` aside: one, or the newest on each branch when they diverged. */
+  const newestBefore = async (commits: string[], at: string): Promise<string[]> => {
     const earlier: string[] = [];
     for (const commit of new Set(commits)) {
       if (commit !== at && (await isAncestor(commit, at))) {
         earlier.push(commit);
       }
     }
-    return earlier.length > 1 ? (await git.independent(earlier, repoRoot))[0] : earlier[0];
+    return earlier.length > 1 ? git.independent(earlier, repoRoot) : earlier;
   };
 
   const releasesSince = async (name: string, since: string): Promise<string[]> => {
@@ -128,7 +128,7 @@ export async function recordBundledReleases(
     if (!pkg) {
       return [];
     }
-    const recorded = history.get(name) ?? [];
+    const recorded = history.get(versionRecordKey(repoRoot, pkg.dir)) ?? [];
     // A release in this run covers its own range: a graduation's earlier prereleases are already in it.
     const ownRange = thisRun.get(name)?.revisionRange;
     const ownStart = ownRange?.includes('..') ? ownRange.split('..')[0] : undefined;
@@ -147,13 +147,17 @@ export async function recordBundledReleases(
       const key = `${name}@${version}`;
       if (!releases.has(key)) {
         // A package's first recorded release starts at the newest earlier release of any package, as a first tag did.
-        const previous =
-          (await newestBefore(
-            recorded.map((release) => release.at),
-            at,
-          )) ?? (await newestBefore(recordedAts, at));
+        const ownPrevious = await newestBefore(
+          recorded.map((release) => release.at),
+          at,
+        );
+        const [previous, ...exclude] = ownPrevious.length > 0 ? ownPrevious : await newestBefore(recordedAts, at);
         const revisionRange = previous ? `${previous}..${at}` : at;
-        const entries = await readCommitRange(pkg.dir, revisionRange, config.preset, scope, { skip, git }).then(
+        const entries = await readCommitRange(pkg.dir, revisionRange, config.preset, scope, {
+          skip,
+          exclude,
+          git,
+        }).then(
           (range) => changelogEntriesOf(range.commits).filter((e) => !isPlaceholder(e, version)),
           (error: unknown) => {
             // One unreadable range costs only its own section.
