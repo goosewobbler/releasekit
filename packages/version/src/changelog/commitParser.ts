@@ -35,21 +35,12 @@ export async function readCommitRange(
   revisionRange: string,
   preset: Preset,
   paths: string[] = ['.'],
-  {
-    skip,
-    exclude = [],
-    git = createGitCli(),
-  }: {
-    skip?: ReadonlySet<string>;
-    /** Commits whose history is left out too, as when a range starts after releases on diverged branches. */
-    exclude?: string[];
-    git?: Git;
-  } = {},
+  { skip, git = createGitCli() }: { skip?: ReadonlySet<string>; git?: Git } = {},
 ): Promise<CommitRange> {
   const output = await git.log({
     range: revisionRange,
     format: '%H|||%B---COMMIT_DELIMITER---',
-    extraArgs: ['--no-merges', ...exclude.map((commit) => `^${commit}`)],
+    extraArgs: ['--no-merges'],
     paths,
     cwd: projectDir,
   });
