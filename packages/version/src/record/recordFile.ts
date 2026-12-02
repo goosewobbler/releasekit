@@ -165,7 +165,13 @@ export class VersionRecord {
     if (unique.length <= 1) {
       return unique[0];
     }
-    const [newest] = await createGitCli().independent(unique, this.root);
+    const git = createGitCli();
+    const heads = await git.independent(unique, this.root);
+    // Diverged releases have no newest by history, so take the latest commit of them.
+    const [newest] =
+      heads.length > 1
+        ? (await git.log({ format: '%H', extraArgs: ['--no-walk', ...heads], cwd: this.root })).split('\n')
+        : heads;
     // Git prints full SHAs; a hand-written `at` may be short.
     return unique.find((commit) => newest?.startsWith(commit)) ?? newest;
   }

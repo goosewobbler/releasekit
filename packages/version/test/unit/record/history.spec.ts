@@ -17,7 +17,7 @@ describe('recordedReleases', () => {
       },
     });
 
-    const releases = await recordedReleases('/ws', {}, git);
+    const releases = await recordedReleases('/ws', { lib: entry('1.2.0', 'z') }, git);
 
     expect(releases.get('lib')).toEqual([
       { version: '1.0.0', at: 'a' },
@@ -36,7 +36,7 @@ describe('recordedReleases', () => {
       },
     });
 
-    expect((await recordedReleases('/ws', {}, git)).get('lib')).toEqual([
+    expect((await recordedReleases('/ws', { lib: entry('1.1.0', 'y') }, git)).get('lib')).toEqual([
       { version: '1.0.0', at: 'a' },
       { version: '1.1.0', at: 'y' },
     ]);
@@ -51,7 +51,9 @@ describe('recordedReleases', () => {
       },
     });
 
-    expect((await recordedReleases('/ws', {}, git)).get('lib')).toEqual([{ version: '1.2.1', at: 'x' }]);
+    expect((await recordedReleases('/ws', { lib: entry('1.2.1', 'x') }, git)).get('lib')).toEqual([
+      { version: '1.2.1', at: 'x' },
+    ]);
   });
 
   it("should add the run's own record, seeded entries included, and order each package's releases by version", async () => {
@@ -103,5 +105,32 @@ describe('recordedReleases', () => {
     ]);
     expect(releases.get('packages/foo')).toEqual([{ version: '1.0.0', at: 'x' }]);
     expect(releases.get('crates/foo')).toEqual([{ version: '0.3.0', at: 'y' }]);
+  });
+
+  it("should give a path's new package none of the releases of the package it replaced", async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r1\n' },
+      files: { 'r1:releasekit.versions.json': JSON.stringify({ 'packages/core': entry('3.2.0', 'x', 'old-core') }) },
+    });
+
+    const releases = await recordedReleases('/ws', { 'packages/core': entry('0.1.0', 'y', 'core') }, git);
+
+    expect(releases.get('packages/core')).toEqual([{ version: '0.1.0', at: 'y' }]);
+  });
+
+  it("shouldn't move a deleted package's releases onto a same-named package that already had its own", async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r1\n' },
+      files: {
+        'r1:releasekit.versions.json': JSON.stringify({
+          'packages/foo': entry('1.0.0', 'y', 'foo'),
+          'crates/foo': entry('0.3.0', 'y', 'foo'),
+        }),
+      },
+    });
+
+    const releases = await recordedReleases('/ws', { 'packages/foo': entry('1.0.0', 'y', 'foo') }, git);
+
+    expect(releases.get('packages/foo')).toEqual([{ version: '1.0.0', at: 'y' }]);
   });
 });

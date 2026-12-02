@@ -18,7 +18,7 @@ import { minimatch } from 'minimatch';
 import * as yaml from 'yaml';
 import { clearCargoBumps, syncCargoLockfiles } from '../cargo/cargoLock.js';
 import { raiseCargoDependentRequirements } from '../cargo/dependentRequirements.js';
-import { readCommitRange, recordCommits } from '../changelog/commitParser.js';
+import { recordCommits } from '../changelog/commitParser.js';
 import { createVersionError, VersionError, VersionErrorCode } from '../errors/versionError.js';
 import { isReleasablePubspec } from '../pub/pubHandler.js';
 import { VersionRecord } from '../record/recordFile.js';
@@ -402,13 +402,19 @@ export class VersionEngine {
    */
   private async detectChangedPackages(packages: Package[], repoRoot: string): Promise<Set<string>> {
     const ignorePaths = isGroupMode(this.config);
+    const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
     let entries: VersionRecordEntries = {};
     try {
       entries = readVersionRecord(repoRoot);
-    } catch {
-      // A malformed record fails the run where the record is opened, with its own message.
+    } catch (error) {
+      // The run fails where the record is opened, with its own message.
+      log(`Checking for changes without the version record: ${why(error)}`, 'warning');
     }
-    const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch(() => new Set<string>());
+    const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch((error: unknown) => {
+      log(`Checking for changes counting the version record's commits too: ${why(error)}`, 'warning');
+      return new Set<string>();
+    });
+    const git = createGitCli();
     const packageKeys = new Set(packages.map((pkg) => versionRecordKey(repoRoot, pkg.dir)));
     // As the run moves a moved package's entry to its new path: only when its name is unambiguous.
     const movedEntry = (pkg: Package) => {
@@ -433,12 +439,18 @@ export class VersionEngine {
         if (!entry) {
           return pkg.packageJson.name;
         }
-        // A failed read counts as changed, as the detection already errs that way.
-        const count = await readCommitRange(repoRoot, `${entry.at}..HEAD`, this.config.preset, scope, { skip }).then(
-          (range) => range.count,
-          () => 1,
-        );
-        return count > 0 ? pkg.packageJson.name : null;
+        const range = `${entry.at}..HEAD`;
+        const changed = await git
+          .log({ range, format: '%H', extraArgs: ['--no-merges'], paths: scope, cwd: repoRoot })
+          .then(
+            (hashes) => hashes.split('\n').some((hash) => hash && !skip.has(hash)),
+            (error: unknown) => {
+              // Counted as changed, as the detection already errs that way.
+              log(`Couldn't check ${pkg.packageJson.name} for changes (${range}): ${why(error)}`, 'warning');
+              return true;
+            },
+          );
+        return changed ? pkg.packageJson.name : null;
       }),
     );
     return new Set(results.filter((name): name is string => name !== null));

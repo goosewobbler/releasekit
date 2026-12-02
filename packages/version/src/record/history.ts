@@ -12,9 +12,9 @@ export interface RecordedRelease {
 
 /**
  * Each package's releases by version, keyed as the record keys them, from every committed version of the record in
- * `HEAD`'s history and then `latest`, the run's own record. A package that moved keeps its earlier releases when its
- * name is unique in `latest`. Of a package's releases from before the record, only the last one seeding recorded is in
- * it.
+ * `HEAD`'s history and then `latest`, the run's own record. A path that held another package before keeps only its
+ * current package's releases. A package that moved keeps its releases from before the move when its name is unique in
+ * `latest`. Of a package's releases from before the record, only the last one seeding recorded is in it.
  */
 export async function recordedReleases(
   root: string,
@@ -42,32 +42,45 @@ export async function recordedReleases(
       // A past record that doesn't parse has nothing to add.
     }
   }
+
+  // One track per package at a path, in the order the snapshots first and last name it there.
+  const tracks = new Map<
+    string,
+    { key: string; name: string; first: number; last: number; releases: RecordedRelease[] }
+  >();
+  for (const [i, entries] of [...snapshots, latest].entries()) {
+    for (const [key, { name, version, at }] of Object.entries(entries)) {
+      const id = `${key}\0${name}`;
+      const track = tracks.get(id) ?? { key, name, first: i, last: i, releases: [] };
+      track.last = i;
+      // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
+      const index = track.releases.findIndex((release) => release.version === version || release.at === at);
+      track.releases =
+        index < 0
+          ? [...track.releases, { version, at }]
+          : track.releases.map((release, j) => (j === index ? { version, at } : release));
+      tracks.set(id, track);
+    }
+  }
+
   const releases = new Map<string, RecordedRelease[]>();
-  const names = new Map<string, string>();
-  const add = (key: string, { version, at }: RecordedRelease) => {
-    const known = releases.get(key) ?? [];
-    // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
-    const index = known.findIndex((release) => release.version === version || release.at === at);
+  const latestNames = Object.values(latest).map((entry) => entry.name);
+  for (const [key, { name }] of Object.entries(latest)) {
+    const own = tracks.get(`${key}\0${name}`);
+    const first = own?.first ?? snapshots.length;
+    const moved =
+      latestNames.filter((other) => other === name).length === 1
+        ? [...tracks.values()].filter(
+            (track) =>
+              track.name === name && track.key !== key && !Object.hasOwn(latest, track.key) && track.last < first,
+          )
+        : [];
+    const list = [...moved.flatMap((track) => track.releases), ...(own?.releases ?? [])];
+    const byVersion = new Map(list.map((release) => [release.version, release]));
     releases.set(
       key,
-      index < 0 ? [...known, { version, at }] : known.map((release, i) => (i === index ? { version, at } : release)),
+      [...byVersion.values()].sort((a, b) => semver.compare(a.version, b.version)),
     );
-  };
-  for (const entries of [...snapshots, latest]) {
-    for (const [key, { name, version, at }] of Object.entries(entries)) {
-      names.set(key, name);
-      add(key, { version, at });
-    }
   }
-  for (const [key, list] of [...releases]) {
-    const movedTo = Object.entries(latest).filter(([, entry]) => entry.name === names.get(key));
-    if (!Object.hasOwn(latest, key) && movedTo.length === 1) {
-      const [newKey] = movedTo[0] as [string, unknown];
-      releases.delete(key);
-      for (const release of [...list].reverse()) {
-        add(newKey, release);
-      }
-    }
-  }
-  return new Map([...releases].map(([key, list]) => [key, list.sort((a, b) => semver.compare(a.version, b.version))]));
+  return releases;
 }
