@@ -75,4 +75,14 @@ describe('recordedReleases', () => {
       ]),
     );
   });
+
+  it("should include an entry's last stable release", async () => {
+    const git = createFakeGit({ commits: { '*': '' } });
+    const seeded = { ...entry('2.0.0-next.1', 'n'), lastStable: { version: '1.5.0', at: 's' } };
+
+    expect((await recordedReleases('/ws', { lib: seeded }, git)).get('lib')).toEqual([
+      { version: '1.5.0', at: 's' },
+      { version: '2.0.0-next.1', at: 'n' },
+    ]);
+  });
 });

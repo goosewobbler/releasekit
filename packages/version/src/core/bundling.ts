@@ -116,7 +116,8 @@ export async function recordBundledReleases(
   const newestBefore = async (commits: string[], at: string): Promise<string | undefined> => {
     const earlier: string[] = [];
     for (const commit of new Set(commits)) {
-      if (commit !== at && (await isAncestor(commit, at))) {
+      // Strictly earlier: the same commit can be written as a short and a full SHA.
+      if ((await isAncestor(commit, at)) && !(await isAncestor(at, commit))) {
         earlier.push(commit);
       }
     }

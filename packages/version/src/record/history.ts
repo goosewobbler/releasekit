@@ -44,14 +44,18 @@ export async function recordedReleases(
 
   const releases = new Map<string, RecordedRelease[]>();
   for (const entries of [...snapshots, latest]) {
-    for (const [key, { version, at }] of Object.entries(entries)) {
-      const known = releases.get(key) ?? [];
-      // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
-      const index = known.findIndex((release) => release.version === version || release.at === at);
-      releases.set(
-        key,
-        index < 0 ? [...known, { version, at }] : known.map((release, i) => (i === index ? { version, at } : release)),
-      );
+    for (const [key, entry] of Object.entries(entries)) {
+      for (const { version, at } of entry.lastStable ? [entry.lastStable, entry] : [entry]) {
+        const known = releases.get(key) ?? [];
+        // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.
+        const index = known.findIndex((release) => release.version === version || release.at === at);
+        releases.set(
+          key,
+          index < 0
+            ? [...known, { version, at }]
+            : known.map((release, i) => (i === index ? { version, at } : release)),
+        );
+      }
     }
   }
   return new Map([...releases].map(([key, list]) => [key, list.sort((a, b) => semver.compare(a.version, b.version))]));

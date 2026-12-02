@@ -165,9 +165,14 @@ export class VersionRecord {
     if (unique.length <= 1) {
       return unique[0];
     }
-    const [newest] = await createGitCli().independent(unique, this.root);
-    // Git prints full SHAs; a hand-written `at` may be short.
-    return unique.find((commit) => newest?.startsWith(commit)) ?? newest;
+    const git = createGitCli();
+    for (const candidate of unique) {
+      const others = unique.filter((commit) => commit !== candidate);
+      if ((await Promise.all(others.map((commit) => git.isAncestor(commit, candidate, this.root)))).every(Boolean)) {
+        return candidate;
+      }
+    }
+    return unique[0];
   }
 
   /**
