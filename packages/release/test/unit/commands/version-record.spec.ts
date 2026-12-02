@@ -163,9 +163,12 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     });
     const at = changeA('feat: add a feature');
     git(repo, 'push', '-q', 'origin', 'main');
-    git(repo, 'remote', 'set-url', 'origin', join(root, 'missing.git'));
+    const hook = join(remote, 'hooks', 'pre-receive');
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 
     await expect(release()).rejects.toThrow('process.exit');
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Failed to push to remote'));
+    rmSync(hook);
 
     expect(recordAt('main', remote)).toEqual(existing);
     const clone = join(root, 'clone');
