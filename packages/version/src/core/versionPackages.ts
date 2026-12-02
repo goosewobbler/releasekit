@@ -262,20 +262,25 @@ async function readRange(
         'warning',
       );
     }
-    const withChanges = range.skipped.length > 0 ? await ctx.recordCommitsWithChanges() : new Map<string, string>();
-    for (const hash of range.skipped.filter((skipped) => withChanges.has(skipped) && !ctx.warnedCommits.has(skipped))) {
-      ctx.warnedCommits.add(hash);
-      log(
-        `"${withChanges.get(hash)}" changes releasekit.versions.json, so none of its changes count towards a release. ` +
-          'Edit the record in a commit of its own.',
-        'warning',
-      );
-    }
+    await warnRecordEdits(ctx, range.skipped);
     return range;
   } catch (error) {
     throw new Error(
       `Couldn't read the commits of ${name ?? 'the release'} (${revisionRange}): ${error instanceof Error ? error.message : error}`,
       { cause: error },
+    );
+  }
+}
+
+/** Warns about each of `skipped`, commits a range left out, that changes other files as well as the record. */
+async function warnRecordEdits(ctx: RunContext, skipped: string[]): Promise<void> {
+  const withChanges = skipped.length > 0 ? await ctx.recordCommitsWithChanges() : new Map<string, string>();
+  for (const hash of skipped.filter((commit) => withChanges.has(commit) && !ctx.warnedCommits.has(commit))) {
+    ctx.warnedCommits.add(hash);
+    log(
+      `"${withChanges.get(hash)}" changes releasekit.versions.json, so none of its changes count towards a release. ` +
+        'Edit the record in a commit of its own.',
+      'warning',
     );
   }
 }
@@ -413,7 +418,7 @@ async function collectEntries(
       config.preset,
       shared.packageOwnedDirs,
       shared.sharedPackageDirs,
-      { skip: await ctx.recordCommits() },
+      { skip: await ctx.recordCommits(), onSkipped: (hashes) => warnRecordEdits(ctx, hashes) },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
     for (const entry of repoLevelEntries) {

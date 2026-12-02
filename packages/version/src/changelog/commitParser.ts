@@ -201,12 +201,18 @@ export async function extractRepoLevelChangelogEntries(
   preset: Preset,
   packageDirs: string[],
   sharedPackageDirs: string[],
-  { skip = new Set(), git = createGitCli() }: { skip?: ReadonlySet<string>; git?: Git } = {},
+  {
+    skip = new Set(),
+    onSkipped,
+    git = createGitCli(),
+  }: { skip?: ReadonlySet<string>; onSkipped?: (hashes: string[]) => Promise<void>; git?: Git } = {},
 ): Promise<ChangelogEntry[]> {
   try {
     const allCommits = await extractAllChangelogEntriesWithHash(projectDir, revisionRange, preset, git);
     const packageHashes = await hashesTouching(git, projectDir, revisionRange, packageDirs);
-    const repoLevelCommits = allCommits.filter((commit) => !packageHashes.has(commit.hash) && !skip.has(commit.hash));
+    const outsidePackages = allCommits.filter((commit) => !packageHashes.has(commit.hash));
+    await onSkipped?.(outsidePackages.filter((commit) => skip.has(commit.hash)).map((commit) => commit.hash));
+    const repoLevelCommits = outsidePackages.filter((commit) => !skip.has(commit.hash));
 
     if (repoLevelCommits.length > 0) {
       log(`Found ${repoLevelCommits.length} repo-level commit(s)`, 'debug');

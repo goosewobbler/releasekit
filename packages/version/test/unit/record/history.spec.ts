@@ -101,4 +101,22 @@ describe('recordedReleases', () => {
       { version: '1.1.0', at: 'y' },
     ]);
   });
+
+  it("should keep a package's releases when a maintenance branch's lower release merges in", async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r3\nr2\nr1\n' },
+      files: {
+        'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.0.0', 'a') }),
+        'r2:releasekit.versions.json': JSON.stringify({ lib: entry('2.0.0-beta.0', 'b') }),
+        'r3:releasekit.versions.json': JSON.stringify({ lib: entry('1.0.1', 'm') }),
+      },
+    });
+
+    expect((await recordedReleases('/ws', { lib: entry('2.0.0-beta.1', 'c') }, git)).get('lib')).toEqual([
+      { version: '1.0.0', at: 'a' },
+      { version: '1.0.1', at: 'm' },
+      { version: '2.0.0-beta.0', at: 'b' },
+      { version: '2.0.0-beta.1', at: 'c' },
+    ]);
+  });
 });

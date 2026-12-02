@@ -3,7 +3,7 @@
  * Requires `pnpm build` in @releasekit/version first.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -249,6 +249,25 @@ describe('ranges from the record', () => {
       '"feat: a feature squashed into a record edit" changes releasekit.versions.json, so none of its changes count',
     );
     expect(output.changelogs[0]).toMatchObject({ revisionRange: `${at}..HEAD`, previousVersion: 'pkg-a@v1.0.0' });
+  });
+
+  it('should warn about a record edit squashed with project-wide changes alone', () => {
+    createRepo();
+    const at = commitTo('feat', 'a feature before the release');
+    git('tag', 'pkg-a@v1.0.0');
+    commitTo('fix', 'a fix after the release');
+    mkdirSync(join(tempDir, '.github'), { recursive: true });
+    writeFileSync(join(tempDir, '.github', 'ci.yml'), 'on: push\n');
+    writeRecord({ 'packages/pkg-a': { name: 'pkg-a', version: '1.0.0', at } });
+    git('add', '-A');
+    git('commit', '-qm', 'ci: a workflow squashed into a record edit');
+
+    const result = executeCliCommand('--json', tempDir);
+
+    expect(readVersionOutput(result.stdout).sharedEntries ?? []).toEqual([]);
+    expect(result.stderr).toContain(
+      '"ci: a workflow squashed into a record edit" changes releasekit.versions.json, so none of its changes count',
+    );
   });
 
   it.each([
