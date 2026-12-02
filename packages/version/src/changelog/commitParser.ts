@@ -60,7 +60,7 @@ export async function recordCommits(recordFile: string, cwd: string, git: Git = 
 }
 
 /**
- * Subjects of the range's merge commits that carry a conventional type (e.g. a PR title GitHub used as the merge
+ * The range's merge commits that carry a conventional type (e.g. a PR title GitHub used as the merge
  * message) while the commits they merge into `paths` carry none. Ranges skip merge commits, so these count nothing.
  */
 export async function uncountedMerges(
@@ -69,17 +69,17 @@ export async function uncountedMerges(
   preset: Preset,
   paths: string[],
   git: Git = createGitCli(),
-): Promise<string[]> {
+): Promise<Array<{ hash: string; subject: string }>> {
   const merges = await git.log({
     range: revisionRange,
-    format: '%P|||%s',
+    format: '%H|||%P|||%s',
     extraArgs: ['--merges', '--full-history'],
     paths,
     cwd: projectDir,
   });
-  const uncounted: string[] = [];
+  const uncounted: Array<{ hash: string; subject: string }> = [];
   for (const line of merges.split('\n').filter(Boolean)) {
-    const [parents, subject] = line.split('|||');
+    const [hash, parents, subject] = line.split('|||');
     const [first, ...merged] = parents.split(' ');
     if (!parserFor(preset).parse(subject).type || merged.length === 0) {
       continue;
@@ -97,7 +97,7 @@ export async function uncountedMerges(
     );
     const commits = branches.flatMap((branch) => parseCommits(branch, preset).commits);
     if (commits.length > 0 && !commits.some((commit) => commit.type)) {
-      uncounted.push(subject);
+      uncounted.push({ hash, subject });
     }
   }
   return uncounted;

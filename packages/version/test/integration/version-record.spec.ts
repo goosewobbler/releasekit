@@ -292,6 +292,7 @@ describe('ranges from the record', () => {
 
   it('should warn about a merge commit whose conventional title its merged commits lack', () => {
     createRepo();
+    recordRelease({ version: '1.0.0', at: git('rev-parse', 'HEAD') });
     git('checkout', '-qb', 'topic');
     commitTo('chore', 'tidy up');
     git('commit', '--amend', '-qm', 'wip');

@@ -413,7 +413,7 @@ function refusalRecovery(input: RefusalReportInput): string[] {
         : [
             "Retrying won't help: a retry reads the same manifest and merged commit, so it is refused again.",
             '',
-            "Merge the next standing PR instead. It supersedes this release: it skips this release's versions, bumps on top of them and repeats their changelog entries. Don't delete tags or revert the release commit.",
+            "Restore `releasekit.versions.json` to its state before this release, in a commit of its own, and the next standing PR computes these versions again. Don't delete tags or revert the rest of the release commit.",
           ];
   }
 }
@@ -510,7 +510,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: merging this PR supersedes it, and the next release skips those versions, bumps on top of them and repeats their changelog entries. Don't revert its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` to its state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
     ];
   }
@@ -522,7 +522,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
     : `is partially published** (${published}/${total} packages on the registry)`;
   return [
     `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
-    `> ${retryHint} to publish its versions, **or** merging this PR supersedes it: the next release skips the unpublished versions and bumps on top of them. Do not delete tags for versions that were published.`,
+    `> ${retryHint} to publish its versions, **or** leave it: a package that didn't publish is released at its next bump, on top of its unpublished version. Do not delete tags for versions that were published.`,
     '',
   ];
 }

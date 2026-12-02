@@ -132,7 +132,7 @@ For monorepos, scope labels let a single PR target a subset of packages without 
 }
 ```
 
-When a PR is merged with a `scope:*` label, `releasekit release` resolves the glob and releases only the matching packages. Without a scope label, it releases all packages with releasable changes since the last tag.
+When a PR is merged with a `scope:*` label, `releasekit release` resolves the glob and releases only the matching packages. Without a scope label, it releases all packages with releasable changes since their last release.
 
 The CLI accepts `--scope <name>` to apply the same resolution from the command line:
 
@@ -520,7 +520,7 @@ This is a standing-pr-only feature — it needs a durable pre-publish artifact (
 | `403 — GitHub Actions is not permitted to create or approve pull requests` | Repo setting not enabled. See [Setup requirements](#setup-requirements). |
 | `OLLAMA_API_KEY is not set. … Returning entries ungrouped.` | LLM secret not passed to the job generating the notes: `release` and `immediate`, or `update` and `reconcile` for `release:preview-notes`. Add it to the job's `env:` block (or the equivalent for your provider). |
 | `error: too many arguments for 'preview'` | Pre-fix releasekit where `standing-pr` was missing from `cli.ts`. Upgrade `@releasekit/release`. |
-| Standing PR never appears despite merges | Check, in order: (1) the GitHub repo setting; (2) the head commit doesn't match `release.ci.skipPatterns`; (3) there are releasable conventional commits (`feat:`, `fix:`) since the last tag; (4) the `update` job logs — they print the dry-run version output. |
+| Standing PR never appears despite merges | Check, in order: (1) the GitHub repo setting; (2) the head commit doesn't match `release.ci.skipPatterns`; (3) there are releasable conventional commits (`feat:`, `fix:`) since the last release; (4) the `update` job logs — they print the dry-run version output. |
 | Standing PR keeps closing, or shows only graduation rows while changes are queued | `minPackages` is set higher than the current change count. Either lower the threshold or wait for more package changes to accumulate. |
 | Every standing-PR update re-runs my whole build matrix | Your CI triggers on `pull_request` and isn't exempting the release branch. Add a head-ref guard — see [Keeping CI off the standing PR](#keeping-ci-off-the-standing-pr). `[skip ci]` can't be used here (it would suppress publish on merge). |
 | Standing PR ignores my `bump:*` label on a feeder PR | By design — feeder labels are advisory in standing-pr mode. Add the label to the standing PR itself, or use `release:immediate` to bypass the queue. |

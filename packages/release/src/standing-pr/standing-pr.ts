@@ -836,7 +836,7 @@ function prereleasePackageNames(versionOutput: VersionOutput): string[] {
  */
 function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Record<string, string> = {}): string[] {
   const updates = publishableUpdates(versionOutput);
-  // Before any tag exists the engine says 'first-release', so a move from the current prerelease to its base counts.
+  // Without a recorded release the engine says 'first-release', so a move from the current prerelease to its base counts.
   const graduates = (u: VersionPackageUpdate): boolean => {
     const current = currentVersions[u.packageName];
     return (
