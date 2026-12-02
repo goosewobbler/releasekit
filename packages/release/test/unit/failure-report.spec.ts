@@ -456,7 +456,7 @@ describe('renderSupersedeWarning', () => {
     }).join('\n');
 
     expect(text).toContain(
-      "don't restore the whole file: restore the entries of `@scope/a` in `releasekit.versions.json`",
+      "don't restore the whole file: if you haven't already, restore the entries of `@scope/a` in `releasekit.versions.json`",
     );
   });
 

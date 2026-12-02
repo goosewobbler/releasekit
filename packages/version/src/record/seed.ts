@@ -122,7 +122,7 @@ async function seedFrom(lookup: ReleaseLookup, config: Config, root: string): Pr
 }
 
 /**
- * Gives each package without an entry its last release, found with the tag lookup a version run uses today. A package
+ * Gives each package without an entry its last release, found from its release tags. A package
  * with no reachable tag gets no entry and starts from its manifest.
  */
 export async function seedMissingEntries(

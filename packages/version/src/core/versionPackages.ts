@@ -234,6 +234,12 @@ function once<T>(fn: () => Promise<T>): () => Promise<T> {
   };
 }
 
+function explicitBump(config: Config, name: string | undefined): boolean {
+  return (
+    !!config.type && !(config.overrideScope?.length && name && !shouldMatchPackageTargets(name, config.overrideScope))
+  );
+}
+
 async function readRange(
   ctx: RunContext,
   name: string | undefined,
@@ -249,7 +255,7 @@ async function readRange(
       readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip }),
       // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range has no release before it
       // to lose a bump against, and an explicit bump doesn't come from commits.
-      revisionRange === 'HEAD' || !warnMerges || ctx.config.type
+      revisionRange === 'HEAD' || !warnMerges || explicitBump(ctx.config, name)
         ? []
         : uncountedMerges(dir, revisionRange, ctx.config.preset, scope, { skip }).catch(() => []),
     ]);

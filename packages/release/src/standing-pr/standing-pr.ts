@@ -2109,6 +2109,15 @@ export async function findUnresolvedStandingRelease(
     const unpublished = unresolved.unpublished ?? [];
     const superseded =
       unpublished.length > 0 ? unpublished.every((name) => releasedSince.has(name)) : releasedSince.size > 0;
+    if (superseded && unresolved.unpublished) {
+      // What it did publish supersedes older failures too.
+      const manifest = await findTrustedManifest(forge, merged.number);
+      for (const update of manifest?.versionOutput.updates ?? []) {
+        if (!unpublished.includes(update.packageName)) {
+          releasedSince.add(update.packageName);
+        }
+      }
+    }
     if (!superseded) {
       return {
         ...unresolved,

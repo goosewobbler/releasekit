@@ -233,7 +233,8 @@ function versionHeadings(markdown: string): Array<{ index: number; level: number
           {
             index: heading.index,
             level: heading[0].indexOf(' '),
-            key: text.slice(0, (version.index ?? 0) + version[0].length),
+            // The word naming the version, as `name@1.2.0` or `v1.2.0`: other text, such as a date, can change.
+            key: (text.split(/\s+/).find((word) => VERSION_RE.test(word)) ?? version[0]).replace(/[[\]]/g, ''),
             version: version[0],
           },
         ]
@@ -270,7 +271,7 @@ function outsideFences(markdown: string, re: RegExp): RegExpExecArray[] {
   );
 }
 
-const SECTION_END_RE = /^(?:(#{1,6}) |\[[^\]\n]+\]: )/gm;
+const SECTION_END_RE = /^(#{1,6}) /gm;
 
 /**
  * Drops the sections `keys` name, and the project-wide section after them, as a release whose publish was refused is
@@ -280,10 +281,11 @@ const SECTION_END_RE = /^(?:(#{1,6}) |\[[^\]\n]+\]: )/gm;
 function withoutSections(markdown: string, keys: Set<string>): string {
   const headings = versionHeadings(markdown);
   const versionAt = new Map(headings.map((heading) => [heading.index, heading.version]));
-  const ends = outsideFences(markdown, SECTION_END_RE).map((match) => ({
-    index: match.index,
-    level: match[1]?.length ?? 0,
-  }));
+  const definitions = linkDefinitionsStart(markdown);
+  const ends = [
+    ...outsideFences(markdown, SECTION_END_RE).map((match) => ({ index: match.index, level: match[1]?.length ?? 0 })),
+    ...(definitions === -1 ? [] : [{ index: definitions, level: 0 }]),
+  ].sort((a, b) => a.index - b.index);
   // A sub-heading naming another version is an older release nested under it, as standard-version writes patches.
   const endOf = (index: number, level: number, version?: string) =>
     ends.find(

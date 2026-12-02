@@ -550,12 +550,12 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
     if (laterReleases) {
       const which = toRestore.length > 0 ? `the entries of ${codeList(toRestore)}` : "that release's entries";
       return [
-        `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help, and later releases have merged since, so don't restore the whole file: restore ${which} in \`releasekit.versions.json\`, and their changelog sections, to their state before that release, in a commit of its own. The next release computes those versions again.`,
+        `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help, and later releases have merged since, so don't restore the whole file: if you haven't already, restore ${which} in \`releasekit.versions.json\`, and their changelog sections, to their state before that release, in a commit of its own. The next release computes those versions again.`,
         '',
       ];
     }
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: if you haven't already, restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
     ];
   }

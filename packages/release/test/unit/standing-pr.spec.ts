@@ -2829,6 +2829,43 @@ describe('runStandingPRUpdate', () => {
       expect(await laterRelease(['@scope/utils'], false)).toContain('Retry it via');
     });
 
+    it('should count what a newer, superseded failure did publish against older failures', async () => {
+      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
+      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
+      vi.mocked(runVersionStep).mockResolvedValue(
+        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
+      );
+      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
+      const manifestOf = (packageNames: string[]) => ({
+        ...baseManifest,
+        versionOutput: createMockVersionOutput(
+          packageNames.map((packageName) => ({ packageName, newVersion: '0.25.0' })),
+        ),
+      });
+      const clean = manifestOf(['@scope/utils']);
+      setupGit({
+        remoteTags: { origin: Object.fromEntries(clean.versionOutput.tags.map((tag) => [tag, 'clean-release'])) },
+      });
+      const forge = await mockForge({
+        standingPR: null,
+        recentlyClosedPRs: [
+          { number: 9, mergedAt: '2026-01-03T00:00:00Z' },
+          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
+          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
+        ],
+        comments: [
+          { id: 1, prNumber: 7, body: failureReportBody(false) },
+          { id: 2, prNumber: 8, body: failureReportBody(true) },
+          { id: 3, prNumber: 8, body: serializeManifest(manifestOf(['@scope/core', '@scope/utils'])) },
+          { id: 4, prNumber: 9, body: serializeManifest(clean) },
+        ],
+      });
+
+      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
+
+      expect(forge.createdPullRequests[0]?.body).not.toContain('Previous release');
+    });
+
     it('should warn against a retry once a later release has published some of the failed packages', async () => {
       const body = await laterRelease(['@scope/utils'], true, failureReportBody(false));
 
