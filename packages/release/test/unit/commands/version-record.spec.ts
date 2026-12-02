@@ -156,7 +156,7 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     expect(git(repo, 'status', '--porcelain')).toBe('');
   });
 
-  it('should push nothing when a batch publish fails, and record the same release on a re-run', async () => {
+  it('should push nothing when a batch publish fails, and record the same release on a clean re-run', async () => {
     vi.stubEnv('GITHUB_REPOSITORY', '');
     for (const name of ['NPM_TOKEN', 'NODE_AUTH_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL']) {
       vi.stubEnv(name, '');
@@ -173,8 +173,8 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     expect(recordAt('HEAD')).toEqual(record);
     expect(recordAt('main', remote)).toEqual(existing);
     expect(git(remote, 'tag', '--list', 'v*')).toBe('');
+    expect(git(repo, 'tag', '--list', 'v*')).toBe('v1.1.0');
 
-    // A re-run from a fresh checkout, with nothing left to fail the publish.
     const clone = join(root, 'clone');
     git(root, 'clone', '-q', remote, clone);
     git(clone, 'config', 'user.email', 'test@example.com');
@@ -185,6 +185,7 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     );
     await releaseIn(clone);
     expect(recordAt('main', remote)).toEqual(record);
+    expect(git(remote, 'show', '--name-only', '--format=', 'main')).not.toContain('releasekit.config.json');
     expect(git(remote, 'tag', '--list', 'v*')).toBe('v1.1.0');
   });
 
@@ -227,7 +228,8 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
       'packages/b': { name: 'b', version: '1.0.0', at: tagged },
     });
     const manifest = forge.comments.find((comment) => comment.body.startsWith(MANIFEST_MARKER));
-    expect(manifest && parseManifest(manifest.body).firstUpdatedAt).toBe(opened.firstUpdatedAt);
+    expect(manifest).toBeDefined();
+    expect(parseManifest(manifest?.body ?? '').firstUpdatedAt).toBe(opened.firstUpdatedAt);
   });
 
   it('should record the base commit the standing PR was computed at on its release branch', async () => {
