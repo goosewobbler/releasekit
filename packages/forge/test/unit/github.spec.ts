@@ -305,6 +305,7 @@ describe('GitHubForge', () => {
           pull_request: {},
           state: 'closed',
           user: { login: 'github-actions[bot]', type: 'Bot', id: 1 },
+          author_association: 'CONTRIBUTOR',
         },
       });
       expect(await new GitHubForge(octokit, 'o', 'r').getIssue(3)).toEqual({
@@ -314,6 +315,7 @@ describe('GitHubForge', () => {
         isPullRequest: true,
         state: 'closed',
         author: { login: 'github-actions[bot]', type: 'Bot' },
+        authorAssociation: 'CONTRIBUTOR',
       });
     });
 

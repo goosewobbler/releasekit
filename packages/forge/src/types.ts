@@ -32,6 +32,8 @@ export interface IssueDetails {
   isPullRequest: boolean;
   state: IssueState;
   author?: CommentAuthor;
+  /** GitHub's author_association: OWNER, MEMBER and COLLABORATOR identify maintainers. */
+  authorAssociation?: string;
 }
 
 export interface IssueRef {

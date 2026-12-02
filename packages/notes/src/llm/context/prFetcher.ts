@@ -84,7 +84,13 @@ export async function fetchPullRequestContext(
             return;
           }
           const body = truncateBody(sanitiseBody(issue.body));
-          cache.set(number, { number, title: issue.title, body });
+          cache.set(number, {
+            number,
+            title: issue.title,
+            body,
+            author: issue.author,
+            authorAssociation: issue.authorAssociation,
+          });
         } catch (error) {
           const status = forgeErrorStatus(error);
           if (status === 401 || status === 403) {

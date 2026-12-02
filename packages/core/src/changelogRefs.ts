@@ -147,6 +147,8 @@ export interface ChangelogEntryLineInput {
   leadIn?: string;
   issueIds?: string[];
   prNumber?: string;
+  /** Trusted Markdown between the description and refs, used for contributor thanks in release notes. */
+  descriptionSuffix?: string;
 }
 
 /** A breaking entry gets no marker here: every surface lists it under the Breaking section. */
@@ -164,7 +166,13 @@ export function renderChangelogEntryLine(
   );
   const label = entry.leadIn || entry.scope;
   const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumber);
-  const line = `- ${label ? `**${label}**: ` : ''}${description}${refs ? ` ${refs}` : ''}${suffix}`;
+  const descriptionLine = `- ${label ? `**${label}**: ` : ''}${description}`;
+  const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
+  if (entry.descriptionSuffix) {
+    const line = `${escapeChangelogMentions(descriptionLine)}${entry.descriptionSuffix}${escapeChangelogMentions(ending)}`;
+    return escapeCommentOpeners(line);
+  }
+  const line = `${descriptionLine}${ending}`;
   // Last, over the whole line: a backtick in the label can pair with one in the description, and removing a ref can
   // join the halves of a split opener.
   return escapeCommentOpeners(escapeChangelogMentions(line));
