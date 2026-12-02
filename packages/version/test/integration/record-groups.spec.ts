@@ -26,7 +26,7 @@ function createRepo(config: Record<string, unknown>, manifests: Record<string, s
     createPackageJson(join(tempDir, 'packages', name), name, version);
   }
   git('add', '-A');
-  git('commit', '-qm', 'chore: set versions', '--allow-empty');
+  git('commit', '-qm', 'chore: set versions');
 }
 
 /** Commits the record on its own, since a commit that changes it counts towards no release. */
@@ -103,11 +103,8 @@ describe('groups in the version record', () => {
   it('should count a sync release from its newest entry, anywhere in the repo', () => {
     createRepo({ sync: true });
     const olderAt = git('rev-parse', 'HEAD');
-    change('core', 'feat', 'a feature before the newest release');
-    commitRecord({
-      core: { version: '1.0.0', at: olderAt },
-      utils: { version: '1.0.0', at: git('rev-parse', 'HEAD') },
-    });
+    const newerAt = change('core', 'feat', 'a feature before the newest release');
+    commitRecord({ core: { version: '1.0.0', at: olderAt }, utils: { version: '1.0.0', at: newerAt } });
     writeFileSync(join(tempDir, 'README.md'), '# repo\n');
     createConventionalCommit(tempDir, 'fix', 'a fix outside every package', undefined, false, ['README.md']);
 

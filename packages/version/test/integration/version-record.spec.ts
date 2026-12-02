@@ -78,6 +78,8 @@ describe('the version record', () => {
       config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
       tags: ['pkg-a@v0.1.0'],
     });
+    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// tidy\n');
+    createConventionalCommit(tempDir, 'chore', 'tidy up', undefined, false, ['packages/pkg-a']);
 
     const result = executeCliCommand('--config releasekit.config.json', tempDir, false);
 
@@ -91,7 +93,8 @@ describe('the version record', () => {
       config: { versionPrefix: 'v', sync: false, packageSpecificTags: true, mismatchStrategy: 'error' },
       tags: ['pkg-a@v0.3.0'],
     });
-    commitFeature('pkg-a');
+    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// feature\n');
+    createConventionalCommit(tempDir, 'feat', 'add a feature', undefined, false, ['packages/pkg-a']);
 
     const result = executeCliCommand('--json', tempDir);
 
