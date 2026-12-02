@@ -185,6 +185,7 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     );
     await releaseIn(clone);
     expect(recordAt('main', remote)).toEqual(record);
+    expect(git(remote, 'tag', '--list', 'v*')).toBe('v1.1.0');
   });
 
   it("should keep a skipped package's entry in a sync release", async () => {
