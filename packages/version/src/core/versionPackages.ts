@@ -112,8 +112,7 @@ export async function versionPackages(
     );
   }
   const resolution = resolveGroups(config, packages.packages);
-  // Discovery applied the targets in sync mode, except alongside groups:
-  // https://github.com/goosewobbler/releasekit/issues/1111
+  // Discovery applied the targets in sync mode.
   const expanded = label === 'sync' ? [] : expandTargetsForAtomicGroups(resolution, targets).targets;
   const targeted = (pkg: Package): boolean =>
     expanded.length === 0 || shouldMatchPackageTargets(pkg.packageJson.name, expanded);
