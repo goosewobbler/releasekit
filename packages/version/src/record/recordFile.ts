@@ -110,7 +110,7 @@ export class VersionRecord {
       };
     }
     if (fallback) {
-      return fallback;
+      return fallback.recorded ? { ...fallback, inherited: true } : fallback;
     }
     const manifestVersion = semver.valid(getVersionFromManifests(pkg.dir, config).version);
     return { version: manifestVersion ?? INITIAL_VERSION, recorded: false };

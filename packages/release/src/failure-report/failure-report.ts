@@ -23,6 +23,8 @@ export interface FailureReportData {
   retryable?: boolean;
   /** Where the release was refused; unset for the merged standing PR's publish. */
   phase?: Exclude<PublishPhase, 'post-merge'>;
+  /** The packages it left off the registry, which a later clean release can supersede. */
+  unpublished?: string[];
 }
 
 const REFUSAL_PHASES: ReadonlySet<string> = new Set(['pre-merge', 'draft', 'direct']);
@@ -56,6 +58,9 @@ const DATA_FIELD = markerData<FailureReportData>({
       }
       if (typeof parsed.phase === 'string' && REFUSAL_PHASES.has(parsed.phase)) {
         data.phase = parsed.phase;
+      }
+      if (Array.isArray(parsed.unpublished) && parsed.unpublished.every((name) => typeof name === 'string')) {
+        data.unpublished = parsed.unpublished;
       }
       return data;
     } catch {
@@ -322,7 +327,15 @@ export function renderFailureReport(input: FailureReportInput): string {
     FAILURE_MARKER,
     STATUS_FIELD.encode('unresolved'),
     // A collision published nothing and a retry fails the same way, so the next standing PR treats it as a refusal.
-    DATA_FIELD.encode({ label, published, total, ...(recovery.alreadyReleased ? { refused: true } : {}) }),
+    DATA_FIELD.encode({
+      label,
+      published,
+      total,
+      ...(recovery.alreadyReleased ? { refused: true } : {}),
+      unpublished: ledger
+        .filter((e) => e.status === 'failed' || e.status === 'not-attempted')
+        .map((e) => e.packageName),
+    }),
     '',
     `## ❌ Release of ${label} did not complete`,
     '',
@@ -413,7 +426,7 @@ function refusalRecovery(input: RefusalReportInput): string[] {
         : [
             "Retrying won't help: a retry reads the same manifest and merged commit, so it is refused again.",
             '',
-            "Restore `releasekit.versions.json` to its state before this release, in a commit of its own. The next standing PR then computes these versions again and replaces their `CHANGELOG.md` sections. Don't delete tags or revert the rest of the release commit.",
+            "Restore `releasekit.versions.json` and the changelogs to their state before this release, in a commit of its own. The next standing PR then computes these versions again. Don't delete tags or revert the rest of the release commit.",
           ];
   }
 }
@@ -422,7 +435,13 @@ export function renderRefusalReport(input: RefusalReportInput): string {
   const { phase, prNumber, versionOutput, reason, retryable } = input;
   const ledger = versionOutput ? buildLedger(versionOutput, undefined) : [];
   const label = versionOutput ? releaseLabel(versionOutput) : '';
-  const data: FailureReportData = { label, published: 0, total: ledger.length, refused: true };
+  const data: FailureReportData = {
+    label,
+    published: 0,
+    total: ledger.length,
+    refused: true,
+    unpublished: ledger.map((e) => e.packageName),
+  };
   if (retryable) {
     data.retryable = true;
   }
@@ -510,7 +529,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` to its state before that release, in a commit of its own, and the next release computes those versions again and replaces their changelog sections. Don't revert the rest of its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
     ];
   }

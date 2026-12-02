@@ -2791,6 +2791,34 @@ describe('runStandingPRUpdate', () => {
       expect(body).toContain('#7');
     });
 
+    it('should drop the warning once a later clean release has released every package the failure left off', async () => {
+      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
+      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
+      vi.mocked(runVersionStep).mockResolvedValue(
+        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
+      );
+      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
+      const later = {
+        ...baseManifest,
+        versionOutput: createMockVersionOutput([{ packageName: '@scope/utils', newVersion: '0.24.1' }]),
+      };
+      const forge = await mockForge({
+        standingPR: null,
+        recentlyClosedPRs: [
+          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
+          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
+        ],
+        comments: [
+          { id: 1, prNumber: 7, body: failureReportBody() },
+          { id: 2, prNumber: 8, body: serializeManifest(later) },
+        ],
+      });
+
+      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
+
+      expect(forge.createdPullRequests[0]?.body).not.toContain('partially published');
+    });
+
     it('should say to restore the record after a refused release that cannot be retried', async () => {
       mergedVersions = { '@scope/core': '0.24.0' };
       const forged = {
@@ -2817,7 +2845,9 @@ describe('runStandingPRUpdate', () => {
 
       const body = forge.createdPullRequests[0]?.body;
       expect(body).toContain('The publish of release v9.9.9 from the merged standing PR (#7) was refused');
-      expect(body).toContain('restore `releasekit.versions.json` to its state before that release');
+      expect(body).toContain(
+        'restore `releasekit.versions.json` and the changelogs to their state before that release',
+      );
       expect(body).not.toContain('release:retry');
     });
 
@@ -6226,7 +6256,9 @@ describe('publishFromManifest', () => {
       const body = reports[0]?.body ?? '';
       expect(body).toMatch(reason);
       expect(body).toContain("Retrying won't help");
-      expect(body).toContain('Restore `releasekit.versions.json` to its state before this release');
+      expect(body).toContain(
+        'Restore `releasekit.versions.json` and the changelogs to their state before this release',
+      );
       expect(body).not.toContain('merge again');
       return body;
     }
@@ -6659,7 +6691,9 @@ describe('runStandingPRMerge', () => {
       await expect(publishFromManifest(42, options)).rejects.toThrow(/not by the bot account/);
 
       expect(forge.comments.filter((c) => c.prNumber === 42 && c.body.startsWith(FAILURE_MARKER))).toHaveLength(1);
-      expect(reportOn(forge)).toContain('Restore `releasekit.versions.json` to its state before this release');
+      expect(reportOn(forge)).toContain(
+        'Restore `releasekit.versions.json` and the changelogs to their state before this release',
+      );
       expect(await detectUnresolvedFailure(forge, 42)).toMatchObject({ refused: true });
     });
   });

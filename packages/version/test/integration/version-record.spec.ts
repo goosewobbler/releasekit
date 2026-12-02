@@ -108,7 +108,14 @@ describe('the version record', () => {
     writeRecord({ 'packages/core': { name: 'core', version: '1.0.0', at: git('rev-parse', 'HEAD') } });
     commitFeature('core');
 
-    expect(versions(runVersionJson(tempDir))).toEqual({ core: '1.1.0', utils: '1.1.0' });
+    const output = runVersionJson(tempDir);
+
+    expect(versions(output)).toEqual({ core: '1.1.0', utils: '1.1.0' });
+    expect(Object.fromEntries(output.updates.map((u) => [u.packageName, u.action]))).toEqual({
+      core: 'bumped',
+      utils: 'first-release',
+    });
+    expect(output.changelogs.find((c) => c.packageName === 'utils')?.previousVersion).toBeNull();
   });
 
   it('should fail in a shallow clone', () => {

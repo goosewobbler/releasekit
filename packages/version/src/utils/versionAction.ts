@@ -34,7 +34,7 @@ export function versionFromTag(tag: string): string | null {
 
 /** Any parse failure falls back to `bumped` rather than throwing, so this can never abort a version run. */
 export function resolveVersionAction({ current, nextVersion }: VersionActionInput): VersionActionResult {
-  if (!current.recorded) {
+  if (!current.recorded || current.inherited) {
     return { action: 'first-release', reason: 'First release (no recorded release).' };
   }
   const prev = semver.valid(current.version);

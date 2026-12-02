@@ -12,7 +12,7 @@ import {
   recordCommits,
   uncountedMerges,
 } from '../changelog/commitParser.js';
-import { inHistory, tagExists } from '../git/tagsAndBranches.js';
+import { inHistory } from '../git/tagsAndBranches.js';
 import { updatePackageVersion } from '../package/packageManagement.js';
 import type { VersionRecord } from '../record/recordFile.js';
 import { VERSION_RECORD_FILE, versionRecordPath } from '../record/versionRecord.js';
@@ -213,22 +213,17 @@ function rangeOf(config: Config, current: CurrentVersion, nextVersion?: string):
   return from ? `${from}..HEAD` : 'HEAD';
 }
 
-/**
- * The tag of the release a changelog follows: the last stable one on a graduation, if there is one. A tag that doesn't
- * exist, as for a group member with no entry of its own, gives none rather than a compare link that 404s.
- */
-async function previousTagOf(
-  ctx: RunContext,
+/** The tag of the release a changelog follows: the last stable one on a graduation, if there is one. */
+function previousTagOf(
   current: CurrentVersion,
   nextVersion: string,
   tagOf: (version: string) => string,
-): Promise<string | null> {
-  if (!current.recorded) {
+): string | null {
+  if (!current.recorded || current.inherited) {
     return null;
   }
   const graduating = !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
-  const tag = tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
-  return (await tagExists(tag, ctx.repoRoot)) ? tag : null;
+  return tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
 }
 
 function once<T>(fn: () => Promise<T>): () => Promise<T> {
@@ -365,7 +360,7 @@ async function collectEntries(
   const name = pkg.packageJson.name;
   let sharedPackageEntries: ChangelogEntry[] | undefined;
   const revisionRange = rangeOf(config, current, version);
-  const previousVersion = await previousTagOf(ctx, current, version, tagOf);
+  const previousVersion = previousTagOf(current, version, tagOf);
 
   if (!current.recorded && !config.baseRef && !isCarry) {
     log(
@@ -743,7 +738,7 @@ async function releaseSyncGroup(
   // One entry per workspace package in per-package tag mode, so notes can write each package's
   // CHANGELOG.md and publish can match tags to the right release notes.
   const perPackage = config.packageSpecificTags && workspaceNames.length > 0;
-  const previousVersion = await previousTagOf(ctx, current, nextVersion, (version) =>
+  const previousVersion = previousTagOf(current, nextVersion, (version) =>
     formatTag(
       version,
       formattedPrefix,

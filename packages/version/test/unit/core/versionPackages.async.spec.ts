@@ -100,7 +100,6 @@ describe('versionPackages (async)', () => {
     vi.spyOn(commitParser, 'changelogEntriesOf').mockImplementation(entriesOfRange);
     vi.spyOn(commitParser, 'uncountedMerges').mockResolvedValue([]);
     vi.spyOn(commitParser, 'recordCommits').mockResolvedValue(new Set());
-    vi.mocked(gitTags.tagExists).mockResolvedValue(true);
     vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.spyOn(commitParser, 'extractRepoLevelChangelogEntries').mockResolvedValue([]);
   });
@@ -327,15 +326,6 @@ describe('versionPackages (async)', () => {
         expect.stringContaining('package-a has no entry in releasekit.versions.json'),
         'warning',
       );
-    });
-
-    it("should give no previousVersion when the previous release's tag doesn't exist", async () => {
-      currents = { 'package-a': released('1.0.0') };
-      vi.mocked(gitTags.tagExists).mockResolvedValue(false);
-
-      await run({}, [packageA]);
-
-      expect(changelogFor('package-a')).toMatchObject({ previousVersion: null, revisionRange: 'abc123..HEAD' });
     });
 
     it("should count a PR preview's commits from its base", async () => {

@@ -72,6 +72,8 @@ export interface CurrentVersion {
   at?: string;
   /** On a prerelease, its last stable release, where a graduation's commits start. */
   lastStable?: { version: string; at: string };
+  /** A group member without an entry of its own, which takes the group's: its first release. */
+  inherited?: boolean;
 }
 
 export interface VersionConfigBase {

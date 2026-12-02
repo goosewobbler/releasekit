@@ -224,11 +224,19 @@ const LINK_TARGET_RE = /\]\([^()[\]]*\)/g;
 const VERSION_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
 
 /** Each heading that names a version, in order, keyed by its text up to the version (a package name, not a date). */
-function versionHeadings(markdown: string): Array<{ index: number; key: string }> {
+function versionHeadings(markdown: string): Array<{ index: number; level: number; key: string }> {
   return [...markdown.matchAll(HEADING_RE)].flatMap((heading) => {
-    const text = (heading[1] ?? '').replace(LINK_TARGET_RE, ']');
+    const text = (heading[1] ?? '').replace(LINK_TARGET_RE, ']').replace(/^\[/, '');
     const version = text.match(VERSION_RE);
-    return version ? [{ index: heading.index, key: text.slice(0, (version.index ?? 0) + version[0].length) }] : [];
+    return version
+      ? [
+          {
+            index: heading.index,
+            level: heading[0].indexOf(' '),
+            key: text.slice(0, (version.index ?? 0) + version[0].length),
+          },
+        ]
+      : [];
   });
 }
 
@@ -236,13 +244,28 @@ function versionSectionsStart(markdown: string): number {
   return versionHeadings(markdown)[0]?.index ?? -1;
 }
 
-/** Drops the sections `keys` name, as a release whose publish was refused is computed again. */
+const LINK_DEFINITION_RE = /^\[[^\]\n]+\]: /m;
+
+function linkDefinitionsStart(markdown: string): number {
+  return markdown.match(LINK_DEFINITION_RE)?.index ?? -1;
+}
+
+const SECTION_END_RE = /^(?:(#{1,6}) |\[[^\]\n]+\]: )/gm;
+
+/**
+ * Drops the sections `keys` name, as a release whose publish was refused is computed again. A section ends at the next
+ * heading of its level or above, or at the link definitions that close a Keep a Changelog file.
+ */
 function withoutSections(markdown: string, keys: Set<string>): string {
-  const headings = versionHeadings(markdown);
+  const ends = [...markdown.matchAll(SECTION_END_RE)].map((match) => ({
+    index: match.index,
+    level: match[1]?.length ?? 0,
+  }));
   let result = markdown;
-  for (const [i, heading] of [...headings.entries()].reverse()) {
+  for (const heading of versionHeadings(markdown).reverse()) {
     if (keys.has(heading.key)) {
-      result = result.slice(0, heading.index) + result.slice(headings[i + 1]?.index ?? result.length);
+      const end = ends.find((e) => e.index > heading.index && e.level <= heading.level)?.index ?? markdown.length;
+      result = result.slice(0, heading.index) + result.slice(end);
     }
   }
   return result;
@@ -264,7 +287,8 @@ function prependChangelog(existingPath: string, rendered: string): string {
   const sections = `${rendered.slice(sectionsStart).trimEnd()}\n`;
   const existing = withoutSections(current, new Set(versionHeadings(sections).map((heading) => heading.key)));
 
-  const headerEnd = versionSectionsStart(existing);
+  const headerEnd =
+    versionSectionsStart(existing) === -1 ? linkDefinitionsStart(existing) : versionSectionsStart(existing);
   if (headerEnd === 0) {
     return `${sections}\n${existing}`;
   }

@@ -2077,13 +2077,26 @@ async function recentlyMergedStandingPRs(forge: Forge, branch: string): Promise<
 }
 
 /**
- * The newest recently merged standing PR whose publish failed and hasn't been retried. A later release doesn't resolve
- * it: the record already holds its versions, so a package that didn't publish is only bumped again by a new commit.
+ * The newest recently merged standing PR whose publish failed and hasn't been retried or superseded. The record holds
+ * its versions, so a package that didn't publish is only bumped again by a new commit: the failure is superseded once
+ * newer standing PRs that published cleanly have released every package it left off the registry.
  */
 export async function findUnresolvedStandingRelease(forge: Forge, branch: string): Promise<UnresolvedFailure | null> {
+  const releasedSince = new Set<string>();
   for (const merged of await recentlyMergedStandingPRs(forge, branch)) {
     const unresolved = await detectUnresolvedFailure(forge, merged.number);
-    if (unresolved) {
+    if (!unresolved) {
+      const manifest = await findTrustedManifest(forge, merged.number);
+      for (const update of manifest?.versionOutput.updates ?? []) {
+        releasedSince.add(update.packageName);
+      }
+      continue;
+    }
+    // A report from before the record names no packages, so any newer clean release supersedes it.
+    const superseded = unresolved.unpublished
+      ? unresolved.unpublished.every((name) => releasedSince.has(name))
+      : releasedSince.size > 0;
+    if (!superseded) {
       return unresolved;
     }
   }

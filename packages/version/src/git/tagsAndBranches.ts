@@ -241,10 +241,6 @@ export async function getLatestStableTag(versionPrefix?: string, git: Git = crea
   }
 }
 
-export function tagExists(tag: string, cwd?: string, git: Git = createGitCli()): Promise<boolean> {
-  return git.refExists(`refs/tags/${tag}`, cwd);
-}
-
 export function inHistory(ref: string, cwd?: string, git: Git = createGitCli()): Promise<boolean> {
   return git.isAncestor(ref, 'HEAD', cwd);
 }

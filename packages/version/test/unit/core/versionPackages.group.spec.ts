@@ -93,7 +93,6 @@ describe('versionPackages with groups', () => {
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
     vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
-    vi.mocked(gitTags.tagExists).mockResolvedValue(true);
     vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(
       rangeOf([{ type: 'added', description: 'New feature' }]),

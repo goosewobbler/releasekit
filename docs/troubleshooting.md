@@ -257,7 +257,7 @@ So a failed publish does not silently fade away, ReleaseKit warns while a partia
 
 > ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
-The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds; merging a later release doesn't clear it. After a refused publish that can't be retried, the warning says to restore the record instead.
+The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds, or until later standing PRs that published cleanly have released every package it left off the registry. After a refused publish that can't be retried, the warning says to restore the record instead.
 
 ### A refused publish
 
@@ -265,7 +265,13 @@ Before it creates a tag or publishes anything, `standing-pr publish` checks the 
 
 The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. Retrying won't help, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown; retry those once the API is reachable. The report says which applies.
 
-To recover, restore `releasekit.versions.json` to its state before the refused release, in a commit of its own (`git checkout <release commit>^ -- releasekit.versions.json`). Nothing of the release was published, so the next standing PR computes those versions again and replaces their `CHANGELOG.md` sections. Don't delete tags or revert the rest of the release commit.
+To recover, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
+
+```sh
+git checkout <release commit>^ -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
+```
+
+Nothing of the release was published, so the next standing PR computes those versions again. If you restore only the record, a recomputed section with the same heading replaces the old one, but one whose version changed is added beside it. Don't delete tags or revert the rest of the release commit.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 

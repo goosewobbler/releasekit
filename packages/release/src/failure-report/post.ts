@@ -121,6 +121,7 @@ export interface UnresolvedFailure {
   total: number;
   refused?: boolean;
   retryable?: boolean;
+  unpublished?: string[];
   prNumber: number;
 }
 
@@ -158,6 +159,7 @@ function parseReportLedgerSummary(body: string, prNumber: number): UnresolvedFai
     total: data.total,
     refused: data.refused,
     retryable: data.retryable,
+    ...(data.unpublished ? { unpublished: data.unpublished } : {}),
     prNumber,
   };
 }
