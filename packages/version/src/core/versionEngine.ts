@@ -25,6 +25,7 @@ import { VersionRecord } from '../record/recordFile.js';
 import {
   readVersionRecord,
   VERSION_RECORD_FILE,
+  type VersionRecordEntries,
   versionRecordKey,
   versionRecordPath,
 } from '../record/versionRecord.js';
@@ -401,7 +402,12 @@ export class VersionEngine {
    */
   private async detectChangedPackages(packages: Package[], repoRoot: string): Promise<Set<string>> {
     const ignorePaths = isGroupMode(this.config);
-    const entries = readVersionRecord(repoRoot);
+    let entries: VersionRecordEntries = {};
+    try {
+      entries = readVersionRecord(repoRoot);
+    } catch {
+      // A malformed record fails the run where the record is opened, with its own message.
+    }
     const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch(() => new Set<string>());
     const results = await Promise.all(
       packages.map(async (pkg) => {

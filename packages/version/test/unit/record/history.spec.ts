@@ -17,7 +17,7 @@ describe('recordedReleases', () => {
       },
     });
 
-    const releases = await recordedReleases('/ws', git);
+    const releases = await recordedReleases('/ws', {}, git);
 
     expect(releases.get('lib')).toEqual([
       { version: '1.0.0', at: 'a' },
@@ -36,9 +36,41 @@ describe('recordedReleases', () => {
       },
     });
 
-    expect((await recordedReleases('/ws', git)).get('lib')).toEqual([
+    expect((await recordedReleases('/ws', {}, git)).get('lib')).toEqual([
       { version: '1.0.0', at: 'a' },
       { version: '1.1.0', at: 'y' },
     ]);
+  });
+
+  it('should replace a release renumbered at the same commit', async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r2\nr1\n' },
+      files: {
+        'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.3.0', 'x') }),
+        'r2:releasekit.versions.json': JSON.stringify({ lib: entry('1.2.1', 'x') }),
+      },
+    });
+
+    expect((await recordedReleases('/ws', {}, git)).get('lib')).toEqual([{ version: '1.2.1', at: 'x' }]);
+  });
+
+  it("should add the run's own record, seeded entries included, and order each package's releases by version", async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r1\n' },
+      files: { 'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.1.0', 'y') }) },
+    });
+
+    expect(await recordedReleases('/ws', { lib: entry('1.0.5', 'm'), app: entry('2.0.0', 't') }, git)).toEqual(
+      new Map([
+        [
+          'lib',
+          [
+            { version: '1.0.5', at: 'm' },
+            { version: '1.1.0', at: 'y' },
+          ],
+        ],
+        ['app', [{ version: '2.0.0', at: 't' }]],
+      ]),
+    );
   });
 });

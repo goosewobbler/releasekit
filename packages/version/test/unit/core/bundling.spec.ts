@@ -46,7 +46,7 @@ const config = {
 const packages = [pkg('app', ['lib']), pkg('cli', ['lib', 'app']), pkg('lib')];
 
 /** One line of history: each commit descends from those before it. */
-const commits = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'];
+const commits = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'HEAD'];
 const git = {
   isAncestor: async (commit: string, of: string) => commits.indexOf(commit) <= commits.indexOf(of),
 } as unknown as Git;
@@ -73,6 +73,7 @@ const recorded: Record<string, Array<{ version: string; at: string }>> = {
 let currents: Record<string, CurrentVersion> = {};
 const record = {
   current: (p: Package) => currents[p.packageJson.name] ?? { version: '1.0.0', recorded: false },
+  snapshot: () => ({}),
 } as unknown as VersionRecord;
 
 function changelog(name: string, from: string, version: string) {

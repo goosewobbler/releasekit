@@ -16,6 +16,7 @@ import { versionRecordKey, versionRecordPath } from '../record/versionRecord.js'
 import type { Config, CurrentVersion } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
 import { setBundled } from '../utils/jsonOutput.js';
+import { log } from '../utils/logging.js';
 import { resolveGroups } from './groupResolution.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
@@ -96,11 +97,20 @@ export async function recordBundledReleases(
   if (primaries.length === 0) {
     return;
   }
-  const history = await recordedReleases(repoRoot, git);
+  const history = await recordedReleases(repoRoot, record.snapshot(), git);
   const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot, git);
   const releases = new Map<string, VersionBundledRelease>();
   const bundledByPrimary = new Map<string, VersionBundledPackage[]>();
-  const isAncestor = (commit: string, of: string) => git.isAncestor(commit, of, repoRoot);
+  const ancestry = new Map<string, Promise<boolean>>();
+  const isAncestor = (commit: string, of: string): Promise<boolean> => {
+    const key = `${commit}..${of}`;
+    let known = ancestry.get(key);
+    if (!known) {
+      known = git.isAncestor(commit, of, repoRoot);
+      ancestry.set(key, known);
+    }
+    return known;
+  };
   const recordedAts = [...new Set([...history.values()].flatMap((list) => list.map((release) => release.at)))];
   // A package's first recorded release starts at the newest earlier release of any package, as a first tag did.
   const newestReleaseBefore = async (at: string): Promise<string | undefined> => {
@@ -111,8 +121,14 @@ export async function recordBundledReleases(
       }
     }
     for (const commit of earlier) {
-      const others = earlier.filter((other) => other !== commit);
-      if ((await Promise.all(others.map((other) => isAncestor(other, commit)))).every(Boolean)) {
+      let newest = true;
+      for (const other of earlier) {
+        if (other !== commit && !(await isAncestor(other, commit))) {
+          newest = false;
+          break;
+        }
+      }
+      if (newest) {
         return commit;
       }
     }
@@ -133,7 +149,8 @@ export async function recordBundledReleases(
 
     const versions: string[] = [];
     for (const [i, { version, at }] of recorded.entries()) {
-      if (await isAncestor(at, since)) {
+      // A release whose commit isn't in this history (a rewritten branch, a clone without it) can't be ranged.
+      if ((await isAncestor(at, since)) || !(await isAncestor(at, 'HEAD'))) {
         continue;
       }
       if (ownRange && !(ownStart && (await isAncestor(at, ownStart)))) {
@@ -142,11 +159,18 @@ export async function recordBundledReleases(
       const key = `${name}@${version}`;
       if (!releases.has(key)) {
         const previous = recorded[i - 1]?.at ?? (await newestReleaseBefore(at));
-        const range = await readCommitRange(pkg.dir, previous ? `${previous}..${at}` : at, config.preset, scope, {
-          skip,
-          git,
-        });
-        const entries = changelogEntriesOf(range.commits).filter((e) => !isPlaceholder(e, version));
+        const revisionRange = previous ? `${previous}..${at}` : at;
+        const entries = await readCommitRange(pkg.dir, revisionRange, config.preset, scope, { skip, git }).then(
+          (range) => changelogEntriesOf(range.commits).filter((e) => !isPlaceholder(e, version)),
+          (error: unknown) => {
+            // One unreadable range costs only its own section.
+            log(
+              `Couldn't read ${key}'s commits (${revisionRange}): ${error instanceof Error ? error.message : error}`,
+              'warning',
+            );
+            return [];
+          },
+        );
         releases.set(key, { packageName: name, version, entries });
       }
       if ((releases.get(key)?.entries.length ?? 0) > 0) {

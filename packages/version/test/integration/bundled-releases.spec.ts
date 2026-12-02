@@ -210,6 +210,21 @@ describe('bundled releases', { timeout: 15_000 }, () => {
     expect(bundled(runVersionJson(tempDir))).toEqual({});
   });
 
+  it("should bundle a dependency's last release from before the record on the first release after upgrading", () => {
+    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'] }, []);
+    tag('app', '1.0.0');
+    change('lib', 'fix', 'fix lib');
+    writePackage('lib', '1.1.0');
+    execFileSync('git', ['commit', '-qam', 'chore: release lib v1.1.0'], { cwd: tempDir });
+    tag('lib', '1.1.0');
+    change('app', 'feat', 'add to app');
+
+    const output = runVersionJson(tempDir);
+
+    expect(bundled(output)).toEqual({ app: [{ packageName: 'lib', versions: ['1.1.0'] }] });
+    expect(storedReleases(output)).toEqual({ 'lib@1.1.0': ['fix lib'] });
+  });
+
   it.each([
     ["a primary's first release", {}],
     ['a sync release', { sync: true, packageSpecificTags: false, tagTemplate: 'v${version}' }],
