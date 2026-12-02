@@ -216,7 +216,7 @@ function renderRollForward(versionOutput: VersionOutput, publishOutput: PublishO
   const lines = [
     "Roll forward with the next release. It bumps past this release, which gets no GitHub Release. Don't re-run the release: a re-run creates a second release commit that can't be pushed over the one already on the remote, so it fails every time.",
     '',
-    "Restore the missing tags before the next release. Without them it counts from the previous tag, so its changelog repeats this release's entries and its bump counts this release's commits again. Under `mismatchStrategy: 'error'` it can also throw a version mismatch if this release moved onto or off a prerelease.",
+    'Restore the missing tags before the next release, so its changelog can link back to this one.',
   ];
   const tags = tagsToRestore(versionOutput, publishOutput);
   const sha = publishOutput.git.commitSha;

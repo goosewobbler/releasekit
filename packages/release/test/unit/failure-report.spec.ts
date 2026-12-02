@@ -356,7 +356,7 @@ describe('renderFailureReport', () => {
         recovery: { mode: 'direct' },
       });
       expect(body).toContain(
-        "Restore the missing tags before the next release. Without them it counts from the previous tag, so its changelog repeats this release's entries and its bump counts this release's commits again. Under `mismatchStrategy: 'error'` it can also throw a version mismatch if this release moved onto or off a prerelease.",
+        'Restore the missing tags before the next release, so its changelog can link back to this one.',
       );
     });
 

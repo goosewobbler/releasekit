@@ -60,8 +60,8 @@ export async function recordCommits(recordFile: string, cwd: string, git: Git = 
 }
 
 /**
- * The range's merge commits that carry a conventional type (e.g. a PR title GitHub used as the merge
- * message) while the commits they merge into `paths` carry none. Ranges skip merge commits, so these count nothing.
+ * The range's merge commits whose subject (e.g. a PR title GitHub used as the merge message) calls for a bigger bump
+ * than the commits they merge into `paths`. Ranges skip merge commits, so that bump is lost.
  */
 export async function uncountedMerges(
   projectDir: string,
@@ -81,7 +81,8 @@ export async function uncountedMerges(
   for (const line of merges.split('\n').filter(Boolean)) {
     const [hash, parents, subject] = line.split('|||');
     const [first, ...merged] = parents.split(' ');
-    if (!parserFor(preset).parse(subject).type || merged.length === 0) {
+    const mergeRank = bumpRank(preset, [parserFor(preset).parse(subject)]);
+    if (mergeRank === 0 || merged.length === 0) {
       continue;
     }
     const branches = await Promise.all(
@@ -96,11 +97,18 @@ export async function uncountedMerges(
       ),
     );
     const commits = branches.flatMap((branch) => parseCommits(branch, preset).commits);
-    if (commits.length > 0 && !commits.some((commit) => commit.type)) {
+    if (commits.length > 0 && bumpRank(preset, commits) < mergeRank) {
       uncounted.push({ hash, subject });
     }
   }
   return uncounted;
+}
+
+const BUMP_RANKS = { patch: 1, minor: 2, major: 3 } as const;
+
+function bumpRank(preset: Preset, commits: Commit[]): number {
+  const bump = createPreset(preset).recommendBump(commits);
+  return bump ? BUMP_RANKS[bump] : 0;
 }
 
 export function changelogEntriesOf(commits: ParsedCommit[]): ChangelogEntry[] {

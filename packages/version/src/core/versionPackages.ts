@@ -249,14 +249,15 @@ async function readRange(
   try {
     const [range, merges] = await Promise.all([
       readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip: await ctx.recordCommits() }),
-      // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range is a first release.
+      // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range has no release before it
+      // to lose a bump against.
       revisionRange === 'HEAD' ? [] : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
     ]);
     for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
       ctx.warnedMerges.add(hash);
       log(
-        `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} aren't conventional, ` +
-          'so it counts nothing. Squash or rebase merges, or use conventional commit messages on the branch.',
+        `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} call for a smaller ` +
+          'bump, so its own bump is lost. Squash or rebase merges, or use conventional commit messages on the branch.',
         'warning',
       );
     }
