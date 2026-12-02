@@ -55,7 +55,7 @@ export function writeMonorepoChangelogs(
         info(`Would write changelog for ${packageName} to ${changelogPath}`);
         debug(content);
       } else {
-        writeChangelog(changelogPath, content, false, true);
+        writeChangelog(changelogPath, content, false);
         files.push(changelogPath);
       }
     } else {

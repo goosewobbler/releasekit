@@ -165,19 +165,9 @@ describe('renderFailureReport', () => {
       errorMessage: 'Failed to publish to npm: npm 403',
       recovery: { mode: 'standing-pr', standingPrNumber: 42 },
     });
-    expect(parseFailureReportData(body)).toEqual({
-      label: 'v0.24.0',
-      published: 1,
-      total: 2,
-      unpublished: ['@scope/b'],
-    });
+    expect(parseFailureReportData(body)).toEqual({ label: 'v0.24.0', published: 1, total: 2 });
     const copyEdited = body.replace('did not complete', 'failed partway through');
-    expect(parseFailureReportData(copyEdited)).toEqual({
-      label: 'v0.24.0',
-      published: 1,
-      total: 2,
-      unpublished: ['@scope/b'],
-    });
+    expect(parseFailureReportData(copyEdited)).toEqual({ label: 'v0.24.0', published: 1, total: 2 });
   });
 
   it('should return null headline data for non-report bodies and malformed data comments', () => {
@@ -443,23 +433,6 @@ describe('parseFailureReportStatus', () => {
 });
 
 describe('renderSupersedeWarning', () => {
-  it("should say to restore only a refused release's own entries once later releases have merged", () => {
-    const text = renderSupersedeWarning({
-      previousLabel: 'v0.24.0',
-      published: 0,
-      total: 2,
-      refused: true,
-      unpublished: ['@scope/a', '@scope/b'],
-      rereleased: ['@scope/b'],
-      laterReleases: true,
-      standingPrNumber: 7,
-    }).join('\n');
-
-    expect(text).toContain(
-      "don't restore the whole file: if you haven't already, restore the entries of `@scope/a` in `releasekit.versions.json`",
-    );
-  });
-
   it('should state the partial-publish fraction and both recovery paths', () => {
     const lines = renderSupersedeWarning({
       previousLabel: 'v0.24.0',

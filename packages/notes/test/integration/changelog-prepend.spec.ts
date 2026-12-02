@@ -135,69 +135,6 @@ describe('Pipeline: root changelog keeps its history', () => {
     expect(prepended.indexOf(freshSections)).toBeLessThan(prepended.indexOf('## [1.0.0]'));
   });
 
-  it("should replace a version's section rather than add a second, keeping other packages' at that version", async () => {
-    const refused = '## [@x/a@1.1.0] - 2026-01-01\n\n- Written by the refused release\n';
-    const other = '## [@x/c@1.1.0] - 2026-01-01\n\n- Another package at the same version\n';
-    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, `${HEADER}\n${refused}\n${other}`);
-
-    expect(out.match(/## \[@x\/a@1\.1\.0\]/g)).toHaveLength(1);
-    expect(out).not.toContain('Written by the refused release');
-    expect(out).toContain('- Another package at the same version');
-  });
-
-  it("should keep another package's section when the root changelog's headings don't name the package", async () => {
-    const foo = '## [1.1.0] - 2026-01-01\n\n- foo at the same version\n';
-    const bar: ChangelogInput = {
-      source: 'version',
-      packages: [pkg('bar', [{ type: 'fixed', description: 'fix bar' }])],
-    };
-    const out = await writeChangelog(bar, { changelog: { mode: 'root' } }, `${HEADER}\n${foo}`);
-
-    expect(out).toContain('- foo at the same version');
-    expect(out).toContain('fix bar');
-  });
-
-  it('should add sections above the link definitions that close the file, not ones in the header', async () => {
-    const header = `${HEADER}\nSee [keepachangelog].\n\n[keepachangelog]: https://keepachangelog.com\n\nOur intro.\n`;
-    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, header);
-
-    expect(out.indexOf('Our intro.')).toBeLessThan(out.indexOf('## [@x/a@1.1.0]'));
-  });
-
-  it("should replace only a version's own section, with its project-wide section and code blocks", async () => {
-    const refused = [
-      '## [@x/a@1.1.0] - 2026-01-01',
-      '',
-      '```sh',
-      '# run migrations',
-      '```',
-      '',
-      '- Written by the refused release',
-      '',
-      '## Project-wide changes - 2026-01-01',
-      '',
-      '- Refused project-wide entry',
-      '',
-    ].join('\n');
-    const older = '### [1.0.1] - 2025-12-01\n\n- An older patch\n';
-    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, `${HEADER}\n${refused}\n${older}`);
-
-    expect(out).not.toContain('Written by the refused release');
-    expect(out).not.toContain('Refused project-wide entry');
-    expect(out).not.toContain('run migrations');
-    expect(out).toContain('- An older patch');
-  });
-
-  it('should keep what follows the last replaced section, and replace a section whose heading has no link', async () => {
-    const refused = '## @x/a@1.1.0 - 2026-01-01\n\n### 1.1.0 notes\n\n- Written by the refused release\n';
-    const footer = '[1.0.0]: https://github.com/acme/repo/releases/tag/v1.0.0\n';
-    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, `${HEADER}\n${refused}\n${footer}`);
-
-    expect(out).not.toContain('Written by the refused release');
-    expect(out).not.toContain('### 1.1.0 notes');
-    expect(out.trimEnd().endsWith(footer.trimEnd())).toBe(true);
-  });
-
   it('should keep a header-only file and add the sections after it', async () => {
     const header = '# Changelog\n\nOur own intro.\n';
     const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, header);

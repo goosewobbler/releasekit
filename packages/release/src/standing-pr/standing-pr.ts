@@ -31,12 +31,7 @@ import { z } from 'zod';
 import { ATTRIBUTION_FOOTER } from '../attribution.js';
 import { formatDuration, parseDuration } from '../duration.js';
 import { renderSupersedeWarning } from '../failure-report/failure-report.js';
-import {
-  detectUnresolvedFailure,
-  postFailureReport,
-  resolveFailureReportIfPresent,
-  type UnresolvedFailure,
-} from '../failure-report/post.js';
+import { detectUnresolvedFailure, postFailureReport, resolveFailureReportIfPresent } from '../failure-report/post.js';
 import { getHeadCommitMessage, matchesSkipPattern, requireGitHubContext } from '../git.js';
 import { findMergedPRsForCommit, forgeFor } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
@@ -1739,20 +1734,20 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   let supersedeWarning: string[] | undefined;
   try {
-    const unresolved = await findUnresolvedStandingRelease(forge, branch, cwd);
-    if (unresolved) {
-      supersedeWarning = renderSupersedeWarning({
-        previousLabel: unresolved.previousLabel,
-        published: unresolved.published,
-        total: unresolved.total,
-        refused: unresolved.refused,
-        retryable: unresolved.retryable,
-        rereleased: unresolved.rereleased,
-        unpublished: unresolved.unpublished,
-        laterReleases: unresolved.laterReleases,
-        standingPrNumber: unresolved.prNumber,
-        retryLabelAvailable: true,
-      });
+    const latestMerged = await findLatestMergedStandingPR(forge, branch);
+    if (latestMerged !== null) {
+      const unresolved = await detectUnresolvedFailure(forge, latestMerged);
+      if (unresolved) {
+        supersedeWarning = renderSupersedeWarning({
+          previousLabel: unresolved.previousLabel,
+          published: unresolved.published,
+          total: unresolved.total,
+          refused: unresolved.refused,
+          retryable: unresolved.retryable,
+          standingPrNumber: unresolved.prNumber,
+          retryLabelAvailable: true,
+        });
+      }
     }
   } catch (err) {
     warn(`Could not check for unresolved publish failures: ${err instanceof Error ? err.message : String(err)}`);
@@ -2065,68 +2060,14 @@ export async function findLatestMergedStandingPR(forge: Forge, branch: string): 
 }
 
 async function latestMergedStandingPR(forge: Forge, branch: string): Promise<MergedStandingPR | null> {
-  return (await recentlyMergedStandingPRs(forge, branch))[0] ?? null;
-}
-
-/** Newest first. */
-async function recentlyMergedStandingPRs(forge: Forge, branch: string): Promise<MergedStandingPR[]> {
   const prs = await forge.listRecentlyClosedPullRequests(branch, 10);
 
   // 'updated' ordering only guarantees the newest merge is in the page; late activity on an older merged PR can
   // sort it above a newer merge, so pick by mergedAt.
-  return prs
+  const merged = prs
     .flatMap((pr) => (pr.mergedAt != null ? [{ number: pr.number, mergedAt: pr.mergedAt }] : []))
     .sort((a, b) => new Date(b.mergedAt).getTime() - new Date(a.mergedAt).getTime());
-}
-
-/**
- * The newest recently merged standing PR whose publish failed and hasn't been retried or superseded. The record holds
- * its versions, so a package that didn't publish is only bumped again by a new commit: the failure is superseded once
- * newer standing PRs that published cleanly (every tag on the remote) have released every package it left off the
- * registry. `rereleased` names those of its packages they have released so far, and `laterReleases` says whether any
- * standing PR has published since.
- */
-export async function findUnresolvedStandingRelease(
-  forge: Forge,
-  branch: string,
-  cwd: string,
-): Promise<(UnresolvedFailure & { rereleased: string[]; laterReleases: boolean }) | null> {
-  const releasedSince = new Set<string>();
-  let remoteTags: Record<string, string> | undefined;
-  for (const merged of await recentlyMergedStandingPRs(forge, branch)) {
-    const unresolved = await detectUnresolvedFailure(forge, merged.number);
-    if (!unresolved) {
-      const manifest = await findTrustedManifest(forge, merged.number);
-      remoteTags ??= manifest ? await createGitCli().remoteTags('origin', cwd) : undefined;
-      if (manifest && remoteTags && untaggedStandingRelease(forge, merged, manifest, remoteTags) === null) {
-        for (const update of manifest.versionOutput.updates) {
-          releasedSince.add(update.packageName);
-        }
-      }
-      continue;
-    }
-    // A report that names no packages (from before the record, or a refusal without a manifest) is superseded by any.
-    const unpublished = unresolved.unpublished ?? [];
-    const superseded =
-      unpublished.length > 0 ? unpublished.every((name) => releasedSince.has(name)) : releasedSince.size > 0;
-    if (superseded && unresolved.unpublished) {
-      // What it did publish supersedes older failures too.
-      const manifest = await findTrustedManifest(forge, merged.number);
-      for (const update of manifest?.versionOutput.updates ?? []) {
-        if (!unpublished.includes(update.packageName)) {
-          releasedSince.add(update.packageName);
-        }
-      }
-    }
-    if (!superseded) {
-      return {
-        ...unresolved,
-        rereleased: unpublished.filter((name) => releasedSince.has(name)),
-        laterReleases: releasedSince.size > 0,
-      };
-    }
-  }
-  return null;
+  return merged[0] ?? null;
 }
 
 // Long enough for a slow publish, short enough that one which crashed without reporting can't hold updates for good.

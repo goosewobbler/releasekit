@@ -257,7 +257,7 @@ So a failed publish does not silently fade away, ReleaseKit warns while a partia
 
 > ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
-The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds, or until later standing PRs whose tags are all on the remote have released every package it left off the registry. Once they've released some of those packages, it stops suggesting a retry, which would publish their older versions. After a refused publish that can't be retried, the warning says to restore the record instead.
+The warning comes from the most recently merged standing PR, so it shows until a retry succeeds or the next standing PR merges. After a refused publish that can't be retried, it says to restore the record instead.
 
 ### A refused publish
 
@@ -271,7 +271,9 @@ To recover, restore `releasekit.versions.json` and the changelogs to their state
 git checkout <release commit>^ -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
 ```
 
-Nothing of the release was published, so the next standing PR computes those versions again. If later releases have merged since, restore only the refused release's entries and changelog sections, which the warning names, so theirs stay. If you restore only the record, a recomputed section replaces one with the same heading in a package's own changelog, or in a root changelog whose headings name the package; anything else gets a second section. Don't delete tags or revert the rest of the release commit.
+Use your changelog file's name if `changelog.file` sets another.
+
+Nothing of the release was published, so the next standing PR computes those versions again. Don't delete tags or revert the rest of the release commit.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 

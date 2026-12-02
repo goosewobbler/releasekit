@@ -2702,7 +2702,7 @@ describe('runStandingPRUpdate', () => {
   });
 
   describe('partial-publish supersede warning on the next standing PR', () => {
-    function failureReportBody(corePublished = true) {
+    function failureReportBody() {
       const versionOutput = {
         ...createMockVersionOutput([
           { packageName: '@scope/core', newVersion: '0.24.0' },
@@ -2720,7 +2720,7 @@ describe('runStandingPRUpdate', () => {
               updatePackageName: '@scope/core',
               version: '0.24.0',
               registry: 'npm',
-              success: corePublished,
+              success: true,
               skipped: false,
             },
             {
@@ -2766,111 +2766,6 @@ describe('runStandingPRUpdate', () => {
       expect(body).toContain('partially published');
       expect(body).toContain('1/2 packages');
       expect(body).toContain('#7');
-    });
-
-    it('should keep warning about an unretried failure after a later standing PR merges', async () => {
-      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
-      vi.mocked(runVersionStep).mockResolvedValue(
-        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
-      );
-      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-      const forge = await mockForge({
-        standingPR: null,
-        recentlyClosedPRs: [
-          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
-          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
-        ],
-        comments: [{ id: 1, prNumber: 7, body: failureReportBody() }],
-      });
-
-      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-
-      const body = forge.createdPullRequests[0]?.body;
-      expect(body).toContain('partially published');
-      expect(body).toContain('#7');
-    });
-
-    async function laterRelease(packageNames: string[], tagged: boolean, report = failureReportBody()) {
-      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
-      vi.mocked(runVersionStep).mockResolvedValue(
-        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
-      );
-      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-      const later = {
-        ...baseManifest,
-        versionOutput: createMockVersionOutput(
-          packageNames.map((packageName) => ({ packageName, newVersion: '0.24.1' })),
-        ),
-      };
-      const tags = Object.fromEntries(later.versionOutput.tags.map((tag) => [tag, 'later-release']));
-      setupGit({ remoteTags: { origin: tagged ? tags : {} } });
-      const forge = await mockForge({
-        standingPR: null,
-        recentlyClosedPRs: [
-          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
-          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
-        ],
-        comments: [
-          { id: 1, prNumber: 7, body: report },
-          { id: 2, prNumber: 8, body: serializeManifest(later) },
-        ],
-      });
-      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-      return forge.createdPullRequests[0]?.body ?? '';
-    }
-
-    it('should drop the warning once a later tagged release has released every package the failure left off', async () => {
-      expect(await laterRelease(['@scope/utils'], true)).not.toContain('partially published');
-    });
-
-    it("should keep the warning while the later release's tags aren't on the remote", async () => {
-      expect(await laterRelease(['@scope/utils'], false)).toContain('Retry it via');
-    });
-
-    it('should count what a newer, superseded failure did publish against older failures', async () => {
-      const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-      const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
-      vi.mocked(runVersionStep).mockResolvedValue(
-        versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
-      );
-      vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-      const manifestOf = (packageNames: string[]) => ({
-        ...baseManifest,
-        versionOutput: createMockVersionOutput(
-          packageNames.map((packageName) => ({ packageName, newVersion: '0.25.0' })),
-        ),
-      });
-      const clean = manifestOf(['@scope/utils']);
-      setupGit({
-        remoteTags: { origin: Object.fromEntries(clean.versionOutput.tags.map((tag) => [tag, 'clean-release'])) },
-      });
-      const forge = await mockForge({
-        standingPR: null,
-        recentlyClosedPRs: [
-          { number: 9, mergedAt: '2026-01-03T00:00:00Z' },
-          { number: 8, mergedAt: '2026-01-02T00:00:00Z' },
-          { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
-        ],
-        comments: [
-          { id: 1, prNumber: 7, body: failureReportBody(false) },
-          { id: 2, prNumber: 8, body: failureReportBody(true) },
-          { id: 3, prNumber: 8, body: serializeManifest(manifestOf(['@scope/core', '@scope/utils'])) },
-          { id: 4, prNumber: 9, body: serializeManifest(clean) },
-        ],
-      });
-
-      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-
-      expect(forge.createdPullRequests[0]?.body).not.toContain('Previous release');
-    });
-
-    it('should warn against a retry once a later release has published some of the failed packages', async () => {
-      const body = await laterRelease(['@scope/utils'], true, failureReportBody(false));
-
-      expect(body).toContain('Later releases have published `@scope/utils` since');
-      expect(body).not.toContain('Retry it via');
     });
 
     it('should say to restore the record after a refused release that cannot be retried', async () => {

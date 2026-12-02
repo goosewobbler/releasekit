@@ -23,8 +23,6 @@ export interface FailureReportData {
   retryable?: boolean;
   /** Where the release was refused; unset for the merged standing PR's publish. */
   phase?: Exclude<PublishPhase, 'post-merge'>;
-  /** The packages it left off the registry, which a later clean release can supersede. */
-  unpublished?: string[];
 }
 
 const REFUSAL_PHASES: ReadonlySet<string> = new Set(['pre-merge', 'draft', 'direct']);
@@ -58,9 +56,6 @@ const DATA_FIELD = markerData<FailureReportData>({
       }
       if (typeof parsed.phase === 'string' && REFUSAL_PHASES.has(parsed.phase)) {
         data.phase = parsed.phase;
-      }
-      if (Array.isArray(parsed.unpublished) && parsed.unpublished.every((name) => typeof name === 'string')) {
-        data.unpublished = parsed.unpublished;
       }
       return data;
     } catch {
@@ -327,15 +322,7 @@ export function renderFailureReport(input: FailureReportInput): string {
     FAILURE_MARKER,
     STATUS_FIELD.encode('unresolved'),
     // A collision published nothing and a retry fails the same way, so the next standing PR treats it as a refusal.
-    DATA_FIELD.encode({
-      label,
-      published,
-      total,
-      ...(recovery.alreadyReleased ? { refused: true } : {}),
-      unpublished: ledger
-        .filter((e) => e.status === 'failed' || e.status === 'not-attempted')
-        .map((e) => e.packageName),
-    }),
+    DATA_FIELD.encode({ label, published, total, ...(recovery.alreadyReleased ? { refused: true } : {}) }),
     '',
     `## ❌ Release of ${label} did not complete`,
     '',
@@ -435,13 +422,7 @@ export function renderRefusalReport(input: RefusalReportInput): string {
   const { phase, prNumber, versionOutput, reason, retryable } = input;
   const ledger = versionOutput ? buildLedger(versionOutput, undefined) : [];
   const label = versionOutput ? releaseLabel(versionOutput) : '';
-  const data: FailureReportData = {
-    label,
-    published: 0,
-    total: ledger.length,
-    refused: true,
-    unpublished: ledger.map((e) => e.packageName),
-  };
+  const data: FailureReportData = { label, published: 0, total: ledger.length, refused: true };
   if (retryable) {
     data.retryable = true;
   }
@@ -519,41 +500,15 @@ export interface SupersedeWarningInput {
   total: number;
   refused?: boolean;
   retryable?: boolean;
-  /** Packages it left unpublished that later releases have published since. */
-  rereleased?: string[];
-  unpublished?: string[];
-  /** Whether a standing PR has published since, so the record holds releases newer than this one. */
-  laterReleases?: boolean;
   standingPrNumber?: number;
   retryLabelAvailable?: boolean;
 }
 
 export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
-  const {
-    previousLabel,
-    published,
-    total,
-    refused,
-    retryable,
-    rereleased,
-    unpublished,
-    laterReleases,
-    standingPrNumber,
-    retryLabelAvailable,
-  } = input;
-  const codeList = (names: string[]) =>
-    names.map((name) => `\`${escapeCommentOpeners(name).replaceAll('`', '')}\``).join(', ');
+  const { previousLabel, published, total, refused, retryable, standingPrNumber, retryLabelAvailable } = input;
   const prRef = standingPrNumber ? `the merged standing PR (#${standingPrNumber})` : 'the merged standing PR';
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
-    const toRestore = (unpublished ?? []).filter((name) => !rereleased?.includes(name));
-    if (laterReleases) {
-      const which = toRestore.length > 0 ? `the entries of ${codeList(toRestore)}` : "that release's entries";
-      return [
-        `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help, and later releases have merged since, so don't restore the whole file: if you haven't already, restore ${which} in \`releasekit.versions.json\`, and their changelog sections, to their state before that release, in a commit of its own. The next release computes those versions again.`,
-        '',
-      ];
-    }
     return [
       `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: if you haven't already, restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
@@ -565,13 +520,6 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   const state = refused
     ? 'was refused at publish** (nothing on the registry)'
     : `is partially published** (${published}/${total} packages on the registry)`;
-  if (rereleased && rereleased.length > 0) {
-    return [
-      `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
-      `> Later releases have published ${codeList(rereleased)} since, and retrying it would publish their older versions too, so don't. Its other packages stay unpublished until each has a new commit for a release to bump, and packages that depend on them may not install. Do not delete tags for versions that were published.`,
-      '',
-    ];
-  }
   return [
     `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
     `> ${retryHint} to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.`,

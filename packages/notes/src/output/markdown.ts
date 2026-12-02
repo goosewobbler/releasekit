@@ -221,92 +221,18 @@ const HEADING_RE = /^#{1,3} (.*)$/gm;
 // Link targets don't count: `## [Unreleased](…/compare/v1.2.3...HEAD)` isn't a version heading.
 const LINK_TARGET_RE = /\]\([^()[\]]*\)/g;
 
-const VERSION_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
-
-/** Each heading that names a version, in order, keyed by its text up to the version (a package name, not a date). */
-function versionHeadings(markdown: string): Array<{ index: number; level: number; key: string; version: string }> {
-  return outsideFences(markdown, HEADING_RE).flatMap((heading) => {
-    const text = (heading[1] ?? '').replace(LINK_TARGET_RE, ']').replace(/^\[/, '');
-    const version = text.match(VERSION_RE);
-    return version
-      ? [
-          {
-            index: heading.index,
-            level: heading[0].indexOf(' '),
-            // The word naming the version, as `name@1.2.0` or `v1.2.0`: other text, such as a date, can change.
-            key: (text.split(/\s+/).find((word) => VERSION_RE.test(word)) ?? version[0]).replace(/[[\]]/g, ''),
-            version: version[0],
-          },
-        ]
-      : [];
-  });
-}
-
 function versionSectionsStart(markdown: string): number {
-  return versionHeadings(markdown)[0]?.index ?? -1;
-}
-
-const LINK_DEFINITION_LINE_RE = /^\[[^\]\n]+\]: \S/;
-
-/** Where the link definitions that close the file start, or -1 when it doesn't end with any. */
-function linkDefinitionsStart(markdown: string): number {
-  const lines = markdown.trimEnd().split('\n');
-  let first = lines.length;
-  while (first > 0 && (LINK_DEFINITION_LINE_RE.test(lines[first - 1] ?? '') || lines[first - 1]?.trim() === '')) {
-    first--;
-  }
-  return first === lines.length ? -1 : lines.slice(0, first).join('\n').length + (first > 0 ? 1 : 0);
-}
-
-const FENCE_RE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm;
-
-/** `re`'s matches that aren't inside a fenced code block. */
-function outsideFences(markdown: string, re: RegExp): RegExpExecArray[] {
-  const fences = [...markdown.matchAll(FENCE_RE)].map((fence) => ({
-    from: fence.index,
-    to: fence.index + fence[0].length,
-  }));
-  return [...markdown.matchAll(re)].filter(
-    (match) => !fences.some(({ from, to }) => match.index > from && match.index < to),
-  );
-}
-
-const SECTION_END_RE = /^(#{1,6}) /gm;
-
-/**
- * Drops the sections `keys` name, and the project-wide section after them, as a release whose publish was refused is
- * computed again. A section ends at the next heading of its level or above, a heading naming another version, or the
- * link definitions that close a Keep a Changelog file.
- */
-function withoutSections(markdown: string, keys: Set<string>): string {
-  const headings = versionHeadings(markdown);
-  const versionAt = new Map(headings.map((heading) => [heading.index, heading.version]));
-  const definitions = linkDefinitionsStart(markdown);
-  const ends = [
-    ...outsideFences(markdown, SECTION_END_RE).map((match) => ({ index: match.index, level: match[1]?.length ?? 0 })),
-    ...(definitions === -1 ? [] : [{ index: definitions, level: 0 }]),
-  ].sort((a, b) => a.index - b.index);
-  // A sub-heading naming another version is an older release nested under it, as standard-version writes patches.
-  const endOf = (index: number, level: number, version?: string) =>
-    ends.find(
-      (e) => e.index > index && (e.level <= level || (versionAt.has(e.index) && versionAt.get(e.index) !== version)),
-    )?.index ?? markdown.length;
-  let result = markdown;
-  for (const heading of headings.reverse()) {
-    if (keys.has(heading.key)) {
-      let end = endOf(heading.index, heading.level, heading.version);
-      if (markdown.startsWith(`## ${PROJECT_WIDE_HEADING} - `, end)) {
-        end = endOf(end, 2);
-      }
-      result = result.slice(0, heading.index) + result.slice(end);
+  for (const heading of markdown.matchAll(HEADING_RE)) {
+    if (/\d\.\d+\.\d/.test((heading[1] ?? '').replace(LINK_TARGET_RE, ']'))) {
+      return heading.index;
     }
   }
-  return result;
+  return -1;
 }
 
-function prependChangelog(existingPath: string, rendered: string, replaceSections: boolean): string {
-  const current = fs.existsSync(existingPath) ? fs.readFileSync(existingPath, 'utf-8') : '';
-  if (current.trim() === '') {
+function prependChangelog(existingPath: string, rendered: string): string {
+  const existing = fs.existsSync(existingPath) ? fs.readFileSync(existingPath, 'utf-8') : '';
+  if (existing.trim() === '') {
     return rendered;
   }
 
@@ -315,15 +241,11 @@ function prependChangelog(existingPath: string, rendered: string, replaceSection
     warn(
       `Rendered changelog has no version heading (a "#", "##" or "###" heading with a version); nothing added to ${existingPath}`,
     );
-    return current;
+    return existing;
   }
   const sections = `${rendered.slice(sectionsStart).trimEnd()}\n`;
-  const existing = replaceSections
-    ? withoutSections(current, new Set(versionHeadings(sections).map((heading) => heading.key)))
-    : current;
 
-  const headerEnd =
-    versionSectionsStart(existing) === -1 ? linkDefinitionsStart(existing) : versionSectionsStart(existing);
+  const headerEnd = versionSectionsStart(existing);
   if (headerEnd === 0) {
     return `${sections}\n${existing}`;
   }
@@ -333,11 +255,7 @@ function prependChangelog(existingPath: string, rendered: string, replaceSection
   return `${existing.slice(0, headerEnd).trimEnd()}\n\n${sections}\n${existing.slice(headerEnd)}`;
 }
 
-/**
- * `replaceSections` replaces an existing section with the same heading, as when a refused release is computed again.
- * Only where a heading identifies its package: a package's own changelog, or headings that name the package.
- */
-export function writeChangelog(outputPath: string, content: string, dryRun: boolean, replaceSections = false): void {
+export function writeChangelog(outputPath: string, content: string, dryRun: boolean): void {
   if (dryRun) {
     info(`[DRY RUN] Changelog preview (would write to ${outputPath}):`);
     info(content);
@@ -354,6 +272,6 @@ export function writeChangelog(outputPath: string, content: string, dryRun: bool
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  fs.writeFileSync(outputPath, prependChangelog(outputPath, content, replaceSections), 'utf-8');
+  fs.writeFileSync(outputPath, prependChangelog(outputPath, content), 'utf-8');
   success(`Changelog written to ${outputPath}`);
 }

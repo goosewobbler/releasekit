@@ -4,6 +4,7 @@ import { type ChangelogRefsMode, info, success, warn } from '@releasekit/core';
 import type { Forge } from '@releasekit/forge';
 import { createGitCli } from '@releasekit/git';
 import { renderSupersedeWarning } from '../failure-report/failure-report.js';
+import { detectUnresolvedFailure } from '../failure-report/post.js';
 import { evaluatePR } from '../gate/evaluate-pr.js';
 import { getHeadParents } from '../git.js';
 import { fetchPRLabels, forgeFor, postOrUpdateComment } from '../github.js';
@@ -12,7 +13,7 @@ import { composeBumpFromLabels, DEFAULT_LABELS, detectLabelConflicts } from '../
 import { runRelease } from '../release.js';
 import {
   fetchStandingPRSnapshot,
-  findUnresolvedStandingRelease,
+  findLatestMergedStandingPR,
   type StandingPRSnapshot,
 } from '../standing-pr/standing-pr.js';
 import type { PreviewContext } from './context.js';
@@ -87,20 +88,20 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
 
     try {
       const branch = ciConfig?.standingPr?.branch ?? 'release/next';
-      const unresolved = await findUnresolvedStandingRelease(forge, branch, options.projectDir);
-      if (unresolved) {
-        supersedeWarning = renderSupersedeWarning({
-          previousLabel: unresolved.previousLabel,
-          published: unresolved.published,
-          total: unresolved.total,
-          refused: unresolved.refused,
-          retryable: unresolved.retryable,
-          rereleased: unresolved.rereleased,
-          unpublished: unresolved.unpublished,
-          laterReleases: unresolved.laterReleases,
-          standingPrNumber: unresolved.prNumber,
-          retryLabelAvailable: true,
-        });
+      const latestMerged = await findLatestMergedStandingPR(forge, branch);
+      if (latestMerged !== null) {
+        const unresolved = await detectUnresolvedFailure(forge, latestMerged);
+        if (unresolved) {
+          supersedeWarning = renderSupersedeWarning({
+            previousLabel: unresolved.previousLabel,
+            published: unresolved.published,
+            total: unresolved.total,
+            refused: unresolved.refused,
+            retryable: unresolved.retryable,
+            standingPrNumber: unresolved.prNumber,
+            retryLabelAvailable: true,
+          });
+        }
       }
     } catch {
       // Non-fatal: preview still renders without the warning
