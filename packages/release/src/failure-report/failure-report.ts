@@ -216,7 +216,7 @@ function renderRollForward(versionOutput: VersionOutput, publishOutput: PublishO
   const lines = [
     "Roll forward with the next release. It bumps past this release, which gets no GitHub Release. Don't re-run the release: a re-run creates a second release commit that can't be pushed over the one already on the remote, so it fails every time.",
     '',
-    "Restore the missing tags before the next release. Without them it counts from the previous tag, so its changelog repeats this release's entries and its bump counts this release's commits again. Under `mismatchStrategy: 'error'` it can also throw a version mismatch if this release moved onto or off a prerelease.",
+    'Restore the missing tags before the next release, so its changelog can link back to this one.',
   ];
   const tags = tagsToRestore(versionOutput, publishOutput);
   const sha = publishOutput.git.commitSha;
@@ -287,7 +287,7 @@ function renderRecovery(
     lines.push(...standingPrRetry(ctx));
   } else if (perPackage) {
     lines.push(
-      'Roll forward with the next release. The release commit and tags for packages that published are already on the remote — do not delete them.',
+      "Roll forward: the release commit and the tags of packages that published are already on the remote, so don't delete them. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it. Until then, packages that depend on it may not install.",
     );
     return lines;
   } else if (publishOutput && branchPushedWithoutTags(publishOutput)) {
@@ -413,7 +413,7 @@ function refusalRecovery(input: RefusalReportInput): string[] {
         : [
             "Retrying won't help: a retry reads the same manifest and merged commit, so it is refused again.",
             '',
-            "Merge the next standing PR instead. It supersedes this release: it skips this release's versions, bumps on top of them and repeats their changelog entries. Don't delete tags or revert the release commit.",
+            "Restore `releasekit.versions.json` and the changelogs to their state before this release, in a commit of its own, with the manifest of any package this was the first release of. The next standing PR then computes these versions again. Don't delete tags or revert the rest of the release commit.",
           ];
   }
 }
@@ -510,7 +510,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
     return [
-      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: merging this PR supersedes it, and the next release skips those versions, bumps on top of them and repeats their changelog entries. Don't revert its release commit.`,
+      `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: if you haven't already, restore \`releasekit.versions.json\` and the changelogs to their state before that release, with the manifest of any package it was the first release of, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
     ];
   }
@@ -522,7 +522,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
     : `is partially published** (${published}/${total} packages on the registry)`;
   return [
     `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
-    `> ${retryHint} to publish its versions, **or** merging this PR supersedes it: the next release skips the unpublished versions and bumps on top of them. Do not delete tags for versions that were published.`,
+    `> ${retryHint} to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.`,
     '',
   ];
 }

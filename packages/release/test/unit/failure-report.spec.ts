@@ -276,7 +276,7 @@ describe('renderFailureReport', () => {
       recovery: { mode: 'direct' },
     });
     expect(body).toContain('Roll forward');
-    expect(body).toContain('do not delete them');
+    expect(body).toContain("don't delete them");
     expect(body).not.toContain('Re-run failed jobs');
     expect(body).not.toContain('Retrying is safe');
   });
@@ -356,7 +356,7 @@ describe('renderFailureReport', () => {
         recovery: { mode: 'direct' },
       });
       expect(body).toContain(
-        "Restore the missing tags before the next release. Without them it counts from the previous tag, so its changelog repeats this release's entries and its bump counts this release's commits again. Under `mismatchStrategy: 'error'` it can also throw a version mismatch if this release moved onto or off a prerelease.",
+        'Restore the missing tags before the next release, so its changelog can link back to this one.',
       );
     });
 
@@ -444,7 +444,7 @@ describe('renderSupersedeWarning', () => {
     expect(text).toContain('v0.24.0 is partially published');
     expect(text).toContain('2/4 packages');
     expect(text).toContain('#42');
-    expect(text).toContain('supersedes it');
+    expect(text).toContain('only bumps it once it has new commits');
   });
 
   it('should reference the release:retry label as the primary reconcile path when available', () => {
@@ -456,7 +456,7 @@ describe('renderSupersedeWarning', () => {
       retryLabelAvailable: true,
     }).join('\n');
     expect(text).toContain('release:retry');
-    expect(text).toContain('supersedes it');
+    expect(text).toContain('only bumps it once it has new commits');
   });
 
   it('should offer a retry, not a partial-publish fraction, after a refusal that can clear', () => {

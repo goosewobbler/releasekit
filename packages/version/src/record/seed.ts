@@ -40,7 +40,7 @@ function repoTagPrefix(config: Config, formattedPrefix: string, name?: string): 
   return deriveBaselineTagPrefix(config.tagTemplate, formattedPrefix, name);
 }
 
-/** Mirrors a sync release's lookup: one tag for the whole release, read through its version-source package. */
+/** A sync repo's last release tag: one for the whole release, read through its version-source package. */
 async function syncLookup(config: Config, packages: Package[], root: string): Promise<ReleaseLookup> {
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
   const globalPrefix =
@@ -62,8 +62,8 @@ async function syncLookup(config: Config, packages: Package[], root: string): Pr
 }
 
 /**
- * Mirrors planPackage's lookup: its own tag, else the repo's latest where fallsBackToRepoTag allows. With
- * `baselineTagTemplate` set, only baseline tags are read.
+ * A package's last release tag, which seeds its entry: its own tag, else the repo's latest where fallsBackToRepoTag
+ * allows. With `baselineTagTemplate` set, only baseline tags are read.
  */
 async function packageLookup(config: Config, pkg: Package, repoTagFallback: boolean): Promise<ReleaseLookup> {
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
@@ -122,7 +122,7 @@ async function seedFrom(lookup: ReleaseLookup, config: Config, root: string): Pr
 }
 
 /**
- * Gives each package without an entry its last release, found with the tag lookup a version run uses today. A package
+ * Gives each package without an entry its last release, found from its release tags. A package
  * with no reachable tag gets no entry and starts from its manifest.
  */
 export async function seedMissingEntries(

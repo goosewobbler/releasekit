@@ -102,10 +102,15 @@ export class VersionRecord {
   current(pkg: Package, config: Config, fallback?: CurrentVersion): CurrentVersion {
     const entry = this.entries[versionRecordKey(this.root, pkg.dir)];
     if (entry) {
-      return { version: entry.version, recorded: true };
+      return {
+        version: entry.version,
+        recorded: true,
+        at: entry.at,
+        ...(entry.lastStable ? { lastStable: entry.lastStable } : {}),
+      };
     }
     if (fallback) {
-      return fallback;
+      return fallback.recorded ? { ...fallback, inherited: true } : fallback;
     }
     const manifestVersion = semver.valid(getVersionFromManifests(pkg.dir, config).version);
     return { version: manifestVersion ?? INITIAL_VERSION, recorded: false };
@@ -113,8 +118,9 @@ export class VersionRecord {
 
   /**
    * A group's version: the highest of its members' entries, else the highest of their manifest versions, else 0.1.0.
+   * Its commits start at the newest of its members' `at`, and a graduation's at the newest last stable release.
    */
-  groupCurrent(members: Package[], config: Config): CurrentVersion {
+  async groupCurrent(members: Package[], config: Config): Promise<CurrentVersion> {
     const currents = members.map((pkg) => this.current(pkg, config));
     const recorded = currents.filter((current) => current.recorded);
     const candidates = recorded.length > 0 ? recorded : currents;
@@ -125,7 +131,39 @@ export class VersionRecord {
     if (!highest) {
       return { version: INITIAL_VERSION, recorded: false };
     }
-    return { version: highest.version, recorded: recorded.length > 0 };
+    const at = await this.newest(recorded.flatMap((current) => current.at ?? []));
+    // A member whose entry is stable is its own last stable release.
+    const stables = recorded.flatMap((current) =>
+      semver.prerelease(current.version)
+        ? (current.lastStable ?? [])
+        : current.at
+          ? [{ version: current.version, at: current.at }]
+          : [],
+    );
+    const stableAt = await this.newest(stables.map((stable) => stable.at));
+    const lastStable = stables.find((stable) => stable.at === stableAt);
+    return {
+      version: highest.version,
+      recorded: recorded.length > 0,
+      ...(at ? { at } : {}),
+      ...(lastStable ? { lastStable } : {}),
+    };
+  }
+
+  /** The commit that comes last in history; the record's commits are all ancestors of `HEAD`. */
+  private async newest(commits: string[]): Promise<string | undefined> {
+    const unique = [...new Set(commits)];
+    if (unique.length <= 1) {
+      return unique[0];
+    }
+    const git = createGitCli();
+    for (const candidate of unique) {
+      const others = unique.filter((commit) => commit !== candidate);
+      if ((await Promise.all(others.map((commit) => git.isAncestor(commit, candidate, this.root)))).every(Boolean)) {
+        return candidate;
+      }
+    }
+    return unique[0];
   }
 
   /**

@@ -115,8 +115,8 @@ export class VersionEngine {
       if (runOptions.overrideScope) {
         effective.overrideScope = runOptions.overrideScope;
       }
-      if (runOptions.skipTaggedAfter) {
-        effective.skipTaggedAfter = runOptions.skipTaggedAfter;
+      if (runOptions.skipReleasedAfter) {
+        effective.skipReleasedAfter = runOptions.skipReleasedAfter;
       }
       if (runOptions.includePrerequisites) {
         this.includePrerequisites = true;

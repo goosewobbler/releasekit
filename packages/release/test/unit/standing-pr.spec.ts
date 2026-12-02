@@ -2768,7 +2768,7 @@ describe('runStandingPRUpdate', () => {
       expect(body).toContain('#7');
     });
 
-    it('should warn that merging supersedes a release whose publish was refused', async () => {
+    it('should say to restore the record after a refused release that cannot be retried', async () => {
       mergedVersions = { '@scope/core': '0.24.0' };
       const forged = {
         ...baseManifest,
@@ -2794,7 +2794,9 @@ describe('runStandingPRUpdate', () => {
 
       const body = forge.createdPullRequests[0]?.body;
       expect(body).toContain('The publish of release v9.9.9 from the merged standing PR (#7) was refused');
-      expect(body).toContain('merging this PR supersedes it');
+      expect(body).toContain(
+        'restore `releasekit.versions.json` and the changelogs to their state before that release',
+      );
       expect(body).not.toContain('release:retry');
     });
 
@@ -6203,7 +6205,9 @@ describe('publishFromManifest', () => {
       const body = reports[0]?.body ?? '';
       expect(body).toMatch(reason);
       expect(body).toContain("Retrying won't help");
-      expect(body).toContain('Merge the next standing PR');
+      expect(body).toContain(
+        'Restore `releasekit.versions.json` and the changelogs to their state before this release',
+      );
       expect(body).not.toContain('merge again');
       return body;
     }
@@ -6636,7 +6640,9 @@ describe('runStandingPRMerge', () => {
       await expect(publishFromManifest(42, options)).rejects.toThrow(/not by the bot account/);
 
       expect(forge.comments.filter((c) => c.prNumber === 42 && c.body.startsWith(FAILURE_MARKER))).toHaveLength(1);
-      expect(reportOn(forge)).toContain('Merge the next standing PR');
+      expect(reportOn(forge)).toContain(
+        'Restore `releasekit.versions.json` and the changelogs to their state before this release',
+      );
       expect(await detectUnresolvedFailure(forge, 42)).toMatchObject({ refused: true });
     });
   });

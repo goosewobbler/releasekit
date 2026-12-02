@@ -5,6 +5,7 @@
 
 import type { VersionAction } from '@releasekit/core';
 import semver from 'semver';
+import type { CurrentVersion } from '../types.js';
 import { isStableVersion } from './versionUtils.js';
 
 export type { VersionAction };
@@ -15,10 +16,8 @@ export interface VersionActionResult {
 }
 
 export interface VersionActionInput {
-  /** A manifest-fallback synthetic tag still counts as no tag. */
-  hasNoTags: boolean;
-  /** Consumer-facing or baseline form, or `''` when none. */
-  latestTag: string;
+  /** The package's version before this release, and whether it has a recorded release. */
+  current: CurrentVersion;
   nextVersion: string;
 }
 
@@ -34,22 +33,16 @@ export function versionFromTag(tag: string): string | null {
 }
 
 /** Any parse failure falls back to `bumped` rather than throwing, so this can never abort a version run. */
-export function resolveVersionAction(input: VersionActionInput): VersionActionResult {
-  const { hasNoTags, latestTag, nextVersion } = input;
-
-  if (hasNoTags || !latestTag) {
-    return { action: 'first-release', reason: 'First release (no prior tag).' };
+export function resolveVersionAction({ current, nextVersion }: VersionActionInput): VersionActionResult {
+  if (!current.recorded || current.inherited) {
+    return { action: 'first-release', reason: 'First release (no recorded release).' };
   }
-
-  const prev = versionFromTag(latestTag);
-
+  const prev = semver.valid(current.version);
   if (prev && semver.prerelease(prev) !== null && isStableVersion(nextVersion)) {
     const prevBase = `${semver.major(prev)}.${semver.minor(prev)}.${semver.patch(prev)}`;
-    const nextValid = semver.valid(nextVersion);
-    if (nextValid && prevBase === nextValid) {
+    if (prevBase === semver.valid(nextVersion)) {
       return { action: 'graduated', reason: `Graduated ${prev} → ${nextVersion} (bump ignored).` };
     }
   }
-
   return { action: 'bumped', reason: `Bumped to ${nextVersion}.` };
 }

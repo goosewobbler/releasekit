@@ -110,6 +110,30 @@ describe('bundled releases', () => {
     expect(output.bundledReleases).toBeUndefined();
   });
 
+  it("should bundle a dependency's previous release when the dependency releases again in this run", () => {
+    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'] });
+    tag('app', '1.0.0');
+    tag('lib', '1.0.0');
+    const setup = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    change('lib', 'fix', 'fix lib');
+    const computedAt = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    writeFileSync(
+      join(tempDir, 'releasekit.versions.json'),
+      JSON.stringify({
+        'packages/app': { name: 'app', version: '1.0.0', at: setup },
+        'packages/lib': { name: 'lib', version: '1.0.1', at: computedAt },
+      }),
+    );
+    execFileSync('git', ['add', '-A'], { cwd: tempDir });
+    release('lib', '1.0.1');
+    change('lib', 'fix', 'fix lib again');
+    change('app', 'feat', 'add to app');
+
+    const output = runVersionJson(tempDir);
+
+    expect(bundled(output)).toEqual({ app: [{ packageName: 'lib', versions: ['1.0.1', '1.0.2'] }] });
+  });
+
   it('should bundle a runtime dependency released on its own since the primary, but not a dev dependency', () => {
     createRepo(
       { app: { dependencies: ['lib'], devDependencies: ['tooling'] }, lib: {}, tooling: {} },

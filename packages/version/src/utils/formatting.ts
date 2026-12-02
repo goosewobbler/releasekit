@@ -92,11 +92,3 @@ export function deriveBaselineTagPrefix(
     .replace(/\$\{prefix\}/g, formattedPrefix)
     .replace(/\$\{packageName\}/g, packageName ? sanitizePackageName(packageName) : '');
 }
-
-/** Display form of a baseline tag (`release/v1.2.3` → `v1.2.3`); git ranges keep using the raw tag. */
-export function displayTag(tag: string, baselineTagPrefix: string | undefined, formattedPrefix: string): string {
-  if (!baselineTagPrefix || !tag.startsWith(baselineTagPrefix)) {
-    return tag;
-  }
-  return `${formattedPrefix}${tag.slice(baselineTagPrefix.length)}`;
-}

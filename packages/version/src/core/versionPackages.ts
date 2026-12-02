@@ -9,14 +9,17 @@ import {
   changelogEntriesOf,
   extractRepoLevelChangelogEntries,
   readCommitRange,
+  recordCommits,
+  uncountedMerges,
 } from '../changelog/commitParser.js';
-import { checkUnreachableTags, getLatestTag, getLatestTagForPackage } from '../git/tagsAndBranches.js';
+import { inHistory } from '../git/tagsAndBranches.js';
 import { updatePackageVersion } from '../package/packageManagement.js';
 import type { VersionRecord } from '../record/recordFile.js';
+import { VERSION_RECORD_FILE, versionRecordPath } from '../record/versionRecord.js';
 import type { Config, CurrentVersion } from '../types.js';
 import { formatReleaseCommitMessage, type ReleasedPackage } from '../utils/commitMessage.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
-import { deriveBaselineTagPrefix, formatTag, formatVersionPrefix } from '../utils/formatting.js';
+import { formatTag, formatVersionPrefix } from '../utils/formatting.js';
 import {
   addBaselineTag,
   addChangelogData,
@@ -34,15 +37,14 @@ import {
 import { log } from '../utils/logging.js';
 import { checkManifestToBump, hasManifestToBump, updateNativeManifests } from '../utils/manifestUpdates.js';
 import { resolveVersionAction } from '../utils/versionAction.js';
-import { type BaselineInput, BaselineResolver, isGraduation, type PackageBaseline } from './baselineResolver.js';
+import { BaselineResolver } from './baselineResolver.js';
 import {
   expandTargetsForAtomicGroups,
-  fallsBackToRepoTag,
   hasExplicitGroups,
   type ResolvedGroup,
   resolveGroups,
 } from './groupResolution.js';
-import { computeGroup, type PackagePlan, type PlannedRange } from './groupVersion.js';
+import { computeGroup, type PackagePlan } from './groupVersion.js';
 import { calculateVersion } from './versionCalculator.js';
 import type { PackagesWithRoot } from './versionEngine.js';
 
@@ -74,9 +76,8 @@ interface RunContext {
   record: VersionRecord;
   repoRoot: string;
   formattedPrefix: string;
-  /** The repo's latest release tag with each prefix, for a package without a tag of its own. */
-  globalTags: Map<string | undefined, Promise<string>>;
-  repoTagFallback: boolean;
+  recordCommits: () => Promise<Set<string>>;
+  warnedMerges: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
   resolver: BaselineResolver;
@@ -102,6 +103,11 @@ export async function versionPackages(
   log(`Versioning ${packages.packages.length} package(s) as ${label}`, 'info');
 
   const ctx = await createContext(config, packages, record, label);
+  if (config.baseRef && !(await inHistory(config.baseRef, ctx.repoRoot))) {
+    throw new Error(
+      `The base commit ${config.baseRef} isn't in this checkout's history. Fetch it, or the full history.`,
+    );
+  }
   const resolution = resolveGroups(config, packages.packages);
   // Discovery applied the targets in sync mode, except alongside groups:
   // https://github.com/goosewobbler/releasekit/issues/1111
@@ -156,10 +162,6 @@ async function createContext(
   const repoRoot = packages.root ?? process.cwd();
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
   const resolver = new BaselineResolver({
-    versionPrefix: formattedPrefix,
-    tagTemplate: config.tagTemplate,
-    packageSpecificTags: config.packageSpecificTags ?? false,
-    strictReachable: config.strictReachable ?? false,
     baseRef: config.baseRef,
     sharedFloorCwd: process.cwd(),
     sharedChangelogFloor: config.sharedChangelogFloor,
@@ -170,8 +172,8 @@ async function createContext(
     record,
     repoRoot,
     formattedPrefix,
-    globalTags: new Map(),
-    repoTagFallback: fallsBackToRepoTag(config, packages.packages.length),
+    recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
+    warnedMerges: new Set(),
     ignorePaths: label === 'group',
     resolver,
     // A lone root package owns no directory, so every commit would read as project-wide.
@@ -204,24 +206,25 @@ function shouldProcess(pkg: Package, config: Config): boolean {
   return shouldProcessPackage(pkg.packageJson.name, config.skip);
 }
 
-/** The prefix of the repo's release tags a package falls back to, or none when tags are per package. */
-function globalPrefixFor(config: Config, formattedPrefix: string, name: string): string | undefined {
-  return (
-    deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name) ??
-    (config.packageSpecificTags ? undefined : deriveBaselineTagPrefix(config.tagTemplate, formattedPrefix, name))
-  );
+/** A package's range: after the commit its last release was computed at, or its last stable one on a graduation. */
+function rangeOf(config: Config, current: CurrentVersion, nextVersion?: string): string {
+  const graduating = !!nextVersion && !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
+  const from = config.baseRef ?? (graduating ? current.lastStable?.at : current.at);
+  return from ? `${from}..HEAD` : 'HEAD';
 }
 
-function globalTag(ctx: RunContext, prefix: string | undefined): Promise<string> {
-  let tag = ctx.globalTags.get(prefix);
-  if (!tag) {
-    tag = getLatestTag(prefix);
-    ctx.globalTags.set(prefix, tag);
+/** The tag of the release a changelog follows: the last stable one on a graduation, if there is one. */
+function previousTagOf(
+  current: CurrentVersion,
+  nextVersion: string,
+  tagOf: (version: string) => string,
+): string | null {
+  if (!current.recorded || current.inherited) {
+    return null;
   }
-  return tag;
+  const graduating = !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
+  return tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
 }
-
-const WHOLE_HISTORY: PackageBaseline = { revisionRange: 'HEAD', previousVersion: null, baselineUnreachable: false };
 
 function once<T>(fn: () => Promise<T>): () => Promise<T> {
   let result: Promise<T> | undefined;
@@ -229,18 +232,6 @@ function once<T>(fn: () => Promise<T>): () => Promise<T> {
     result ??= fn();
     return result;
   };
-}
-
-/** Without a tag of its own, a package's range is its whole history. */
-async function resolveRange(
-  resolver: BaselineResolver,
-  baseRef: string | undefined,
-  input: BaselineInput,
-): Promise<PackageBaseline> {
-  if (!input.latestTag && !baseRef) {
-    return WHOLE_HISTORY;
-  }
-  return resolver.resolve(input);
 }
 
 async function readRange(
@@ -251,7 +242,22 @@ async function readRange(
   scope: string[],
 ): Promise<CommitRange> {
   try {
-    return await readCommitRange(dir, revisionRange, ctx.config.preset, scope);
+    const skip = await ctx.recordCommits();
+    const [range, merges] = await Promise.all([
+      readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip }),
+      // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range has no release before it
+      // to lose a bump against.
+      revisionRange === 'HEAD' ? [] : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
+    ]);
+    for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
+      ctx.warnedMerges.add(hash);
+      log(
+        `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} call for a smaller ` +
+          'bump, so its own bump is lost. Squash or rebase merges, or use conventional commit messages on the branch.',
+        'warning',
+      );
+    }
+    return range;
   } catch (error) {
     throw new Error(
       `Couldn't read the commits of ${name ?? 'the release'} (${revisionRange}): ${error instanceof Error ? error.message : error}`,
@@ -260,82 +266,30 @@ async function readRange(
   }
 }
 
-/** A package's last release tag and the version it would bump to on its own. */
-async function planPackage(
-  ctx: RunContext,
-  pkg: Package,
-  current: CurrentVersion,
-  excluded = false,
-): Promise<PackagePlan> {
+/** The version a package would bump to on its own, from its commits since its last release. */
+async function planPackage(ctx: RunContext, pkg: Package, current: CurrentVersion): Promise<PackagePlan> {
   const { config, formattedPrefix } = ctx;
-  const name = pkg.packageJson.name;
-
-  // With baselineTagTemplate set, only the baseline tags are read: a consumer tag may have been moved off the branch.
-  let latestTag = '';
-  let usedPackageSpecificTag = false;
-  if (!config.baselineTagTemplate) {
-    latestTag = await getLatestTagForPackage(name, formattedPrefix, {
-      tagTemplate: config.tagTemplate,
-      packageSpecificTags: config.packageSpecificTags,
-    });
-    usedPackageSpecificTag = !!latestTag;
-  }
-  const globalPrefix = globalPrefixFor(config, formattedPrefix, name);
-  if (!latestTag && ctx.repoTagFallback) {
-    latestTag = await globalTag(ctx, globalPrefix);
-  }
-  if (!latestTag && !config.baseRef && !excluded) {
-    await checkUnreachableTags(
-      [
-        ...(config.baselineTagTemplate
-          ? []
-          : [
-              {
-                packageName: name,
-                versionPrefix: formattedPrefix,
-                options: { tagTemplate: config.tagTemplate, packageSpecificTags: config.packageSpecificTags },
-              },
-            ]),
-        ...(ctx.repoTagFallback ? [{ globalPrefix }] : []),
-      ],
-      config.strictReachable ?? false,
-    );
-  }
-
   const { scope: commitScope, pathsError } = resolveCommitScope(pkg.dir, config, {
     repoRoot: ctx.repoRoot,
     ignorePaths: ctx.ignorePaths,
   });
-  const load = once(async (): Promise<PlannedRange> => {
-    const range = await resolveRange(ctx.resolver, config.baseRef, {
-      pkgDir: pkg.dir,
-      latestTag,
-      hasRealTag: latestTag !== '',
-      usedPackageSpecificTag,
-      globalTagPrefix: globalPrefix,
-      graduationName: name,
-      baselineTagPrefix: deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name),
-      formattedPrefix,
-    });
-    return { range, commits: await readRange(ctx, name, pkg.dir, range.revisionRange, commitScope) };
-  });
+  const revisionRange = rangeOf(config, current);
+  const load = once(() => readRange(ctx, pkg.packageJson.name, pkg.dir, revisionRange, commitScope));
   const ownNext = await calculateVersion(config, {
-    latestTag,
     versionPrefix: formattedPrefix,
     prereleaseIdentifier: config.prereleaseIdentifier,
     path: pkg.dir,
-    name,
+    name: pkg.packageJson.name,
     type: config.type,
     current,
-    commits: async () => (await load()).commits,
+    commits: load,
   });
 
   return {
     pkg,
     baseline: current.version,
-    latestTag,
-    usedPackageSpecificTag,
-    globalPrefix,
+    current,
+    revisionRange,
     load,
     ownNext,
     changed: !!ownNext,
@@ -400,43 +354,26 @@ async function collectEntries(
   version: string,
   /** A fixed-group ride-along with no releasable change of its own. */
   isCarry: boolean,
+  tagOf: (version: string) => string,
 ): Promise<PackageEntries> {
-  const { config, formattedPrefix, shared } = ctx;
-  const { pkg, latestTag } = plan;
+  const { config, shared } = ctx;
+  const { pkg, current } = plan;
   const name = pkg.packageJson.name;
   let sharedPackageEntries: ChangelogEntry[] | undefined;
-  const planned = await plan.load();
-  const { revisionRange, previousVersion } = isGraduation(latestTag, version)
-    ? await ctx.resolver.resolve({
-        pkgDir: pkg.dir,
-        latestTag,
-        hasRealTag: true,
-        usedPackageSpecificTag: plan.usedPackageSpecificTag,
-        globalTagPrefix: plan.globalPrefix,
-        nextVersion: version,
-        graduationName: name,
-        baselineTagPrefix: deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, name),
-        formattedPrefix,
-      })
-    : planned.range;
+  const revisionRange = rangeOf(config, current, version);
+  const previousVersion = previousTagOf(current, version, tagOf);
 
-  if (!latestTag && !config.baseRef && !isCarry) {
-    const currentVersion = pkg.packageJson.version;
-    const suggestedTag = currentVersion
-      ? formatTag(currentVersion, formattedPrefix, name, config.tagTemplate, config.packageSpecificTags)
-      : undefined;
+  if (!current.recorded && !config.baseRef && !isCarry) {
     log(
-      `No prior tag found for ${name} — its changelog will include the full git history.` +
-        (suggestedTag
-          ? ` Create a baseline tag to scope it: git tag ${suggestedTag} <release-sha> && git push origin ${suggestedTag}`
-          : ''),
+      `${name} has no entry in ${VERSION_RECORD_FILE}, so its changelog lists its whole history. Add one with the ` +
+        'version and commit of its last release to start it there.',
       'warning',
     );
   }
 
   const commits =
-    revisionRange === planned.range.revisionRange
-      ? planned.commits
+    revisionRange === plan.revisionRange
+      ? await plan.load()
       : await readRange(ctx, name, pkg.dir, revisionRange, plan.commitScope);
   let entries = changelogEntriesOf(commits.commits);
 
@@ -449,6 +386,7 @@ async function collectEntries(
       config.preset,
       shared.packageOwnedDirs,
       shared.sharedPackageDirs,
+      { skip: await ctx.recordCommits() },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
     for (const entry of repoLevelEntries) {
@@ -464,11 +402,12 @@ async function collectEntries(
       }).scope.filter((dir) => dir !== shared.workspaceRoot);
       const packageEntries = await extractRepoLevelChangelogEntries(
         pkg.dir,
-        // A package with no tag of its own reads its whole history, so it takes the project-wide floor.
+        // A package without an entry reads its whole history, so it takes the project-wide floor.
         revisionRange === 'HEAD' ? sharedRevisionRange : revisionRange,
         config.preset,
         [...shared.packageOwnedDirs, ...ownDirs],
         shared.sharedPackageDirs,
+        { skip: await ctx.recordCommits() },
       );
       sharedPackageEntries = packageEntries.filter((e) => e.sharedPackage);
     }
@@ -479,23 +418,24 @@ async function collectEntries(
   return { entries, revisionRange, previousVersion, ...(sharedPackageEntries ? { sharedPackageEntries } : {}) };
 }
 
-async function recordRelease(
+function tagFor(ctx: RunContext, name: string, packageSpecificTags: boolean): (version: string) => string {
+  return (version) => formatTag(version, ctx.formattedPrefix, name, ctx.config.tagTemplate, packageSpecificTags);
+}
+
+function recordRelease(
   ctx: RunContext,
   plan: PackagePlan,
   version: string,
-  tag: string,
+  tagOf: (version: string) => string,
   /** Collected before any write, as reading the range can fail. */
   { entries, revisionRange, previousVersion, sharedPackageEntries }: PackageEntries,
-): Promise<void> {
+): string {
   const { config, formattedPrefix } = ctx;
   const name = plan.pkg.packageJson.name;
+  const tag = tagOf(version);
   addTag(tag);
   setPackageUpdateTag(name, tag);
-  const { action, reason } = resolveVersionAction({
-    hasNoTags: plan.latestTag === '',
-    latestTag: plan.latestTag,
-    nextVersion: version,
-  });
+  const { action, reason } = resolveVersionAction({ current: plan.current, nextVersion: version });
   setPackageUpdateAction(name, action, reason);
 
   addChangelogData({
@@ -512,6 +452,7 @@ async function recordRelease(
   if (config.baselineTagTemplate) {
     addBaselineTag(formatTag(version, formattedPrefix, name, config.baselineTagTemplate, false));
   }
+  return tag;
 }
 
 /** Releases a package outside any group, at its own next version. */
@@ -531,10 +472,10 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   }
 
   const version = plan.ownNext;
-  const entries = await collectEntries(ctx, plan, version, false);
+  const tagOf = tagFor(ctx, name, !!config.packageSpecificTags);
+  const entries = await collectEntries(ctx, plan, version, false, tagOf);
   bumpManifests(ctx, pkg, version);
-  const tag = formatTag(version, ctx.formattedPrefix, name, config.tagTemplate, config.packageSpecificTags);
-  await recordRelease(ctx, plan, version, tag, entries);
+  const tag = recordRelease(ctx, plan, version, tagOf, entries);
   log(
     config.dryRun
       ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
@@ -560,7 +501,7 @@ async function versionGroup(
     return [];
   }
 
-  const groupCurrent = group.sync === 'independent' ? undefined : record.groupCurrent(members, config);
+  const groupCurrent = group.sync === 'independent' ? undefined : await record.groupCurrent(members, config);
   const currentOf = (pkg: Package) => record.current(pkg, config, groupCurrent);
   const plans = await Promise.all(members.map((pkg) => planPackage(ctx, pkg, currentOf(pkg))));
   const computation = computeGroup(group, plans, config);
@@ -580,7 +521,7 @@ async function versionGroup(
     if (group.sync === 'fixed') {
       droppedNames = excludedMembers.map((m) => m.packageJson.name);
     } else {
-      const excludedPlans = await Promise.all(excludedMembers.map((m) => planPackage(ctx, m, currentOf(m), true)));
+      const excludedPlans = await Promise.all(excludedMembers.map((m) => planPackage(ctx, m, currentOf(m))));
       droppedNames = excludedPlans.filter((p) => p.changed).map((p) => p.pkg.packageJson.name);
     }
     if (droppedNames.length > 0) {
@@ -603,7 +544,11 @@ async function versionGroup(
   );
 
   const versionOf = (plan: PackagePlan) => (group.sync === 'independent' ? plan.ownNext : groupVersion);
-  const entries = await Promise.all(releasing.map((plan) => collectEntries(ctx, plan, versionOf(plan), !plan.changed)));
+  // Always package-specific so each member's release is individually addressable.
+  const tagOfs = releasing.map((plan) => tagFor(ctx, plan.pkg.packageJson.name, true));
+  const entries = await Promise.all(
+    releasing.map((plan, i) => collectEntries(ctx, plan, versionOf(plan), !plan.changed, tagOfs[i])),
+  );
   const released: ReleasedPackage[] = [];
   for (const [i, plan] of releasing.entries()) {
     const name = plan.pkg.packageJson.name;
@@ -624,10 +569,8 @@ async function versionGroup(
     }
 
     bumpManifests(ctx, plan.pkg, version);
-    // Always package-specific so each member's release is individually addressable.
-    const tag = formatTag(version, ctx.formattedPrefix, name, config.tagTemplate, true);
     setPackageUpdateGroup(name, group.name);
-    await recordRelease(ctx, plan, version, tag, entries[i]);
+    const tag = recordRelease(ctx, plan, version, tagOfs[i], entries[i]);
     released.push({ name, version });
     log(
       config.dryRun
@@ -651,18 +594,11 @@ async function releaseSyncGroup(
   const { config, formattedPrefix, repoRoot } = ctx;
   const { tagTemplate, prereleaseIdentifier, dryRun, mainPackage } = config;
 
-  const baselineTagPrefix = deriveBaselineTagPrefix(config.baselineTagTemplate, formattedPrefix, mainPackage);
-  // With packageSpecificTags this only backs up the per-package lookup below, so it accepts any version tag.
-  const globalPrefix =
-    baselineTagPrefix ??
-    (config.packageSpecificTags ? undefined : deriveBaselineTagPrefix(tagTemplate, formattedPrefix));
-  let latestTag = await getLatestTag(globalPrefix);
-
   // `paths` entries are confined to the workspace, so nothing a synced package versions lives outside it.
   const commitScope = [repoRoot];
 
   // mainPkgPath/Name name the changelog and baseline tag and locate the repo URL; versionSourcePath/Name
-  // only supply the package-specific tag lookup.
+  // name a root-only release's package-specific tag.
   let mainPkgPath = packages.root;
   let mainPkgName: string | undefined;
   let versionSourcePath = mainPkgPath;
@@ -675,14 +611,13 @@ async function releaseSyncGroup(
       mainPkgName = mainPkg.packageJson.name;
       versionSourcePath = mainPkgPath;
       versionSourceName = mainPkgName;
-      log(`Using ${mainPkgName} as the primary package for the changelog and tag lookup`, 'info');
+      log(`Using ${mainPkgName} as the primary package for the changelog`, 'info');
     } else {
       log(`Main package '${mainPackage}' not found. Using the root package for the changelog.`, 'warning');
     }
   } else if (packages.packages.length > 0) {
     versionSourcePath = packages.packages[0].dir;
     versionSourceName = packages.packages[0].packageJson.name;
-    log(`No mainPackage specified; using ${versionSourceName} for the tag lookup`, 'info');
   }
 
   if (!mainPkgPath) {
@@ -690,72 +625,17 @@ async function releaseSyncGroup(
     log(`No valid package path found, using current working directory: ${mainPkgPath}`, 'warning');
   }
 
-  // With `baselineTagTemplate` set, only the baseline lookup above counts.
-  let usedPackageSpecificTag = false;
-  if (versionSourceName && !config.baselineTagTemplate) {
-    const packageSpecificTag = await getLatestTagForPackage(versionSourceName, formattedPrefix, {
-      tagTemplate,
-      packageSpecificTags: config.packageSpecificTags,
-    });
-
-    if (packageSpecificTag) {
-      latestTag = packageSpecificTag;
-      usedPackageSpecificTag = true;
-      log(`Using package-specific tag for ${versionSourceName}: ${latestTag}`, 'debug');
-    } else {
-      log(`No package-specific tag found for ${versionSourceName}, using global tag: ${latestTag}`, 'debug');
-    }
-  }
-
-  if (!latestTag && !config.baseRef) {
-    await checkUnreachableTags(
-      [
-        { globalPrefix },
-        ...(versionSourceName && !config.baselineTagTemplate
-          ? [
-              {
-                packageName: versionSourceName,
-                versionPrefix: formattedPrefix,
-                options: { tagTemplate, packageSpecificTags: config.packageSpecificTags },
-              },
-            ]
-          : []),
-      ],
-      config.strictReachable ?? false,
-    );
-  }
-
-  const baselineResolver = new BaselineResolver({
-    versionPrefix: formattedPrefix,
-    globalTagPrefix: globalPrefix,
-    tagTemplate,
-    packageSpecificTags: config.packageSpecificTags ?? false,
-    strictReachable: config.strictReachable ?? false,
-    baseRef: config.baseRef,
-  });
-
-  const baselineInput = {
-    pkgDir: mainPkgPath,
-    latestTag,
-    hasRealTag: latestTag !== '',
-    usedPackageSpecificTag,
-    graduationName: versionSourceName,
-    baselineTagPrefix,
-    formattedPrefix,
-  };
-  const load = once(async (): Promise<PlannedRange> => {
-    const range = await resolveRange(baselineResolver, config.baseRef, baselineInput);
-    return { range, commits: await readRange(ctx, mainPkgName, repoRoot, range.revisionRange, commitScope) };
-  });
+  const current = await ctx.record.groupCurrent(packages.packages, config);
+  const revisionRange = rangeOf(config, current);
+  const load = once(() => readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope));
   const nextVersion = await calculateVersion(config, {
-    latestTag,
     versionPrefix: formattedPrefix,
     prereleaseIdentifier,
     path: versionSourcePath,
     name: versionSourceName,
     type: config.type,
-    current: ctx.record.groupCurrent(packages.packages, config),
-    commits: async () => (await load()).commits,
+    current,
+    commits: load,
   });
 
   if (!nextVersion) {
@@ -764,14 +644,11 @@ async function releaseSyncGroup(
   }
 
   // Before any write, as reading the range can fail.
-  const planned = await load();
-  const { revisionRange, previousVersion } = isGraduation(latestTag, nextVersion)
-    ? await baselineResolver.resolve({ ...baselineInput, nextVersion })
-    : planned.range;
+  const changelogRange = rangeOf(config, current, nextVersion);
   const changelogCommits =
-    revisionRange === planned.range.revisionRange
-      ? planned.commits
-      : await readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope);
+    changelogRange === revisionRange
+      ? await load()
+      : await readRange(ctx, mainPkgName, repoRoot, changelogRange, commitScope);
   let changelogEntries = changelogEntriesOf(changelogCommits.commits);
   if (changelogEntries.length === 0) {
     changelogEntries = [{ type: 'changed', description: `Update version to ${nextVersion}`, synthetic: true }];
@@ -862,6 +739,15 @@ async function releaseSyncGroup(
   // One entry per workspace package in per-package tag mode, so notes can write each package's
   // CHANGELOG.md and publish can match tags to the right release notes.
   const perPackage = config.packageSpecificTags && workspaceNames.length > 0;
+  const previousVersion = previousTagOf(current, nextVersion, (version) =>
+    formatTag(
+      version,
+      formattedPrefix,
+      config.packageSpecificTags ? versionSourceName : null,
+      tagTemplate,
+      !!perPackage,
+    ),
+  );
   // A root-only release (a single-package repo) names its package-specific tag after the version source.
   const tags = perPackage
     ? workspaceNames.map((pkgName) => formatTag(nextVersion, formattedPrefix, pkgName, tagTemplate, true))
@@ -880,7 +766,7 @@ async function releaseSyncGroup(
       packageName,
       version: nextVersion,
       previousVersion,
-      revisionRange,
+      revisionRange: changelogRange,
       repoUrl,
       entries: changelogEntries,
       tag: tags[i],
@@ -903,7 +789,7 @@ async function releaseSyncGroup(
       setPackageUpdateTag(pkgName, tags[i]);
     }
   }
-  const { action, reason } = resolveVersionAction({ hasNoTags: latestTag === '', latestTag, nextVersion });
+  const { action, reason } = resolveVersionAction({ current, nextVersion });
   setAllPackageUpdateActions(action, reason);
   setAllPackageUpdatePreviousVersions(previousVersion);
 

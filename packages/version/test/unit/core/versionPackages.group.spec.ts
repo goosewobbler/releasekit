@@ -91,6 +91,9 @@ describe('versionPackages with groups', () => {
     vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
     vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
+    vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
+    vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
+    vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(
       rangeOf([{ type: 'added', description: 'New feature' }]),
     );
@@ -100,7 +103,6 @@ describe('versionPackages with groups', () => {
       name ? `${name}@${prefix}${version}` : `${prefix}${version}`,
     );
     vi.spyOn(formatting, 'deriveBaselineTagPrefix').mockReturnValue(undefined);
-    vi.spyOn(formatting, 'displayTag').mockImplementation((tag) => tag);
   });
 
   afterEach(() => vi.restoreAllMocks());

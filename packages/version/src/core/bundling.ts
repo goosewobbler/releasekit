@@ -94,9 +94,12 @@ export async function recordBundledReleases(
     }
     const reachable = await tagsReachableFrom(name, 'HEAD');
     const before = new Set((await tagsReachableFrom(name, primaryTag)).map((t) => t.tag));
-    // A release in this run covers its range: a graduation's earlier prereleases are already in it.
-    const ownStart = thisRun.get(name)?.revisionRange.split('..')[0];
-    const coveredByOwn = ownStart ? new Set((await tagsReachableFrom(name, ownStart)).map((t) => t.tag)) : undefined;
+    // A release in this run covers its range, which starts at its previous release: a graduation's earlier
+    // prereleases are already in it.
+    const ownPrevious = thisRun.get(name)?.previousVersion;
+    const covered = ownPrevious ? (await tagsReachableFrom(name, ownPrevious)).map((t) => t.tag) : [];
+    // None when that tag doesn't exist, as an existing tag reaches itself.
+    const coveredByOwn = covered.length > 0 ? new Set(covered) : undefined;
     // Matches the scope each strategy gives the package's own changelog.
     const scope = resolveCommitScope(pkg.dir, config, { repoRoot, ignorePaths: output.strategy === 'group' }).scope;
 

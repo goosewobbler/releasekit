@@ -469,7 +469,7 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
       lines.push(summaryLine, '');
     }
 
-    // Before the package list, so the maintainer sees the retry-vs-supersede choice first.
+    // Before the package list, so the maintainer sees how to recover the previous release first.
     if (supersedeWarning && supersedeWarning.length > 0) {
       lines.push(...supersedeWarning);
     }
@@ -836,7 +836,7 @@ function prereleasePackageNames(versionOutput: VersionOutput): string[] {
  */
 function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Record<string, string> = {}): string[] {
   const updates = publishableUpdates(versionOutput);
-  // Before any tag exists the engine says 'first-release', so a move from the current prerelease to its base counts.
+  // Without a recorded release the engine says 'first-release', so a move from the current prerelease to its base counts.
   const graduates = (u: VersionPackageUpdate): boolean => {
     const current = currentVersions[u.packageName];
     return (
@@ -2172,7 +2172,7 @@ export async function findReleaseInFlight(options: FindReleaseInFlightOptions): 
       return { reason: `a release is still publishing: ${release.label}` };
     }
     if ('reported' in lapse) {
-      info(`${release.label} has a publish-failure report, so the next release supersedes it`);
+      info(`${release.label} has a publish-failure report, so this update goes ahead`);
     } else {
       warn(
         `${release.label} is still untagged ${formatDuration(lapse.age)} after it landed, with no publish-failure ` +

@@ -224,8 +224,8 @@ A publish run can fail partway through: some packages reach the registry, the ne
 What was pushed depends on the mode. The order is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
 
 - **Batch mode** (one shared tag): nothing is pushed. In a direct release the version commit is still local. Re-run; packages already on the registry are skipped, then the branch, tags, and GitHub Releases are pushed.
-- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward with the next release. Do not delete those tags.
-- **A tag push failed after the branch push** (direct release, either mode): the release commit is on the remote, but its tags are not. A re-run fails every time, because its new release commit can't be pushed over this one. Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report. Without them it counts from the previous tag, so its changelog repeats this release's entries and its bump counts this release's commits again. Under `mismatchStrategy: 'error'` it can also throw a version mismatch if this release moved onto or off a prerelease.
+- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward, and don't delete those tags. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it.
+- **A tag push failed after the branch push** (direct release, either mode): the release commit is on the remote, but its tags are not. A re-run fails every time, because its new release commit can't be pushed over this one. Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
 - **Standing-PR mode:** the merge already put the version commit on `main`. Add `release:retry` to the merged standing PR (below). Do not delete a tag whose version was published. A [refused publish](#a-refused-publish) is different.
 
 ### The failure report
@@ -247,22 +247,17 @@ Re-run when the failed run was batch mode or a standing-PR publish. The publish 
 
 A successful retry marks the failure report resolved and clears the supersede warning described below.
 
-### Recovery path 2 — supersede (let the next release self-heal)
+### If you don't retry
 
-If you would rather move on, **merge the next standing PR**. It versions on top of the failed release rather than re-proposing it:
-
-- Every package, including the ones that failed before, publishes at the new version. The unpublished versions are skipped, because the next release bumps from the versions the release commit set. With bumps from commits it also counts their commits again, so a failed 1.3.0 is followed by 1.4.0, and a failed 2.0.0 by 3.0.0.
-- The next changelog repeats the failed release's entries wherever its tag was never pushed: every tag in batch mode or after a refused publish, and a failed package's own tag in per-package mode. `CHANGELOG.md` keeps the section for the skipped version. In per-package mode, tags for packages that did publish are already on the remote; leave them.
-
-Nothing is lost, as every change since the last tag ships. The gap is cosmetic: no GitHub Release for the skipped version, and a version hole on the registry for the packages that didn't publish. To publish the failed versions as they are, retry instead.
+The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait. In per-package mode, tags for packages that did publish are already on the remote; leave them.
 
 ### The supersede warning on the next standing PR
 
 So a failed publish does not silently fade away, ReleaseKit warns while a partially-published release remains unresolved. The **next** standing PR's body and the release preview include a block such as:
 
-> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions, **or** merging this PR supersedes it: the next release skips the unpublished versions and bumps on top of them. Do not delete tags for versions that were published.
+> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
-This gives you an honest choice between the two recovery paths. The warning is keyed off the failure report on the most recently merged standing PR and its resolved status, so it clears automatically once the failed release is retried successfully or superseded by the next release. After a refused publish that can't be retried, the warning offers only the supersede path.
+The warning comes from the most recently merged standing PR, so it shows until a retry succeeds or the next standing PR merges. After a refused publish that can't be retried, it says to restore the record instead.
 
 ### A refused publish
 
@@ -270,7 +265,15 @@ Before it creates a tag or publishes anything, `standing-pr publish` checks the 
 
 The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. Retrying won't help, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown; retry those once the API is reachable. The report says which applies.
 
-To recover, merge the next standing PR. It supersedes the refused release as described in [Recovery path 2](#recovery-path-2--supersede-let-the-next-release-self-heal): the refused versions are skipped. Don't delete tags or revert the release commit.
+To recover, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
+
+```sh
+git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
+```
+
+Use your changelog file's name if `changelog.file` sets another. For a package the refused release was the first release of, restore its manifest too: with no entry, its version starts from the manifest, which already holds the refused version.
+
+Nothing of the release was published, so the next standing PR computes those versions again. Don't delete tags or revert the rest of the release commit.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 
@@ -292,7 +295,7 @@ To recover, merge the next standing PR. It supersedes the refused release as des
 
 **Symptom:** git operations fail with `fatal: refusing to merge unrelated histories`.
 
-**Cause:** The checkout is shallow (`fetch-depth` not set to `0`) or the `version.baseSha` config points to a commit not reachable from the current HEAD. releasekit needs full history to walk commits since the last tag.
+**Cause:** The checkout is shallow (`fetch-depth` not set to `0`) or the `version.baseSha` config points to a commit not reachable from the current HEAD. releasekit needs full history to walk commits since each package's last release.
 
 **Fix:** Set `fetch-depth: 0` on the checkout step:
 
@@ -349,9 +352,9 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 **Cause:** Two common cases:
 
 - **Label trigger mode:** the merged PR has no `bump:*` or `release:graduate` label. The log says `Not releasing: No release labels found`.
-- **Commit mode:** all commits since the last tag match `release.ci.skipPatterns` (configure this explicitly, e.g. `["chore: release "]`, to suppress release commits) or are non-releasable types under the preset.
+- **Commit mode:** all commits since the last release match `release.ci.skipPatterns` (configure this explicitly, e.g. `["chore: release "]`, to suppress release commits) or are non-releasable types under the preset.
 
-**Fix:** In label mode, ensure the merged PR carries a `bump:patch`, `bump:minor`, or `bump:major` label. In commit mode, confirm releasable commits (`feat:`, `fix:`) exist since the last tag with `git log <last-tag>..HEAD --oneline`. Run with `--dry-run --verbose` to see the commit analysis without making changes.
+**Fix:** In label mode, ensure the merged PR carries a `bump:patch`, `bump:minor`, or `bump:major` label. In commit mode, confirm releasable commits (`feat:`, `fix:`) exist since the package's last release with `git log <at>..HEAD --oneline -- <package dir>`, where `<at>` is its entry's `at` in `releasekit.versions.json`; commits that change that file don't count. Run with `--dry-run --verbose` to see the commit analysis without making changes.
 
 ---
 

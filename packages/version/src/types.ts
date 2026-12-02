@@ -57,10 +57,10 @@ export interface VersionRunOptions {
    */
   exclude?: string[];
   /**
-   * The commit this run releases. A package whose latest tag is reachable from HEAD and comes after it is skipped,
-   * so a re-run checked out past that commit's release doesn't release the package again.
+   * The commit this run releases. A package whose last release was computed at it or a later commit is skipped, so a
+   * re-run checked out past that commit's release doesn't release the package again.
    */
-  skipTaggedAfter?: string;
+  skipReleasedAfter?: string;
 }
 
 /** The version a package releases from. */
@@ -68,6 +68,12 @@ export interface CurrentVersion {
   version: string;
   /** False when the package has no entry, so this is its first release. */
   recorded: boolean;
+  /** The commit its last release was computed at, where its commits start. */
+  at?: string;
+  /** On a prerelease, its last stable release, where a graduation's commits start. */
+  lastStable?: { version: string; at: string };
+  /** A group member without an entry of its own, which takes the group's: its first release. */
+  inherited?: boolean;
 }
 
 export interface VersionConfigBase {
@@ -76,7 +82,6 @@ export interface VersionConfigBase {
   prereleaseIdentifier?: string;
   path?: string;
   name?: string;
-  strictReachable?: boolean;
 }
 
 export interface Config extends VersionConfigBase {
@@ -109,8 +114,8 @@ export interface Config extends VersionConfigBase {
   baseRef?: string;
   /** Runtime override - see VersionRunOptions.overrideScope. */
   overrideScope?: string[];
-  /** Runtime override - see VersionRunOptions.skipTaggedAfter. */
-  skipTaggedAfter?: string;
+  /** Runtime override - see VersionRunOptions.skipReleasedAfter. */
+  skipReleasedAfter?: string;
   /** Runtime override (see VersionRunOptions.graduate), always set together with `stableOnly`. Empty
    *  with `stableOnly` set graduates every prerelease. */
   graduateScope?: string[];
@@ -123,7 +128,6 @@ export interface Config extends VersionConfigBase {
   releasablePackageDirs?: string[];
   mismatchStrategy?: 'error' | 'warn' | 'ignore' | 'prefer-package' | 'prefer-git';
   allowFirstBump?: boolean;
-  strictReachable?: boolean;
   /** Pre-1.0 inferred-breaking bump policy. See docs/configuration.md#versionzeromajor. */
   zeroMajor?: 'spec' | 'strict';
   npm?: {
@@ -157,7 +161,6 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
     commitMessage: config.commitMessage,
     mismatchStrategy: config.mismatchStrategy,
     allowFirstBump: config.allowFirstBump,
-    strictReachable: config.strictReachable,
     zeroMajor: config.zeroMajor,
     versionPrefix: config.versionPrefix,
     prereleaseIdentifier: config.prereleaseIdentifier,
@@ -168,9 +171,6 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
 }
 
 export interface VersionOptions extends VersionConfigBase {
-  /** The package's last release tag, for the re-run guard. */
-  latestTag: string;
-  hasRealTag?: boolean;
   current: CurrentVersion;
   /** Reads the package's range, which only an inferred bump needs. */
   commits: () => Promise<CommitRange>;

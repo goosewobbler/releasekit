@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { VersionOutput } from '@releasekit/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { executeCliCommand, runVersionJson } from '../utils/cli.js';
-import { createConventionalCommit, initGitRepo } from '../utils/git.js';
+import { createConventionalCommit, initGitRepo, rangeAfter } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir, symlinkNodeModules } from '../utils/tempFixture.js';
 import { createWorkspaceRepo, writeVersionConfig } from '../utils/workspace.js';
@@ -55,7 +55,7 @@ function version(dryRun = true): VersionOutput {
   return runVersionJson(tempDir, '', dryRun);
 }
 
-/** Writes the bump and tags it, as publish would. */
+/** Writes the bump and tags it, as publish would. The record points at the commit before the tagged release commit. */
 function release(): VersionOutput {
   const output = version(false);
   git('add -A');
@@ -100,7 +100,7 @@ describe('tag naming', () => {
       expect(next.tags).toEqual(['test-pkg-a@v0.3.0', 'test-pkg-b@v0.3.0']);
       expect(next.changelogs[0]).toMatchObject({
         previousVersion: 'test-pkg-a@v0.2.0',
-        revisionRange: 'test-pkg-a@v0.2.0..HEAD',
+        revisionRange: rangeAfter(tempDir, 'test-pkg-a@v0.2.0^'),
       });
     });
 
@@ -116,7 +116,7 @@ describe('tag naming', () => {
       expect(next.tags).toEqual(['test-pkg-a@v0.3.0']);
       expect(next.changelogs[0]).toMatchObject({
         previousVersion: 'test-pkg-a@v0.2.0',
-        revisionRange: 'test-pkg-a@v0.2.0..HEAD',
+        revisionRange: rangeAfter(tempDir, 'test-pkg-a@v0.2.0^'),
       });
     });
 
@@ -157,7 +157,7 @@ describe('tag naming', () => {
 
       expect(version().changelogs[0]).toMatchObject({
         previousVersion: 'release-0.2.0',
-        revisionRange: 'release-0.2.0..HEAD',
+        revisionRange: rangeAfter(tempDir, 'release-0.2.0^'),
       });
     });
   });
@@ -175,7 +175,7 @@ describe('tag naming', () => {
       expect(next.tags).toEqual(['release-0.3.0']);
       expect(next.changelogs[0]).toMatchObject({
         previousVersion: 'release-0.2.0',
-        revisionRange: 'release-0.2.0..HEAD',
+        revisionRange: rangeAfter(tempDir, 'release-0.2.0^'),
       });
     });
 
@@ -192,7 +192,9 @@ describe('tag naming', () => {
       }
       feat();
 
-      expect(runVersionJson(tempDir, '--stable').changelogs[0]?.revisionRange).toBe('release-0.2.0..HEAD');
+      expect(runVersionJson(tempDir, '--stable').changelogs[0]?.revisionRange).toBe(
+        rangeAfter(tempDir, 'release-0.2.0^'),
+      );
     });
   });
 });

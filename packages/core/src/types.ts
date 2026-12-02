@@ -52,7 +52,7 @@ export interface VersionBundledRelease {
   entries: VersionChangelogEntry[];
 }
 
-/** `'graduated'`: a prerelease promoted to stable, ignoring any requested bump. `'first-release'`: no prior tag. */
+/** `'graduated'`: a prerelease promoted to stable, ignoring any requested bump. `'first-release'`: no recorded release of its own. */
 export type VersionAction = 'first-release' | 'graduated' | 'bumped';
 
 export type ReleaseChannel = 'stable' | 'prerelease';

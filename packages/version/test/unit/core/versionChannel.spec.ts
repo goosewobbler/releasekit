@@ -24,7 +24,6 @@ function inferredBump(releaseType: ReleaseType): void {
 
 const baseConfig: Partial<Config> = { preset: 'angular', versionPrefix: 'v' };
 const options = (overrides: Partial<VersionOptions> = {}): VersionOptions => ({
-  latestTag: 'v1.0.0-next.1',
   versionPrefix: 'v',
   path: '/repo/packages/pkg',
   name: 'my-pkg',
