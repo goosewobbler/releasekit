@@ -268,7 +268,7 @@ The refusal posts the failure report on the PR, with 0 packages published and th
 To recover, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
 
 ```sh
-git checkout <release commit>^ -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
+git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
 ```
 
 Use your changelog file's name if `changelog.file` sets another.

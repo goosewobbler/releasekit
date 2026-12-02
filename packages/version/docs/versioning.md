@@ -65,7 +65,7 @@ Each package's version and last release come from its entry in `releasekit.versi
 2. The commits counted are those in the package's paths after the entry's commit. A commit that changes `releasekit.versions.json` doesn't count, since it records a release. A stable release after prereleases counts from the last stable release, and a package without an entry counts its whole history.
 3. Ranges count a pull request's own commits, not its merge commit, so use squash or rebase merges, or give the branch's commits conventional messages. A merge commit with a conventional subject (GitHub's "Pull request title" merge message) whose branch commits aren't conventional gets a warning.
 
-Until a package has an entry, its last release tag seeds one (#1097 removes seeding). The seeded version is the tag's, unless the mismatch rules below pick the manifest's.
+Until a package has an entry, its last release tag seeds one ([#1097](https://github.com/goosewobbler/releasekit/issues/1097) removes seeding). The seeded version is the tag's, unless the mismatch rules below pick the manifest's.
 
 ### Version Mismatch Detection
 

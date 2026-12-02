@@ -41,7 +41,7 @@ A conceptual overview for contributors and users evaluating ReleaseKit.
       "packageName": "@scope/core",
       "version": "1.2.3",
       "previousVersion": "v1.2.2",
-      "revisionRange": "v1.2.2..HEAD",
+      "revisionRange": "3f2a9c1e..HEAD",
       "repoUrl": "https://github.com/org/repo",
       "entries": [
         { "type": "added", "description": "New feature" },
@@ -80,7 +80,7 @@ The atomic unit: a version bump + changelog entry + git commit + git tag + regis
 
 - A shallow clone fails the version step; always use `fetch-depth: 0`.
 - Editing an entry declares that version released at that commit.
-- A package without an entry starts from its manifest and counts its whole history. Until #1097, its last release tag seeds an entry.
+- A package without an entry starts from its manifest and counts its whole history. Until [#1097](https://github.com/goosewobbler/releasekit/issues/1097), its last release tag seeds an entry.
 - `version.packageSpecificTags: true` creates per-package tags (e.g. `scope-core@v1.2.3`) instead of a single repo-wide tag.
 
 ### Pre-1.0 breaking changes
