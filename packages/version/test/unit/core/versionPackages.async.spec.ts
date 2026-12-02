@@ -371,6 +371,22 @@ describe('versionPackages (async)', () => {
       );
     });
 
+    it("should keep a PR preview's project-wide entries to its own range, whatever the floor", async () => {
+      currents = { 'package-a': { version: '1.0.0', recorded: true, at: 'old111' } };
+      newestAt = 'abc999';
+
+      await run({ baseRef: 'base789', sharedChangelogFloor: 'sinceLastRelease' }, [packageA]);
+
+      expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
+        expect.any(String),
+        'base789..HEAD',
+        'conventionalcommits',
+        expect.any(Array),
+        expect.any(Array),
+        expect.anything(),
+      );
+    });
+
     it('should floor every package at the newest recorded release under sinceLastRelease', async () => {
       currents = { 'package-a': { version: '1.0.0', recorded: true, at: 'old111' } };
       newestAt = 'abc999';

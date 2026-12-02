@@ -9,7 +9,7 @@ export interface RecordedRelease {
 
 /**
  * Each package's releases, oldest first and keyed as the record keys them, from every committed version of the record
- * in `HEAD`'s history. Releases from before a repo's first record aren't in it.
+ * in `HEAD`'s history. Of a package's releases from before the record, only the last one seeding recorded is in it.
  */
 export async function recordedReleases(
   root: string,
@@ -18,7 +18,7 @@ export async function recordedReleases(
   const log = await git.log({
     range: 'HEAD',
     format: '%H',
-    extraArgs: ['--full-history'],
+    extraArgs: ['--full-history', '--topo-order'],
     paths: [VERSION_RECORD_FILE],
     cwd: root,
   });
@@ -34,9 +34,12 @@ export async function recordedReleases(
     }
     for (const [key, { version, at }] of Object.entries(entries)) {
       const known = releases.get(key) ?? [];
-      if (!known.some((release) => release.version === version && release.at === at)) {
-        releases.set(key, [...known, { version, at }]);
-      }
+      // A later commit that changes a release's `at` corrects it in place.
+      const index = known.findIndex((release) => release.version === version);
+      releases.set(
+        key,
+        index < 0 ? [...known, { version, at }] : known.map((release, i) => (i === index ? { version, at } : release)),
+      );
     }
   }
   return releases;

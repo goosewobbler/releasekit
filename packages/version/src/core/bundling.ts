@@ -46,18 +46,20 @@ function bundledPackageNames(
   return [...names];
 }
 
-/** Where a primary's previous release sits: its last stable one for a stable release. `undefined` on a first release. */
+/**
+ * Where a primary's previous release sits: its last stable one for a stable release, else its latest prerelease.
+ * `undefined` on a first release.
+ */
 function previousReleaseAt(current: CurrentVersion, version: string): string | undefined {
-  if (!current.recorded || semver.prerelease(version)) {
+  if (!current.recorded || semver.prerelease(version) || !semver.prerelease(current.version)) {
     return current.at;
   }
-  return semver.prerelease(current.version) ? current.lastStable?.at : current.at;
+  return current.lastStable?.at ?? current.at;
 }
 
 /**
  * Records on each releasing primary the group-mates and dependencies released since its previous release, and stores
- * their earlier releases once, read from the version record's history. Sync releases and first releases bundle nothing,
- * nor do releases from before a repo's first record.
+ * their earlier releases once, read from the version record's history. Sync releases and first releases bundle nothing.
  */
 export async function recordBundledReleases(
   output: VersionOutput,
@@ -86,6 +88,14 @@ export async function recordBundledReleases(
   const groups = resolveGroups(config, packages);
   const byName = new Map(packages.map((p) => [p.packageJson.name, p]));
   const thisRun = new Map(output.changelogs.map((c) => [c.packageName, c]));
+  const primaries = output.changelogs.flatMap((primary) => {
+    const pkg = isPrimary(primary.packageName) ? byName.get(primary.packageName) : undefined;
+    const since = pkg ? previousReleaseAt(record.current(pkg, config), primary.version) : undefined;
+    return since ? [{ primary, since }] : [];
+  });
+  if (primaries.length === 0) {
+    return;
+  }
   const history = await recordedReleases(repoRoot, git);
   const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot, git);
   const releases = new Map<string, VersionBundledRelease>();
@@ -146,12 +156,7 @@ export async function recordBundledReleases(
     return versions;
   };
 
-  for (const primary of output.changelogs.filter((c) => isPrimary(c.packageName))) {
-    const pkg = byName.get(primary.packageName);
-    const since = pkg ? previousReleaseAt(record.current(pkg, config), primary.version) : undefined;
-    if (!since) {
-      continue;
-    }
+  for (const { primary, since } of primaries) {
     const groupMates = groups.groupOf(primary.packageName)?.members.map((p) => p.packageJson.name) ?? [];
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {

@@ -182,6 +182,15 @@ describe('recordBundledReleases', () => {
     ]);
   });
 
+  it("should start a primary's first stable release after only prereleases at its latest prerelease", async () => {
+    currents.app = { version: '1.0.0-rc.2', recorded: true, at: 'c3' };
+    changelog('app', 'c3', '1.0.0');
+
+    await bundle();
+
+    expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.2'] }]);
+  });
+
   it("should reach back to a graduating primary's last stable release", async () => {
     changelog('svc', 'c0', '2.0.0');
 

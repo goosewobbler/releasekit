@@ -402,7 +402,7 @@ export class VersionEngine {
   private async detectChangedPackages(packages: Package[], repoRoot: string): Promise<Set<string>> {
     const ignorePaths = isGroupMode(this.config);
     const entries = readVersionRecord(repoRoot);
-    const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot);
+    const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch(() => new Set<string>());
     const results = await Promise.all(
       packages.map(async (pkg) => {
         const { scope, pathsError } = resolveCommitScope(pkg.dir, this.config, { repoRoot, ignorePaths });
@@ -416,7 +416,11 @@ export class VersionEngine {
         if (!entry) {
           return pkg.packageJson.name;
         }
-        const { count } = await readCommitRange(repoRoot, `${entry.at}..HEAD`, this.config.preset, scope, { skip });
+        // A failed read counts as changed, as the detection already errs that way.
+        const count = await readCommitRange(repoRoot, `${entry.at}..HEAD`, this.config.preset, scope, { skip }).then(
+          (range) => range.count,
+          () => 1,
+        );
         return count > 0 ? pkg.packageJson.name : null;
       }),
     );
