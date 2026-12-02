@@ -62,7 +62,7 @@ This allows you to maintain consistent versioning across JavaScript and Rust com
 Each package's version and last release come from its entry in `releasekit.versions.json`: the version, and the commit the release was computed at.
 
 1. The next version is bumped from the entry's version. A package without an entry starts from its first enabled ecosystem's manifest version, else `0.1.0`.
-2. The commits counted are those in the package's paths after the entry's commit. A commit that changes `releasekit.versions.json` doesn't count, since it records a release. A stable release after prereleases counts from the last stable release, and a package without an entry counts its whole history.
+2. The commits counted are those in the package's paths after the entry's commit. A commit that changes `releasekit.versions.json` doesn't count, since it records a release; a run warns about one that changes other files too, such as a squash-merged PR with a hand edit of the record. A stable release after prereleases counts from the last stable release, and a package without an entry counts its whole history.
 3. Ranges count a pull request's own commits, not its merge commit, so use squash or rebase merges, or give the branch's commits conventional messages. A merge commit with a conventional subject (GitHub's "Pull request title" merge message) whose branch commits aren't conventional gets a warning.
 
 Until a package has an entry, its last release tag seeds one ([#1097](https://github.com/goosewobbler/releasekit/issues/1097) removes seeding). The seeded version is the tag's, unless the mismatch rules below pick the manifest's.

@@ -59,10 +59,10 @@ describe('recordedReleases', () => {
   it("should add the run's own record, seeded entries included, and order each package's releases by version", async () => {
     const git = createFakeGit({
       commits: { '*': 'r1\n' },
-      files: { 'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.1.0', 'y') }) },
+      files: { 'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.0.5', 'm') }) },
     });
 
-    expect(await recordedReleases('/ws', { lib: entry('1.0.5', 'm'), app: entry('2.0.0', 't', 'app') }, git)).toEqual(
+    expect(await recordedReleases('/ws', { lib: entry('1.1.0', 'y'), app: entry('2.0.0', 't', 'app') }, git)).toEqual(
       new Map([
         [
           'lib',
@@ -83,6 +83,22 @@ describe('recordedReleases', () => {
     expect((await recordedReleases('/ws', { lib: seeded }, git)).get('lib')).toEqual([
       { version: '1.5.0', at: 's' },
       { version: '2.0.0-next.1', at: 'n' },
+    ]);
+  });
+
+  it('should drop a refused release once the record is restored, though it is recomputed at another commit', async () => {
+    const git = createFakeGit({
+      commits: { '*': 'r3\nr2\nr1\n' },
+      files: {
+        'r1:releasekit.versions.json': JSON.stringify({ lib: entry('1.0.0', 'a') }),
+        'r2:releasekit.versions.json': JSON.stringify({ lib: entry('2.0.0', 'x') }),
+        'r3:releasekit.versions.json': JSON.stringify({ lib: entry('1.0.0', 'a') }),
+      },
+    });
+
+    expect((await recordedReleases('/ws', { lib: entry('1.1.0', 'y') }, git)).get('lib')).toEqual([
+      { version: '1.0.0', at: 'a' },
+      { version: '1.1.0', at: 'y' },
     ]);
   });
 });

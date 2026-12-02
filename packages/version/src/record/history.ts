@@ -45,6 +45,11 @@ export async function recordedReleases(
   const releases = new Map<string, RecordedRelease[]>();
   for (const entries of [...snapshots, latest]) {
     for (const [key, entry] of Object.entries(entries)) {
+      // A snapshot that lowers a package's version restored the record after a refused release, which never shipped.
+      releases.set(
+        key,
+        (releases.get(key) ?? []).filter((release) => !semver.gt(release.version, entry.version)),
+      );
       for (const { version, at } of entry.lastStable ? [entry.lastStable, entry] : [entry]) {
         const known = releases.get(key) ?? [];
         // A later snapshot that moves a release's `at`, or renumbers the release at an `at`, corrects it.

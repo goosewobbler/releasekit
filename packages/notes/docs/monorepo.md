@@ -110,7 +110,7 @@ A releasing package in `version.primaryPackages` gets a section in its release n
 - Memory leak in event handler
 ```
 
-Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. In async mode, `version.sharedPackages` are left out, since their changes are already under Project-wide changes. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
+Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. In async mode, `version.sharedPackages` are left out, since their changes are already under Project-wide changes. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
 
 ---
 

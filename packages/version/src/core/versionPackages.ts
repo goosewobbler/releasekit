@@ -10,6 +10,7 @@ import {
   extractRepoLevelChangelogEntries,
   readCommitRange,
   recordCommits,
+  recordCommitsWithChanges,
   uncountedMerges,
 } from '../changelog/commitParser.js';
 import { inHistory } from '../git/tagsAndBranches.js';
@@ -76,7 +77,10 @@ interface RunContext {
   repoRoot: string;
   formattedPrefix: string;
   recordCommits: () => Promise<Set<string>>;
-  warnedMerges: Set<string>;
+  /** Hand edits of the record that changed other files too, by subject. */
+  recordCommitsWithChanges: () => Promise<Map<string, string>>;
+  /** Commits already warned about, so each is named once a run. */
+  warnedCommits: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
   newestRelease: () => Promise<string>;
@@ -167,7 +171,11 @@ async function createContext(
     repoRoot,
     formattedPrefix,
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
-    warnedMerges: new Set(),
+    // Only feeds a warning, so a failure here mustn't stop the release.
+    recordCommitsWithChanges: once(() =>
+      recordCommitsWithChanges(versionRecordPath(repoRoot), repoRoot).catch(() => new Map<string, string>()),
+    ),
+    warnedCommits: new Set(),
     ignorePaths: label === 'group',
     newestRelease: once(async () => {
       const at = await record.newestAt();
@@ -246,11 +254,20 @@ async function readRange(
       // to lose a bump against.
       revisionRange === 'HEAD' ? [] : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
     ]);
-    for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
-      ctx.warnedMerges.add(hash);
+    for (const { hash, subject } of merges.filter((merge) => !ctx.warnedCommits.has(merge.hash))) {
+      ctx.warnedCommits.add(hash);
       log(
         `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} call for a smaller ` +
           'bump, so its own bump is lost. Squash or rebase merges, or use conventional commit messages on the branch.',
+        'warning',
+      );
+    }
+    const withChanges = range.skipped.length > 0 ? await ctx.recordCommitsWithChanges() : new Map<string, string>();
+    for (const hash of range.skipped.filter((skipped) => withChanges.has(skipped) && !ctx.warnedCommits.has(skipped))) {
+      ctx.warnedCommits.add(hash);
+      log(
+        `"${withChanges.get(hash)}" changes releasekit.versions.json, so none of its changes count towards a release. ` +
+          'Edit the record in a commit of its own.',
         'warning',
       );
     }

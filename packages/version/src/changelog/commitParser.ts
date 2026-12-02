@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Preset } from '@releasekit/config';
 import type { VersionChangelogEntry } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
@@ -27,6 +28,8 @@ export interface CommitRange {
   count: number;
   /** The commits left once reverts are resolved. */
   commits: ParsedCommit[];
+  /** The `skip` commits git listed. */
+  skipped: string[];
 }
 
 /** `paths` are pathspecs, relative to `projectDir` or absolute. `skip` commits are left out. A git failure is thrown. */
@@ -57,6 +60,36 @@ export async function recordCommits(recordFile: string, cwd: string, git: Git = 
     cwd,
   });
   return new Set(output.split('\n').filter(Boolean));
+}
+
+/**
+ * The commits that change `recordFile` and other files too, other than release commits, by subject: a squash-merged
+ * PR that edited the record by hand, whose other changes no range counts.
+ */
+export async function recordCommitsWithChanges(
+  recordFile: string,
+  cwd: string,
+  git: Git = createGitCli(),
+): Promise<Map<string, string>> {
+  const output = await git.log({
+    range: 'HEAD',
+    format: '%x00%H|||%s',
+    extraArgs: ['--no-merges', '--full-history', '--full-diff', '--name-only'],
+    paths: [recordFile],
+    cwd,
+  });
+  const found = new Map<string, string>();
+  for (const block of output.split('\0').filter(Boolean)) {
+    const [header = '', ...files] = block.split('\n').filter(Boolean);
+    const [hash = '', subject = ''] = header.split('|||');
+    if (
+      !subject.startsWith(RELEASE_COMMIT_PREFIX) &&
+      files.some((file) => path.basename(file) !== path.basename(recordFile))
+    ) {
+      found.set(hash, subject);
+    }
+  }
+  return found;
 }
 
 /**
@@ -239,15 +272,19 @@ function parseCommits(
   preset: Preset,
   skip: ReadonlySet<string> = new Set(),
 ): Omit<CommitRange, 'revisionRange'> {
+  const skipped: string[] = [];
   const commits = output.split('---COMMIT_DELIMITER---').flatMap((raw) => {
     const [hash, ...messageParts] = raw.split('|||');
     const message = messageParts.join('|||').trim();
+    if (message && skip.has(hash.trim())) {
+      skipped.push(hash.trim());
+    }
     if (!message || skip.has(hash.trim())) {
       return [];
     }
     return [Object.assign(parserFor(preset).parse(message), { hash: hash.trim(), message })];
   });
-  return { count: commits.length, commits: resolveReverts(commits, parserFor(preset)) };
+  return { count: commits.length, commits: resolveReverts(commits, parserFor(preset)), skipped };
 }
 
 function parseLog(output: string, preset: Preset): CommitWithHash[] {

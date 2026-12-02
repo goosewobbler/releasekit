@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { executeCliCommand, runVersionJson } from '../utils/cli.js';
+import { executeCliCommand, readVersionOutput, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir, symlinkNodeModules } from '../utils/tempFixture.js';
@@ -240,10 +240,14 @@ describe('ranges from the record', () => {
     git('add', '-A');
     git('commit', '-qm', 'feat: a feature squashed into a record edit');
 
-    const output = runVersionJson(tempDir);
+    const result = executeCliCommand('--json', tempDir);
+    const output = readVersionOutput(result.stdout);
 
     expect(versions(output)).toEqual({ 'pkg-a': '1.0.1' });
     expect(entriesOf(output)).toEqual(['a fix after the release']);
+    expect(result.stderr).toContain(
+      '"feat: a feature squashed into a record edit" changes releasekit.versions.json, so none of its changes count',
+    );
     expect(output.changelogs[0]).toMatchObject({ revisionRange: `${at}..HEAD`, previousVersion: 'pkg-a@v1.0.0' });
   });
 
