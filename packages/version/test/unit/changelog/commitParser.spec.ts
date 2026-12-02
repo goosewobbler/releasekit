@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   extractAllChangelogEntriesWithHash,
   extractChangelogEntriesFromCommits,
+  extractRepoLevelChangelogEntries,
+  recordCommits,
+  uncountedMerges,
 } from '../../../src/changelog/commitParser.js';
 
 vi.mock('../../../src/utils/logging.js', () => ({
@@ -219,5 +222,93 @@ describe('Commit Parser', () => {
       expect(opts?.paths).toBeUndefined();
       expect(opts?.extraArgs).toEqual(['--no-merges']);
     });
+  });
+});
+
+const gitWithLogs = (log: (opts: { range: string; paths?: string[]; extraArgs?: string[] }) => string): Git =>
+  ({ log: async (opts: { range: string; paths?: string[]; extraArgs?: string[] }) => log(opts) }) as unknown as Git;
+
+const commitLog = (...hashed: Array<[string, string]>): string =>
+  hashed.map(([hash, message]) => `${hash}|||${message}${DELIMITER}`).join('');
+
+describe('recordCommits', () => {
+  it('should return the hashes of the commits that change the record file', async () => {
+    const git = gitWithLogs(({ paths }) => (paths?.[0] === 'versions.json' ? 'aaa\nbbb\n' : ''));
+
+    expect(await recordCommits('versions.json', '/repo', git)).toEqual(new Set(['aaa', 'bbb']));
+  });
+});
+
+describe('uncountedMerges', () => {
+  const merge = (hash: string, parents: string, subject: string) => `${hash}|||${parents}|||${subject}`;
+
+  it('should report a merge whose subject calls for a bigger bump than the commits it merges', async () => {
+    const git = gitWithLogs(({ range }) => {
+      if (range === RANGE) {
+        return merge('m1', 'p1 p2', 'feat: add thing');
+      }
+      return commitLog(['c1', 'fix: tidy']);
+    });
+
+    expect(await uncountedMerges('/repo', RANGE, PRESET, ['.'], git)).toEqual([
+      { hash: 'm1', subject: 'feat: add thing' },
+    ]);
+  });
+
+  it('should ignore a merge whose commits already carry its bump', async () => {
+    const git = gitWithLogs(({ range }) =>
+      range === RANGE ? merge('m1', 'p1 p2', 'fix: patch') : commitLog(['c1', 'fix: tidy']),
+    );
+
+    expect(await uncountedMerges('/repo', RANGE, PRESET, ['.'], git)).toEqual([]);
+  });
+
+  it('should ignore a merge whose subject calls for no bump', async () => {
+    const git = gitWithLogs(({ range }) =>
+      range === RANGE ? merge('m1', 'p1 p2', 'Merge branch x') : commitLog(['c1', 'fix: tidy']),
+    );
+
+    expect(await uncountedMerges('/repo', RANGE, PRESET, ['.'], git)).toEqual([]);
+  });
+
+  it('should ignore a merge that changes nothing under the paths', async () => {
+    const git = gitWithLogs(({ range }) => (range === RANGE ? merge('m1', 'p1 p2', 'feat: x') : ''));
+
+    expect(await uncountedMerges('/repo', RANGE, PRESET, ['.'], git)).toEqual([]);
+  });
+});
+
+describe('extractRepoLevelChangelogEntries', () => {
+  const git = gitWithLogs(({ paths }) => {
+    if (!paths) {
+      return commitLog(
+        ['aaa111', 'feat: package change'],
+        ['bbb222', 'fix: repo level'],
+        ['ccc333', 'fix: shared change'],
+      );
+    }
+    return paths[0] === 'packages/a' ? 'aaa111\n' : 'ccc333\n';
+  });
+
+  it('should return entries from commits outside every package, flagging the shared ones', async () => {
+    const entries = await extractRepoLevelChangelogEntries('/repo', RANGE, PRESET, ['packages/a'], ['shared'], { git });
+
+    expect(entries.map((e) => e.description)).toEqual(['repo level', 'shared change']);
+    expect(entries.map((e) => e.sharedPackage)).toEqual([undefined, true]);
+  });
+
+  it('should skip commits the caller already counted', async () => {
+    const entries = await extractRepoLevelChangelogEntries('/repo', RANGE, PRESET, ['packages/a'], ['shared'], {
+      skip: new Set(['bbb222']),
+      git,
+    });
+
+    expect(entries.map((e) => e.description)).toEqual(['shared change']);
+  });
+
+  it('should treat no package dirs as owning no commits', async () => {
+    const entries = await extractRepoLevelChangelogEntries('/repo', RANGE, PRESET, [], [], { git });
+
+    expect(entries).toHaveLength(3);
   });
 });
