@@ -57,6 +57,12 @@ describe('FakeGit queries', () => {
     expect(await git.isAncestor('v1.0.0', 'other')).toBe(false);
   });
 
+  it('should keep only the commits no other given commit descends from', async () => {
+    const git = createFakeGit({ ancestors: { b: ['a'], c: ['a'] } });
+    expect(await git.independent(['a', 'b', 'c'])).toEqual(['b', 'c']);
+    expect(await createFakeGit().independent(['a', 'b'])).toEqual(['a', 'b']);
+  });
+
   it('should resolve isAncestor from a predicate seed', async () => {
     const git = createFakeGit({ ancestors: (ancestor, ref) => ancestor === 'base' && ref === 'tip' });
     expect(await git.isAncestor('base', 'tip')).toBe(true);

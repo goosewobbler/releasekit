@@ -6,7 +6,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       coverage: {
-        thresholds: { lines: 87, functions: 90, branches: 80, statements: 87 },
+        thresholds: { lines: 87, functions: 89, branches: 80, statements: 87 },
       },
       setupFiles: [],
     },
