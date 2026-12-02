@@ -30,13 +30,6 @@ export async function getCommitsLength(paths: string[], sinceTag?: string, git: 
   }
 }
 
-export function refExists(ref: string, cwd?: string, git: Git = createGitCli()): Promise<boolean> {
-  if (!ref || ref.trim() === '') {
-    return Promise.resolve(false);
-  }
-  return git.refExists(ref, cwd);
-}
-
 /**
  * Unlike `getLatestTag`, which only sees bare semver tags, also finds per-package tags such as `pkg@vX.Y.Z` and
  * `release/vX.Y.Z`.

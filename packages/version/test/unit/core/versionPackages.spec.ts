@@ -16,6 +16,7 @@ import type { Config } from '../../../src/types.js';
 import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
+import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
 const record = VersionRecord.empty();
 
@@ -121,9 +122,10 @@ describe('versionPackages', () => {
         return `${formattedPrefix}${tag.slice(baselineTagPrefix.length)}`;
       },
     );
-    vi.mocked(commitParser.extractChangelogEntriesFromCommits, { partial: true }).mockResolvedValue([
-      { type: 'added', description: 'New feature' },
-    ]);
+    vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
+    vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(
+      rangeOf([{ type: 'added', description: 'New feature' }]),
+    );
     vi.mocked(commitParser.extractRepoLevelChangelogEntries, { partial: true }).mockResolvedValue([]);
     // Reachable baseline, so the range is bounded `<tag>..HEAD`.
     vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
@@ -308,11 +310,7 @@ describe('versionPackages', () => {
 
       expect(calculator.calculateVersion).toHaveBeenCalledWith(
         config as Config,
-        expect.objectContaining({
-          path: '/test/workspace/packages/b',
-          name: 'package-b',
-          commitScope: ['/test/workspace'],
-        }),
+        expect.objectContaining({ path: '/test/workspace/packages/b', name: 'package-b' }),
       );
 
       expect(packageManagement.updatePackageVersion).toHaveBeenCalledWith(rootPackagePath, '1.1.0', undefined, {
@@ -344,13 +342,16 @@ describe('versionPackages', () => {
       const config: Partial<Config> = { ...defaultConfig, sync: true };
       await run(config);
 
-      // packages/a is the version source; commits are checked from the root so other packages' changes still bump.
+      // packages/a is the version source; commits are read from the root so other packages' changes still bump.
       expect(calculator.calculateVersion).toHaveBeenCalledWith(
         config as Config,
-        expect.objectContaining({
-          path: '/test/workspace/packages/a',
-          commitScope: ['/test/workspace'],
-        }),
+        expect.objectContaining({ path: '/test/workspace/packages/a' }),
+      );
+      expect(commitParser.readCommitRange).toHaveBeenCalledWith(
+        '/test/workspace',
+        'v1.0.0..HEAD',
+        'conventionalcommits',
+        ['/test/workspace'],
       );
     });
 
@@ -454,7 +455,7 @@ describe('versionPackages', () => {
       it('should extract changelog entries and call addChangelogData', async () => {
         await run({ ...defaultConfig, sync: true });
 
-        expect(commitParser.extractChangelogEntriesFromCommits).toHaveBeenCalledWith(
+        expect(commitParser.readCommitRange).toHaveBeenCalledWith(
           '/test/workspace',
           'v1.0.0..HEAD',
           'conventionalcommits',
@@ -480,12 +481,9 @@ describe('versionPackages', () => {
 
         await run({ ...defaultConfig, sync: true });
 
-        expect(commitParser.extractChangelogEntriesFromCommits).toHaveBeenCalledWith(
+        expect(commitParser.readCommitRange).toHaveBeenCalledWith('/test/workspace', 'HEAD', 'conventionalcommits', [
           '/test/workspace',
-          'HEAD',
-          'conventionalcommits',
-          ['/test/workspace'],
-        );
+        ]);
         expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('could not be verified from HEAD'), 'warning');
         // previousVersion omitted so the changelog doesn't claim a baseline it never diffed against.
         expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(
@@ -504,12 +502,9 @@ describe('versionPackages', () => {
 
         await run({ ...defaultConfig, sync: true });
 
-        expect(commitParser.extractChangelogEntriesFromCommits).toHaveBeenCalledWith(
+        expect(commitParser.readCommitRange).toHaveBeenCalledWith('/test/workspace', 'HEAD', 'conventionalcommits', [
           '/test/workspace',
-          'HEAD',
-          'conventionalcommits',
-          ['/test/workspace'],
-        );
+        ]);
         expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(
           expect.objectContaining({ revisionRange: 'HEAD', previousVersion: null }),
         );
@@ -518,7 +513,7 @@ describe('versionPackages', () => {
       it('should use baseRef for revision range when config.baseRef is set', async () => {
         await run({ ...defaultConfig, sync: true, baseRef: 'deadbeef1234' });
 
-        expect(commitParser.extractChangelogEntriesFromCommits).toHaveBeenCalledWith(
+        expect(commitParser.readCommitRange).toHaveBeenCalledWith(
           '/test/workspace',
           'deadbeef1234..HEAD',
           'conventionalcommits',
@@ -526,20 +521,15 @@ describe('versionPackages', () => {
         );
       });
 
-      it('should fall back to HEAD when baseRef cannot be resolved by git', async () => {
+      it('should fail when baseRef cannot be resolved by git', async () => {
         vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({
           exists: false,
           reachable: false,
           error: "Ref 'nonexistent-sha' not found in repository",
         });
 
-        await run({ ...defaultConfig, sync: true, baseRef: 'nonexistent-sha' });
-
-        expect(commitParser.extractChangelogEntriesFromCommits).toHaveBeenCalledWith(
-          '/test/workspace',
-          'HEAD',
-          'conventionalcommits',
-          ['/test/workspace'],
+        await expect(run({ ...defaultConfig, sync: true, baseRef: 'nonexistent-sha' })).rejects.toThrow(
+          "The base commit nonexistent-sha isn't in this checkout's history",
         );
       });
 
@@ -585,14 +575,14 @@ describe('versionPackages', () => {
         expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(expect.objectContaining({ packageName: 'monorepo' }));
       });
 
-      it('should create fallback changelog entry when no commits found', async () => {
-        vi.mocked(commitParser.extractChangelogEntriesFromCommits, { partial: true }).mockResolvedValue([]);
+      it('should create a synthetic changelog entry when no commits found', async () => {
+        vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(rangeOf([]));
 
         await run({ ...defaultConfig, sync: true });
 
         expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(
           expect.objectContaining({
-            entries: [{ type: 'changed', description: 'Update version to 1.1.0' }],
+            entries: [{ type: 'changed', description: 'Update version to 1.1.0', synthetic: true }],
           }),
         );
       });

@@ -2,12 +2,11 @@
  * Runs the built CLI against a temp git repo with a tag on a branch HEAD can't reach.
  * Requires `pnpm build` in @releasekit/version first.
  */
-import { execSync, spawnSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { VersionOutput } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { executeCliCommand, readVersionOutput, runVersionJson } from '../utils/cli.js';
+import { executeCliCommand, readVersionOutput, runVersionEngine, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
@@ -24,22 +23,6 @@ function tagOnSideBranch(tag: string): void {
   createConventionalCommit(tempDir, 'feat', 'side work');
   git(`tag ${tag}`);
   git(`checkout -q ${mainBranch}`);
-}
-
-/** Runs the version engine the way the release preview does, with a PR's base commit as `baseRef`. */
-function runVersionEngine(cwd: string, baseRef: string): VersionOutput {
-  const script = `
-    import { VersionEngine, enableJsonOutput, getJsonData, loadConfig } from ${JSON.stringify(join(process.cwd(), 'dist/index.js'))};
-    enableJsonOutput(true);
-    const engine = new VersionEngine(loadConfig(), { dryRun: true, baseRef: ${JSON.stringify(baseRef)} });
-    await engine.run(await engine.getWorkspacePackages());
-    process.stdout.write(JSON.stringify(getJsonData()));
-  `;
-  const result = spawnSync('node', ['--input-type=module', '-e', script], { cwd, encoding: 'utf8' });
-  if (result.status !== 0) {
-    throw new Error(`version engine failed:\n${result.stderr}`);
-  }
-  return JSON.parse(result.stdout) as VersionOutput;
 }
 
 describe('baseline tag reachability', () => {
@@ -99,7 +82,7 @@ describe('baseline tag reachability', () => {
     writeFileSync(join(tempDir, 'packages/core/index.js'), '// changed\n');
     createConventionalCommit(tempDir, 'fix', 'patch core', 'core', false, ['packages/core']);
 
-    const output = runVersionEngine(tempDir, baseRef);
+    const output = runVersionEngine(tempDir, { baseRef });
 
     expect(output.updates.find((u) => u.packageName === '@test/core')?.newVersion).toBe('1.0.1');
     expect(output.changelogs[0]?.revisionRange).toBe(`${baseRef}..HEAD`);

@@ -1,5 +1,6 @@
 import { type Preset, type VersionConfig, VersionConfigSchema, type VersionGroup } from '@releasekit/config';
 import type { ReleaseType } from 'semver';
+import type { CommitRange } from './changelog/commitParser.js';
 import { resolveTagTemplate } from './utils/formatting.js';
 
 /** `name` is the group's config key. */
@@ -74,8 +75,6 @@ export interface VersionConfigBase {
   type?: ReleaseType;
   prereleaseIdentifier?: string;
   path?: string;
-  /** Pathspecs for the commits that bump this version, overriding `path`; empty means the whole repository. */
-  commitScope?: string[];
   name?: string;
   strictReachable?: boolean;
 }
@@ -169,8 +168,10 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
 }
 
 export interface VersionOptions extends VersionConfigBase {
-  /** Bounds the commits the bump reads. */
+  /** The package's last release tag, for the re-run guard. */
   latestTag: string;
   hasRealTag?: boolean;
   current: CurrentVersion;
+  /** Reads the package's range, which only an inferred bump needs. */
+  commits: () => Promise<CommitRange>;
 }

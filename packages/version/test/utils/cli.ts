@@ -25,3 +25,19 @@ export function runVersionJson(cwd: string, args = '', dryRun = true): VersionOu
   }
   return readVersionOutput(result.stdout);
 }
+
+/** Runs the version engine with run options the CLI doesn't take, the way release's preview passes `baseRef`. */
+export function runVersionEngine(cwd: string, runOptions: Record<string, unknown>): VersionOutput {
+  const script = `
+    import { VersionEngine, enableJsonOutput, getJsonData, loadConfig } from ${JSON.stringify(join(process.cwd(), 'dist/index.js'))};
+    enableJsonOutput(true);
+    const engine = new VersionEngine(loadConfig(), { dryRun: true, ...${JSON.stringify(runOptions)} });
+    await engine.run(await engine.getWorkspacePackages());
+    process.stdout.write(JSON.stringify(getJsonData()));
+  `;
+  const result = spawnSync('node', ['--input-type=module', '-e', script], { cwd, encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(`version engine failed:\n${result.stderr}`);
+  }
+  return JSON.parse(result.stdout) as VersionOutput;
+}

@@ -17,6 +17,7 @@ import type { Config, CurrentVersion } from '../../../src/types.js';
 import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
+import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
 vi.mock('../../../src/git/tagVerification.js');
@@ -89,9 +90,10 @@ describe('versionPackages with groups', () => {
     vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
     vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
     vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
-    vi.mocked(commitParser.extractChangelogEntriesFromCommits, { partial: true }).mockResolvedValue([
-      { type: 'added', description: 'New feature' },
-    ]);
+    vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
+    vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(
+      rangeOf([{ type: 'added', description: 'New feature' }]),
+    );
     // formatting isn't module-mocked, so these spy on the real module.
     vi.spyOn(formatting, 'formatVersionPrefix').mockReturnValue('v');
     vi.spyOn(formatting, 'formatTag').mockImplementation((version, prefix, name) =>
@@ -975,9 +977,8 @@ describe('versionPackages with groups', () => {
       vi.mocked(calculator.calculateVersion).mockImplementation(async (_cfg, opts) =>
         opts.name === '@wdio/native-core' ? '2.4.0' : '',
       );
-      vi.mocked(commitParser.extractChangelogEntriesFromCommits, { partial: true }).mockImplementation(
-        async (pkgDir: string) =>
-          pkgDir.endsWith('native-core') ? [{ type: 'added', description: 'New core feature' }] : [],
+      vi.mocked(commitParser.readCommitRange, { partial: true }).mockImplementation(async (pkgDir: string) =>
+        rangeOf(pkgDir.endsWith('native-core') ? [{ type: 'added', description: 'New core feature' }] : []),
       );
 
       await versionPackages(
@@ -1001,12 +1002,11 @@ describe('versionPackages with groups', () => {
       );
     });
 
-    it('should leave a changed member unflagged when its extraction comes back empty (swallowed git failure)', async () => {
+    it('should flag a changed member synthetic when its range gives no entries', async () => {
       const core = mkPackage('@wdio/native-core', '2.3.0');
 
       vi.mocked(calculator.calculateVersion).mockResolvedValue('2.4.0');
-      // extractChangelogEntriesFromCommits swallows git failures as [], so a changed member can come back empty.
-      vi.mocked(commitParser.extractChangelogEntriesFromCommits, { partial: true }).mockResolvedValue([]);
+      vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(rangeOf([]));
 
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
@@ -1014,17 +1014,15 @@ describe('versionPackages with groups', () => {
         record(),
       );
 
-      const call = vi
-        .mocked(jsonOutput.addChangelogData)
-        .mock.calls.find(([arg]) => arg.packageName === '@wdio/native-core');
-      expect(call?.[0].entries).toHaveLength(1);
-      // No synthetic key, so the bump stays visible rather than collapsed.
-      expect(call?.[0].entries[0]).toEqual({
-        type: 'changed',
-        description: expect.stringContaining('Update version to'),
-      });
+      expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(
+        expect.objectContaining({
+          packageName: '@wdio/native-core',
+          entries: [{ type: 'changed', description: 'Update version to 2.4.0', synthetic: true }],
+        }),
+      );
     });
   });
+
   describe('native manifests', () => {
     const dart = mkPackage('wdio_flutter', '1.0.0-next.0');
     const service = mkPackage('@wdio/flutter-service', '1.0.0-next.0');

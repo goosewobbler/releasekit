@@ -8,7 +8,9 @@ import type { Package } from '@manypkg/get-packages';
 import { shouldMatchPackageTargets } from '@releasekit/core';
 import type { ReleaseType } from 'semver';
 import semver from 'semver';
+import type { CommitRange } from '../changelog/commitParser.js';
 import type { Config } from '../types.js';
+import type { PackageBaseline } from './baselineResolver.js';
 import type { ResolvedGroup } from './groupResolution.js';
 
 const BUMP_RANK: Record<string, number> = {
@@ -29,6 +31,11 @@ const RANK_TO_TYPE: Record<number, 'patch' | 'minor' | 'major' | 'prerelease'> =
   3: 'major',
 };
 
+export interface PlannedRange {
+  range: PackageBaseline;
+  commits: CommitRange;
+}
+
 export interface PackagePlan {
   pkg: Package;
   baseline: string;
@@ -36,6 +43,8 @@ export interface PackagePlan {
   usedPackageSpecificTag: boolean;
   /** The prefix of the repo's tags `latestTag` falls back to. */
   globalPrefix: string | undefined;
+  /** Reads the range since `latestTag` once, for the bump and the changelog. */
+  load: () => Promise<PlannedRange>;
   /** Version this package would bump to on its own ('' when it earned no releasable change). */
   ownNext: string;
   changed: boolean;

@@ -1114,7 +1114,7 @@ describe('runPreview', () => {
         mockFsReadFileSync.mockReset();
       });
 
-      it("should fall back to the event's base SHA as baseRef when there's no base ref to resolve", async () => {
+      it("should pass no baseRef when HEAD has no merge base with the event's base SHA", async () => {
         mockLoadCIConfig.mockReturnValue(ciWithLabels());
         mockFetchPRLabels.mockResolvedValue([]); // no bump label - advisory mode
 
@@ -1124,7 +1124,7 @@ describe('runPreview', () => {
         await runPreview({ projectDir: '/test', dryRun: false, target: '@test/package' });
 
         const callArg = mockRunRelease.mock.calls[0]?.[0] as { baseRef?: string } | undefined;
-        expect(callArg?.baseRef).toBe('pr-base-sha-abc');
+        expect(callArg?.baseRef).toBeUndefined();
       });
 
       it("should not scope from another PR's event, and should warn", async () => {

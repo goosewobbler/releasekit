@@ -196,6 +196,22 @@ describe('runPreview commit scope in a standing-PR feeder', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('has no merge base with origin/main'));
   });
 
+  it("should leave the preview unscoped, with a warning, when the event's base isn't in HEAD's history", async () => {
+    commit(dir, 'early.txt', 'feat: add the early feature');
+    git(dir, 'checkout', '-q', '-b', 'feat/own');
+    commit(dir, 'own.txt', 'fix: correct the own bug');
+    writeEvent(dir, {
+      head: { ref: 'feat/own', sha: git(dir, 'rev-parse', 'HEAD') },
+      base: { ref: 'main', sha: '0123456789abcdef0123456789abcdef01234567' },
+    });
+
+    await runPreview({ projectDir: dir, dryRun: false });
+
+    expect(previewBody()).toContain('add the early feature');
+    expect(previewBody()).toContain('correct the own bug');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("HEAD doesn't meet pull_request.base.sha either"));
+  });
+
   it("should scope a PR-head checkout from where it branched when the event's base is newer", async () => {
     commit(dir, 'early.txt', 'feat: add the early feature');
     git(dir, 'checkout', '-q', '-b', 'feat/own');

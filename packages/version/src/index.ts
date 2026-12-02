@@ -1,5 +1,5 @@
 export type { VersionOutput } from '@releasekit/core';
-export { extractChangelogEntriesFromCommits } from './changelog/commitParser.js';
+export { type CommitRange, extractChangelogEntriesFromCommits, readCommitRange } from './changelog/commitParser.js';
 export { createVersionCommand } from './command.js';
 export { loadConfig } from './config.js';
 export { isGroupMode } from './core/groupResolution.js';
