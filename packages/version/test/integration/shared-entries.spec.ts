@@ -59,6 +59,35 @@ describe('shared entries', () => {
     expect(output.sharedEntries ?? []).toEqual([]);
   });
 
+  it('should floor project-wide entries at the newest recorded release under sinceLastRelease', () => {
+    tempDir = createWorkspaceRepo('rk-shared-entries-', {
+      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
+      config: { sync: false, packageSpecificTags: true, sharedChangelogFloor: 'sinceLastRelease' },
+    });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: tempDir, encoding: 'utf8' }).trim();
+    const start = git('rev-parse', 'HEAD');
+    writeFileSync(join(tempDir, 'README.md'), '# before\n');
+    createConventionalCommit(tempDir, 'docs', 'a note before the newest release', undefined, false, ['README.md']);
+    const newest = git('rev-parse', 'HEAD');
+    writeFileSync(
+      join(tempDir, 'releasekit.versions.json'),
+      JSON.stringify({
+        'packages/pkg-a': { name: 'pkg-a', version: '0.1.0', at: start },
+        'packages/pkg-b': { name: 'pkg-b', version: '0.1.0', at: newest },
+      }),
+    );
+    git('add', '-A');
+    git('commit', '-qm', 'chore: release pkg-b');
+    writeFileSync(join(tempDir, 'README.md'), '# after\n');
+    createConventionalCommit(tempDir, 'docs', 'a note after the newest release', undefined, false, ['README.md']);
+    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// a\n');
+    createConventionalCommit(tempDir, 'feat', 'add to pkg-a', undefined, false, ['packages/pkg-a']);
+
+    const output = runVersionJson(tempDir);
+
+    expect((output.sharedEntries ?? []).map((e) => e.description)).toEqual(['a note after the newest release']);
+  });
+
   it("should record each package's shared-package entries from its own range, leaving out its own commits", () => {
     tempDir = createWorkspaceRepo('rk-shared-entries-', {
       packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b', core: 'core' },

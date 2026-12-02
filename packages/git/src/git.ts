@@ -5,7 +5,6 @@ import type {
   Git,
   GitCheckoutOptions,
   GitCommitOptions,
-  GitCountCommitsOptions,
   GitFetchOptions,
   GitForEachRefOptions,
   GitListTagsOptions,
@@ -182,14 +181,12 @@ export class GitCli implements Git {
     return (await this.runSoft(['merge-base', a, b], { cwd: this.cwd(cwd) }))?.stdout.trim() || null;
   }
 
-  async countCommits(range: string, opts: GitCountCommitsOptions = {}): Promise<number> {
-    assertNotOption(range, 'range');
-    const args = ['rev-list', '--count', range];
-    if (opts.paths?.length) {
-      args.push('--', ...opts.paths);
+  async independent(commits: string[], cwd?: string): Promise<string[]> {
+    for (const commit of commits) {
+      assertNotOption(commit, 'ref');
     }
-    const { stdout } = await this.exec(args, { cwd: this.cwd(opts.cwd) });
-    return Number.parseInt(stdout.trim(), 10) || 0;
+    const { stdout } = await this.exec(['merge-base', '--independent', ...commits], { cwd: this.cwd(cwd) });
+    return stdout.split('\n').filter(Boolean);
   }
 
   async log(opts: GitLogOptions): Promise<string> {

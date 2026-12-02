@@ -13,7 +13,6 @@ export type {
   Git,
   GitCheckoutOptions,
   GitCommitOptions,
-  GitCountCommitsOptions,
   GitFetchOptions,
   GitForEachRefOptions,
   GitListTagsOptions,

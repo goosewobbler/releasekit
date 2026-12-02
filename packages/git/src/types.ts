@@ -59,11 +59,6 @@ export interface GitListTagsOptions {
   cwd?: string;
 }
 
-export interface GitCountCommitsOptions {
-  paths?: string[];
-  cwd?: string;
-}
-
 export interface GitForEachRefOptions {
   format: string;
   sort?: string;
@@ -107,7 +102,8 @@ export interface Git {
   isAncestor(ancestor: string, ref: string, cwd?: string): Promise<boolean>;
   /** Null when the two share no history or either doesn't resolve. */
   mergeBase(a: string, b: string, cwd?: string): Promise<string | null>;
-  countCommits(range: string, opts?: GitCountCommitsOptions): Promise<number>;
+  /** Of `commits`, those no other one descends from: the newest, or each branch's newest when they diverge. */
+  independent(commits: string[], cwd?: string): Promise<string[]>;
   log(opts: GitLogOptions): Promise<string>;
   /** `file` (relative to `cwd`) as committed at `ref`; null when it doesn't exist there. */
   readFileAt(ref: string, file: string, cwd?: string): Promise<string | null>;

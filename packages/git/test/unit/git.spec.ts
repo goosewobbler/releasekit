@@ -148,25 +148,10 @@ describe('GitCli queries', () => {
     await expect(new GitCli(run).mergeBase('HEAD', 'origin/main')).rejects.toBeInstanceOf(GitError);
   });
 
-  it('should count commits, appending the paths after -- when given', async () => {
-    const { run, calls } = makeRunner({ stdout: '7\n' });
-    expect(
-      await new GitCli(run).countCommits('v1..HEAD', { paths: ['packages/git', ':(exclude)packages/git/sub'] }),
-    ).toBe(7);
-    expect(calls[0].args).toEqual([
-      'rev-list',
-      '--count',
-      'v1..HEAD',
-      '--',
-      'packages/git',
-      ':(exclude)packages/git/sub',
-    ]);
-  });
-
-  it('should count commits without a path and default unparseable output to 0', async () => {
-    const { run, calls } = makeRunner({ stdout: '\n' });
-    expect(await new GitCli(run).countCommits('v1..HEAD')).toBe(0);
-    expect(calls[0].args).toEqual(['rev-list', '--count', 'v1..HEAD']);
+  it('should list the commits no other given commit descends from', async () => {
+    const { run, calls } = makeRunner({ stdout: 'b\nc\n' });
+    expect(await new GitCli(run).independent(['a', 'b', 'c'], '/r')).toEqual(['b', 'c']);
+    expect(calls[0].args).toEqual(['merge-base', '--independent', 'a', 'b', 'c']);
   });
 
   it('should build a git log argv with format, extraArgs, range, and paths in order', async () => {

@@ -541,7 +541,7 @@ describe('Version Calculator', () => {
       const options: CalcOptions = {
         versionPrefix: 'v',
         current: released('1.0.0'),
-        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [] },
+        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [], skipped: [] },
       };
 
       const version = await calc(defaultConfig as Config, options);
@@ -980,7 +980,7 @@ describe('Version Calculator', () => {
         versionPrefix: 'v',
         path: '/test',
         current: released('1.1.0-beta.3'),
-        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [] },
+        commits: { revisionRange: 'v1.0.0..HEAD', count: 0, commits: [], skipped: [] },
       };
 
       vi.spyOn(semver, 'prerelease').mockReturnValue(['beta', 3]);

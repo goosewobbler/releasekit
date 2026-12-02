@@ -18,14 +18,19 @@ import { minimatch } from 'minimatch';
 import * as yaml from 'yaml';
 import { clearCargoBumps, syncCargoLockfiles } from '../cargo/cargoLock.js';
 import { raiseCargoDependentRequirements } from '../cargo/dependentRequirements.js';
+import { recordCommits } from '../changelog/commitParser.js';
 import { createVersionError, VersionError, VersionErrorCode } from '../errors/versionError.js';
-import { getCommitsLength, getLatestTag, getLatestTagForPackage } from '../git/tagsAndBranches.js';
 import { isReleasablePubspec } from '../pub/pubHandler.js';
 import { VersionRecord } from '../record/recordFile.js';
-import { VERSION_RECORD_FILE } from '../record/versionRecord.js';
+import {
+  readVersionRecord,
+  VERSION_RECORD_FILE,
+  type VersionRecordEntries,
+  versionRecordKey,
+  versionRecordPath,
+} from '../record/versionRecord.js';
 import type { Config, VersionRunOptions } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
-import { formatVersionPrefix } from '../utils/formatting.js';
 import {
   clearReleasedVersions,
   getJsonData,
@@ -391,26 +396,27 @@ export class VersionEngine {
   }
 
   /**
-   * Over-inclusive by design (any commit in the package's scope counts, releasable or not) - a pulled-in
-   * prerequisite with no *releasable* change is still skipped by the per-package bump calc downstream.
+   * Over-inclusive by design (any commit in the package's scope since its entry counts, releasable or not, and a
+   * package without an entry counts as changed) - a pulled-in prerequisite with no *releasable* change is still
+   * skipped by the per-package bump calc downstream.
    */
   private async detectChangedPackages(packages: Package[], repoRoot: string): Promise<Set<string>> {
-    const formattedPrefix = formatVersionPrefix(this.config.versionPrefix);
     const ignorePaths = isGroupMode(this.config);
+    const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    let entries: VersionRecordEntries = {};
+    try {
+      entries = readVersionRecord(repoRoot);
+    } catch (error) {
+      // The run fails where the record is opened, with its own message.
+      log(`Checking for changes without the version record: ${why(error)}`, 'warning');
+    }
+    const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot).catch((error: unknown) => {
+      log(`Checking for changes counting the version record's commits too: ${why(error)}`, 'warning');
+      return new Set<string>();
+    });
+    const git = createGitCli();
     const results = await Promise.all(
       packages.map(async (pkg) => {
-        let tag = '';
-        try {
-          tag = await getLatestTagForPackage(pkg.packageJson.name, formattedPrefix, {
-            tagTemplate: this.config.tagTemplate,
-            packageSpecificTags: this.config.packageSpecificTags,
-          });
-          if (!tag) {
-            tag = await getLatestTag(formattedPrefix);
-          }
-        } catch {
-          // No tag resolvable - getCommitsLength falls back to git describe / full history.
-        }
         const { scope, pathsError } = resolveCommitScope(pkg.dir, this.config, { repoRoot, ignorePaths });
         if (pathsError) {
           log(
@@ -418,7 +424,22 @@ export class VersionEngine {
             'warning',
           );
         }
-        return (await getCommitsLength(scope, tag)) > 0 ? pkg.packageJson.name : null;
+        const entry = entries[versionRecordKey(repoRoot, pkg.dir)];
+        if (!entry) {
+          return pkg.packageJson.name;
+        }
+        const range = `${entry.at}..HEAD`;
+        const changed = await git
+          .log({ range, format: '%H', extraArgs: ['--no-merges'], paths: scope, cwd: repoRoot })
+          .then(
+            (hashes) => hashes.split('\n').some((hash) => hash && !skip.has(hash)),
+            (error: unknown) => {
+              // Counted as changed, as the detection already errs that way.
+              log(`Couldn't check ${pkg.packageJson.name} for changes (${range}): ${why(error)}`, 'warning');
+              return true;
+            },
+          );
+        return changed ? pkg.packageJson.name : null;
       }),
     );
     return new Set(results.filter((name): name is string => name !== null));
@@ -689,17 +710,20 @@ export class VersionEngine {
       if (Object.keys(this.prerequisiteOf).length > 0) {
         tagPrerequisiteRoles(this.config.overrideScope ?? [], this.prerequisiteOf);
       }
-      record.saveReleases(getReleasedVersions(), packages.packages, this.config.dryRun ?? false);
       if (isJsonOutputMode()) {
-        // Bundled sections only enrich notes, so a failure here mustn't stop the release.
-        await recordBundledReleases(getJsonData(), this.discoveredPackages, this.config, packages.root ?? cwd()).catch(
-          (error: unknown) =>
-            log(
-              `Couldn't record bundled releases: ${error instanceof Error ? error.message : String(error)}`,
-              'warning',
-            ),
+        // Before saving this run's releases, so each primary's previous release is still its entry. Bundled sections
+        // only enrich notes, so a failure here mustn't stop the release.
+        await recordBundledReleases(
+          getJsonData(),
+          this.discoveredPackages,
+          this.config,
+          packages.root ?? cwd(),
+          record,
+        ).catch((error: unknown) =>
+          log(`Couldn't record bundled releases: ${error instanceof Error ? error.message : String(error)}`, 'warning'),
         );
       }
+      record.saveReleases(getReleasedVersions(), packages.packages, this.config.dryRun ?? false);
     } catch (error) {
       if (error instanceof VersionError) {
         log(`Version engine failed: ${error.message} (${error.code || 'UNKNOWN'})`, 'error');

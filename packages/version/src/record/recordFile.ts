@@ -98,6 +98,11 @@ export class VersionRecord {
     return { seeded, unseeded };
   }
 
+  /** Its entries as they stand: seeded, reconciled and any edits this run. */
+  snapshot(): VersionRecordEntries {
+    return { ...this.entries };
+  }
+
   /** The package's entry, else `fallback`, else its first enabled ecosystem's manifest version, else 0.1.0. */
   current(pkg: Package, config: Config, fallback?: CurrentVersion): CurrentVersion {
     const entry = this.entries[versionRecordKey(this.root, pkg.dir)];
@@ -148,6 +153,10 @@ export class VersionRecord {
       ...(at ? { at } : {}),
       ...(lastStable ? { lastStable } : {}),
     };
+  }
+
+  async newestAt(): Promise<string | undefined> {
+    return this.newest(Object.values(this.entries).map((entry) => entry.at));
   }
 
   /** The commit that comes last in history; the record's commits are all ancestors of `HEAD`. */

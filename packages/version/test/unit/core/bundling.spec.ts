@@ -4,16 +4,18 @@ import type { Git } from '@releasekit/git';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import { recordBundledReleases } from '../../../src/core/bundling.js';
-import * as tags from '../../../src/git/tagsAndBranches.js';
-import type { Config } from '../../../src/types.js';
+import * as history from '../../../src/record/history.js';
+import type { VersionRecord } from '../../../src/record/recordFile.js';
+import type { Config, CurrentVersion } from '../../../src/types.js';
 import {
   addChangelogData,
   enableJsonOutput,
   getJsonData,
   setVersioningStrategy,
 } from '../../../src/utils/jsonOutput.js';
+import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 
-vi.mock('../../../src/git/tagsAndBranches.js');
+vi.mock('../../../src/record/history.js');
 vi.mock('../../../src/changelog/commitParser.js');
 vi.mock('../../../src/core/workspaceGraph.js', () => ({
   buildWorkspaceGraph: (packages: Package[]) =>
@@ -37,57 +39,83 @@ function pkg(name: string, deps: string[] = []): Package {
 
 const config = {
   versionPrefix: 'v',
-  tagTemplate: '${packageName}/v${version}',
-  packageSpecificTags: true,
   preset: 'angular',
   primaryPackages: ['app', 'cli'],
 } as unknown as Config;
 
 const packages = [pkg('app', ['lib']), pkg('cli', ['lib', 'app']), pkg('lib')];
 
-/** Each package's tags, and the ones reachable from a given tag. */
-const allTags: Record<string, string[]> = {
-  app: ['app/v1.1.0', 'app/v1.0.0'],
-  cli: ['cli/v1.0.0'],
-  lib: ['lib/v1.0.2', 'lib/v1.0.1', 'lib/v1.0.0'],
-  newdep: ['newdep/v1.0.0'],
-  svc: ['svc/v2.0.0-next.1', 'svc/v1.0.0'],
-};
-const reachableFrom: Record<string, string[]> = {
-  'app/v1.1.0': ['lib/v1.0.1', 'lib/v1.0.0'],
-  'cli/v1.0.0': ['lib/v1.0.0'],
-  'lib/v1.0.1': ['lib/v1.0.1', 'lib/v1.0.0'],
-  'svc/v1.0.0': ['lib/v1.0.0'],
+/** One line of history: each commit descends from those before it. */
+const commits = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'HEAD'];
+const git = {
+  isAncestor: async (commit: string, of: string) => commits.indexOf(commit) <= commits.indexOf(of),
+  independent: async (list: string[]) => [list.reduce((a, b) => (commits.indexOf(a) > commits.indexOf(b) ? a : b))],
+} as unknown as Git;
+
+/** Each package's recorded releases, oldest first. */
+const recorded: Record<string, Array<{ version: string; at: string }>> = {
+  app: [
+    { version: '1.0.0', at: 'c0' },
+    { version: '1.1.0', at: 'c3' },
+  ],
+  cli: [{ version: '1.0.0', at: 'c1' }],
+  lib: [
+    { version: '1.0.0', at: 'c0' },
+    { version: '1.0.1', at: 'c2' },
+    { version: '1.0.2', at: 'c4' },
+  ],
+  svc: [
+    { version: '1.0.0', at: 'c0' },
+    { version: '2.0.0-next.1', at: 'c3' },
+  ],
 };
 
-function changelog(name: string, previousTag: string, version: string) {
+/** Each package's entry before this run: its last recorded release. */
+let currents: Record<string, CurrentVersion> = {};
+const record = {
+  current: (p: Package) => currents[p.packageJson.name] ?? { version: '1.0.0', recorded: false },
+  snapshot: () => ({}),
+} as unknown as VersionRecord;
+
+function changelog(name: string, from: string, version: string) {
   addChangelogData({
     packageName: name,
     version,
-    previousVersion: previousTag,
-    revisionRange: `${previousTag}..HEAD`,
+    previousVersion: null,
+    revisionRange: `${from}..HEAD`,
     repoUrl: null,
     entries: [{ type: 'fix', description: `fix ${name}` }],
   });
+}
+
+function bundle(list = packages, cfg = config) {
+  return recordBundledReleases(getJsonData(), list, cfg, '/ws', record, git);
 }
 
 describe('recordBundledReleases', () => {
   beforeEach(() => {
     enableJsonOutput(true);
     setVersioningStrategy('async');
-    vi.mocked(tags.listPackageTags).mockImplementation(async (name, _prefix, _options, _git, merged) =>
-      merged && merged !== 'HEAD' ? (reachableFrom[merged] ?? []) : (allTags[name] ?? []),
+    currents = {
+      app: { version: '1.1.0', recorded: true, at: 'c3' },
+      cli: { version: '1.0.0', recorded: true, at: 'c1' },
+      svc: { version: '2.0.0-next.1', recorded: true, at: 'c3', lastStable: { version: '1.0.0', at: 'c0' } },
+    };
+    vi.mocked(history.recordedReleases).mockResolvedValue(
+      new Map(Object.entries(recorded).map(([name, releases]) => [name, releases])),
     );
-    vi.mocked(commitParser.extractChangelogEntriesFromCommits).mockImplementation(async (_dir, range) => [
-      { type: 'fix', description: `commits in ${range}` },
-    ]);
+    vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
+    vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
+    vi.mocked(commitParser.readCommitRange).mockImplementation(async (_dir, range) =>
+      rangeOf([{ type: 'fix', description: `commits in ${range}` }]),
+    );
   });
 
   it("should give each primary its dependencies' releases since its own previous release, storing each once", async () => {
-    changelog('app', 'app/v1.1.0', '1.2.0');
-    changelog('cli', 'cli/v1.0.0', '1.0.1');
+    changelog('app', 'c3', '1.2.0');
+    changelog('cli', 'c1', '1.0.1');
 
-    await recordBundledReleases(getJsonData(), packages, config, '/ws');
+    await bundle();
 
     const output = getJsonData();
     expect(Object.fromEntries(output.changelogs.map((c) => [c.packageName, c.bundled]))).toEqual({
@@ -99,71 +127,102 @@ describe('recordBundledReleases', () => {
         (output.bundledReleases ?? []).map((r) => [`${r.packageName}@${r.version}`, r.entries[0]?.description]),
       ),
     ).toEqual({
-      'lib@1.0.1': 'commits in lib/v1.0.0..lib/v1.0.1',
-      'lib@1.0.2': 'commits in lib/v1.0.1..lib/v1.0.2',
+      'lib@1.0.1': 'commits in c0..c2',
+      'lib@1.0.2': 'commits in c2..c4',
     });
   });
 
   it('should bundle nothing in a sync release', async () => {
     setVersioningStrategy('sync');
-    changelog('app', 'app/v1.1.0', '1.2.0');
+    changelog('app', 'c3', '1.2.0');
 
-    await recordBundledReleases(getJsonData(), packages, config, '/ws');
+    await bundle();
 
     expect(getJsonData().changelogs[0]?.bundled).toBeUndefined();
     expect(getJsonData().bundledReleases).toBeUndefined();
   });
 
   it('should leave out a shared package, whose changes are project-wide', async () => {
-    changelog('app', 'app/v1.1.0', '1.2.0');
+    changelog('app', 'c3', '1.2.0');
 
-    await recordBundledReleases(getJsonData(), packages, { ...config, sharedPackages: ['lib'] }, '/ws');
+    await bundle(packages, { ...config, sharedPackages: ['lib'] });
 
     expect(getJsonData().changelogs[0]?.bundled).toBeUndefined();
   });
 
   it('should bundle a shared package in a grouped release, which records no project-wide entries', async () => {
     setVersioningStrategy('group');
-    changelog('app', 'app/v1.1.0', '1.2.0');
+    changelog('app', 'c3', '1.2.0');
 
-    await recordBundledReleases(getJsonData(), packages, { ...config, sharedPackages: ['lib'] }, '/ws');
+    await bundle(packages, { ...config, sharedPackages: ['lib'] });
 
     expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.2'] }]);
   });
 
   it("should leave out a release that the package's own release in this run already covers", async () => {
-    changelog('app', 'app/v1.1.0', '1.2.0');
-    changelog('lib', 'lib/v1.0.1', '1.1.0');
+    changelog('app', 'c3', '1.2.0');
+    changelog('lib', 'c2', '1.1.0');
 
-    await recordBundledReleases(getJsonData(), packages, config, '/ws');
+    await bundle();
 
     expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.1.0'] }]);
   });
 
-  it("should start a dependency's first release at the nearest earlier tag", async () => {
-    changelog('app', 'app/v1.1.0', '1.2.0');
-    const git = { listTags: vi.fn().mockResolvedValue(['app/v1.1.0']) } as unknown as Git;
+  it("should start a dependency's first recorded release at the newest earlier release of any package", async () => {
+    changelog('app', 'c3', '1.2.0');
+    vi.mocked(history.recordedReleases).mockResolvedValue(
+      new Map([
+        ['app', recorded.app],
+        ['newdep', [{ version: '1.0.0', at: 'c5' }]],
+      ]),
+    );
 
-    await recordBundledReleases(getJsonData(), [pkg('app', ['newdep']), pkg('newdep')], config, '/ws', git);
+    await bundle([pkg('app', ['newdep']), pkg('newdep')]);
 
     expect(getJsonData().bundledReleases).toEqual([
-      {
-        packageName: 'newdep',
-        version: '1.0.0',
-        entries: [{ type: 'fix', description: 'commits in app/v1.1.0..newdep/v1.0.0' }],
-      },
+      { packageName: 'newdep', version: '1.0.0', entries: [{ type: 'fix', description: 'commits in c3..c5' }] },
     ]);
   });
 
-  it("should reach back to a graduating primary's last stable release", async () => {
-    changelog('svc', 'svc/v1.0.0', '2.0.0');
-
-    await recordBundledReleases(
-      getJsonData(),
-      [pkg('svc', ['lib']), pkg('lib')],
-      { ...config, primaryPackages: ['svc'] },
-      '/ws',
+  it("should range each release from the newest of its package's releases in its history, not the previous version", async () => {
+    currents.app = { version: '1.0.0', recorded: true, at: 'c0' };
+    changelog('app', 'c0', '1.1.0');
+    vi.mocked(history.recordedReleases).mockResolvedValue(
+      new Map([
+        ['app', [{ version: '1.0.0', at: 'c0' }]],
+        [
+          'dep',
+          [
+            { version: '1.0.0', at: 'c1' },
+            { version: '1.9.1', at: 'c4' },
+            { version: '2.0.0-beta.0', at: 'c2' },
+          ],
+        ],
+      ]),
     );
+
+    await bundle([pkg('app', ['dep']), pkg('dep')]);
+
+    expect(getJsonData().bundledReleases.map((r) => r.entries[0]?.description)).toEqual([
+      'commits in c0..c1',
+      'commits in c2..c4',
+      'commits in c1..c2',
+    ]);
+  });
+
+  it("should start a primary's first stable release after only prereleases at its latest prerelease", async () => {
+    currents.app = { version: '1.0.0-rc.2', recorded: true, at: 'c3' };
+    changelog('app', 'c3', '1.0.0');
+
+    await bundle();
+
+    expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.2'] }]);
+  });
+
+  it("should reach back to a graduating primary's last stable release", async () => {
+    changelog('svc', 'c0', '2.0.0');
+
+    await bundle([pkg('svc', ['lib']), pkg('lib')], { ...config, primaryPackages: ['svc'] });
 
     expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.1', '1.0.2'] }]);
   });

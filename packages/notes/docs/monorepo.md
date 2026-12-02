@@ -100,7 +100,7 @@ In those releases, the root changelog lists both kinds once per run, after that 
 
 ## Bundled release notes
 
-With per-package tags, a releasing package in `version.primaryPackages` gets a section in its release notes and GitHub release body for each of its group-mates and internal dependencies that released changes of their own since the primary's previous release (its previous stable release, if any, for a stable release), in this run or an earlier one. Its internal dependencies are its `dependencies`, `peerDependencies` and cargo path dependencies, followed transitively but not through another primary, which is never bundled.
+A releasing package in `version.primaryPackages` gets a section in its release notes and GitHub release body for each of its group-mates and internal dependencies that released changes of their own since the primary's previous release (its previous stable release, if any, for a stable release), in this run or an earlier one. Its internal dependencies are its `dependencies`, `peerDependencies` and cargo path dependencies, followed transitively but not through another primary, which is never bundled.
 
 ```markdown
 ### @myorg/utils 1.1.0 → 1.2.0
@@ -110,7 +110,7 @@ With per-package tags, a releasing package in `version.primaryPackages` gets a s
 - Memory leak in event handler
 ```
 
-Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. In async mode, `version.sharedPackages` are left out, since their changes are already under Project-wide changes. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
+Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. In async mode, `version.sharedPackages` are left out, since their changes are already under Project-wide changes. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
 
 ---
 

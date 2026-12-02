@@ -2,7 +2,6 @@ import type {
   Git,
   GitCheckoutOptions,
   GitCommitOptions,
-  GitCountCommitsOptions,
   GitFetchOptions,
   GitForEachRefOptions,
   GitListTagsOptions,
@@ -60,7 +59,6 @@ export interface FakeGitSeed {
   files?: Record<string, string>;
   /** Returned by `forEachRef` as-is; `format` is ignored, so seed final lines. */
   refLines?: string[];
-  commitCounts?: Record<string, number>;
   status?: string;
   /** Defaults to true. */
   stagedChanges?: boolean;
@@ -92,7 +90,6 @@ export class FakeGit implements Git {
   private readonly commits: FakeLog;
   private readonly files: Record<string, string>;
   private readonly refLines: string[];
-  private readonly commitCounts: Record<string, number>;
   private statusText: string;
   private readonly stagedChanges: boolean;
 
@@ -122,7 +119,6 @@ export class FakeGit implements Git {
     this.commits = seed.commits ?? {};
     this.files = seed.files ?? {};
     this.refLines = [...(seed.refLines ?? [])];
-    this.commitCounts = seed.commitCounts ?? {};
     this.statusText = seed.status ?? '';
     this.stagedChanges = seed.stagedChanges ?? true;
   }
@@ -172,8 +168,10 @@ export class FakeGit implements Git {
     return this.mergeBases[`${a}...${b}`] ?? this.mergeBases[`${b}...${a}`] ?? null;
   }
 
-  async countCommits(range: string, _opts: GitCountCommitsOptions = {}): Promise<number> {
-    return this.commitCounts[range] ?? 0;
+  async independent(commits: string[], _cwd?: string): Promise<string[]> {
+    return commits.filter(
+      (commit) => !commits.some((other) => other !== commit && ancestryHas(this.ancestors, commit, other)),
+    );
   }
 
   async log(opts: GitLogOptions): Promise<string> {

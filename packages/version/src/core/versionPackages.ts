@@ -10,6 +10,7 @@ import {
   extractRepoLevelChangelogEntries,
   readCommitRange,
   recordCommits,
+  recordCommitsWithChanges,
   uncountedMerges,
 } from '../changelog/commitParser.js';
 import { inHistory } from '../git/tagsAndBranches.js';
@@ -37,7 +38,6 @@ import {
 import { log } from '../utils/logging.js';
 import { checkManifestToBump, hasManifestToBump, updateNativeManifests } from '../utils/manifestUpdates.js';
 import { resolveVersionAction } from '../utils/versionAction.js';
-import { BaselineResolver } from './baselineResolver.js';
 import {
   expandTargetsForAtomicGroups,
   hasExplicitGroups,
@@ -77,10 +77,13 @@ interface RunContext {
   repoRoot: string;
   formattedPrefix: string;
   recordCommits: () => Promise<Set<string>>;
-  warnedMerges: Set<string>;
+  /** Hand edits of the record that changed other files too, by subject. */
+  recordCommitsWithChanges: () => Promise<Map<string, string>>;
+  /** Commits already warned about, so each is named once a run. */
+  warnedCommits: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
-  resolver: BaselineResolver;
+  newestRelease: () => Promise<string>;
   shared?: SharedEntryScopes;
 }
 
@@ -161,11 +164,6 @@ async function createContext(
 ): Promise<RunContext> {
   const repoRoot = packages.root ?? process.cwd();
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
-  const resolver = new BaselineResolver({
-    baseRef: config.baseRef,
-    sharedFloorCwd: process.cwd(),
-    sharedChangelogFloor: config.sharedChangelogFloor,
-  });
   const shared = label === 'async' ? sharedEntryScopes(config, packages.packages, repoRoot) : undefined;
   return {
     config,
@@ -173,9 +171,16 @@ async function createContext(
     repoRoot,
     formattedPrefix,
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
-    warnedMerges: new Set(),
+    // Only feeds a warning, so a failure here mustn't stop the release.
+    recordCommitsWithChanges: once(() =>
+      recordCommitsWithChanges(versionRecordPath(repoRoot), repoRoot).catch(() => new Map<string, string>()),
+    ),
+    warnedCommits: new Set(),
     ignorePaths: label === 'group',
-    resolver,
+    newestRelease: once(async () => {
+      const at = await record.newestAt();
+      return at ? `${at}..HEAD` : 'HEAD';
+    }),
     // A lone root package owns no directory, so every commit would read as project-wide.
     ...(shared && (shared.packageOwnedDirs.length > 0 || shared.sharedPackageDirs.length > 0) ? { shared } : {}),
   };
@@ -249,19 +254,33 @@ async function readRange(
       // to lose a bump against.
       revisionRange === 'HEAD' ? [] : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
     ]);
-    for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
-      ctx.warnedMerges.add(hash);
+    for (const { hash, subject } of merges.filter((merge) => !ctx.warnedCommits.has(merge.hash))) {
+      ctx.warnedCommits.add(hash);
       log(
         `"${subject}" is a merge commit, and the commits it merges into ${name ?? 'the release'} call for a smaller ` +
           'bump, so its own bump is lost. Squash or rebase merges, or use conventional commit messages on the branch.',
         'warning',
       );
     }
+    await warnRecordEdits(ctx, range.skipped);
     return range;
   } catch (error) {
     throw new Error(
       `Couldn't read the commits of ${name ?? 'the release'} (${revisionRange}): ${error instanceof Error ? error.message : error}`,
       { cause: error },
+    );
+  }
+}
+
+/** Warns about each of `skipped`, commits a range left out, that changes other files as well as the record. */
+async function warnRecordEdits(ctx: RunContext, skipped: string[]): Promise<void> {
+  const withChanges = skipped.length > 0 ? await ctx.recordCommitsWithChanges() : new Map<string, string>();
+  for (const hash of skipped.filter((commit) => withChanges.has(commit) && !ctx.warnedCommits.has(commit))) {
+    ctx.warnedCommits.add(hash);
+    log(
+      `"${withChanges.get(hash)}" changes releasekit.versions.json, so none of its changes count towards a release. ` +
+        'Edit the record in a commit of its own.',
+      'warning',
     );
   }
 }
@@ -296,6 +315,20 @@ async function planPackage(ctx: RunContext, pkg: Package, current: CurrentVersio
     commitScope,
     ...(pathsError ? { pathsError } : {}),
   };
+}
+
+/**
+ * The range a release's project-wide entries come from. Under `union` each package contributes its own range, and one
+ * without an entry takes the newest release in the record; under `sinceLastRelease` every package does.
+ */
+async function sharedRange(ctx: RunContext, revisionRange: string): Promise<string> {
+  if (ctx.config.baseRef) {
+    return revisionRange;
+  }
+  if (ctx.config.sharedChangelogFloor !== 'sinceLastRelease' && revisionRange !== 'HEAD') {
+    return revisionRange;
+  }
+  return ctx.newestRelease();
 }
 
 function bumpManifests(ctx: RunContext, pkg: Package, version: string): void {
@@ -378,15 +411,14 @@ async function collectEntries(
   let entries = changelogEntriesOf(commits.commits);
 
   if (shared) {
-    // Bounded so one untagged package can't flood "Project-wide changes" with the entire history.
-    const sharedRevisionRange = await ctx.resolver.sharedFloor(revisionRange);
+    const sharedRevisionRange = await sharedRange(ctx, revisionRange);
     const repoLevelEntries = await extractRepoLevelChangelogEntries(
       pkg.dir,
       sharedRevisionRange,
       config.preset,
       shared.packageOwnedDirs,
       shared.sharedPackageDirs,
-      { skip: await ctx.recordCommits() },
+      { skip: await ctx.recordCommits(), onSkipped: (hashes) => warnRecordEdits(ctx, hashes) },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
     for (const entry of repoLevelEntries) {
