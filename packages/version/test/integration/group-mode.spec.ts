@@ -94,6 +94,19 @@ describe('group mode', () => {
     expect(newVersions(runVersionJson(tempDir, '--target core'))).toEqual({ core: '1.0.1', utils: '1.0.1' });
   });
 
+  it('should release only the target when sync: true overrides the groups', () => {
+    createRepo(
+      { core: '1.0.0', utils: '1.0.0', cli: '1.0.0' },
+      { sync: true, groups: { lib: { packages: ['core', 'utils'], sync: 'fixed' } } },
+    );
+    for (const name of ['core', 'utils', 'cli']) {
+      change(name, 'fix');
+    }
+
+    const output = runVersionJson(tempDir, '--target cli');
+    expect(newVersions({ ...output, updates: output.updates.filter((u) => !u.isRoot) })).toEqual({ cli: '1.0.1' });
+  });
+
   it('should leave out a skipped ungrouped package', () => {
     createRepo(
       { core: '1.0.0', docs: '1.0.0' },

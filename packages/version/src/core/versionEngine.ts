@@ -586,7 +586,7 @@ export class VersionEngine {
 
       // Group versioning filters targets itself: it needs full membership to expand a `--target` on part
       // of an atomic group to the whole group. config.packages still applies - it scopes the universe.
-      const deferTargetsToGroups = Object.keys(this.config.groups ?? {}).length > 0;
+      const deferTargetsToGroups = isGroupMode(this.config);
 
       if (this.config.packages && this.config.packages.length > 0) {
         log(
