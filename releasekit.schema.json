@@ -1038,6 +1038,71 @@
                     }
                   ],
                   "description": "First-release placeholder intro, shown when a package has no prior version (previousVersion is null). Default-on with a factual line; set to false to disable."
+                },
+                "contributors": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "thanks": {
+                      "default": {
+                        "text": ", thank you ${author}"
+                      },
+                      "oneOf": [
+                        {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ],
+                          "description": "Set to false to disable per-entry thanks."
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "description": "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'."
+                            }
+                          }
+                        }
+                      ],
+                      "description": "Thank each non-maintainer PR author on their entry line. Enabled by default when contributors is set."
+                    },
+                    "list": {
+                      "default": {
+                        "title": "Contributors"
+                      },
+                      "oneOf": [
+                        {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ],
+                          "description": "Set to false to disable the contributors section."
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "description": "Contributors section heading. Default: Contributors."
+                            }
+                          }
+                        }
+                      ],
+                      "description": "List every credited PR author once, maintainers included. Enabled by default when contributors is set."
+                    },
+                    "exclude": {
+                      "type": "array",
+                      "default": [],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded."
+                    }
+                  },
+                  "description": "Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits."
                 }
               },
               "description": "Release notes configuration"

@@ -112,6 +112,7 @@ Each version block (`version`) receives:
 | `sections` | `Section[]` | The same entries grouped as the built-in renderer groups them (see below) |
 | `shared` | `Section[]` | [Shared-package entries](monorepo.md#project-wide-changes) in commit-type groups, which the built-in renderer lists under `### Project-wide changes` after the version's own. Empty in a root changelog |
 | `bundled` | `Bundled[]` | A primary's [bundled packages](monorepo.md#bundled-release-notes), each with `packageName`, `version`, `firstVersion` (when it released more than once) and `sections`. Release notes only: empty in a changelog |
+| `contributors` | `string[] \| undefined` | Credited PR authors as `@login`, deduplicated in order of first appearance, when `notes.releaseNotes.contributors` is set. Custom templates place the list themselves |
 | `enhanced` | `object \| undefined` | LLM-written text (see below) |
 
 ### Sections
@@ -146,8 +147,9 @@ Each entry in `entries` has:
 | `scope` | `string \| undefined` | Conventional commit scope (may be assigned or validated by LLM) |
 | `breaking` | `boolean \| undefined` | `true` for breaking changes |
 | `issueIds` | `string[] \| undefined` | Referenced issue/PR numbers |
+| `author` | `string \| undefined` | The credited PR author's `@login` in release-notes templates, including maintainers; absent for bots, excluded authors and entries without a PR |
 | `leadIn` | `string \| undefined` | Short scannable phrase for notable entries (e.g. `"Streaming API"`). Set by the LLM during `enhance` or combined `enhanceAndCategorize`. `undefined` for routine entries. |
-| `line` | `string` | The built-in renderer's Markdown line: `- **scope**: description (refs)`, with the lead-in in the scope's place and refs rendered per `notes.changelog.refs` |
+| `line` | `string` | The built-in renderer's Markdown line: `- **scope**: description (refs)`, with the lead-in in the scope's place, refs rendered per `notes.changelog.refs`, and configured contributor thanks after the description |
 
 `line` has `@` mentions and `<!--` comment openers escaped; the other fields are raw commit or LLM text. Print it without the engine's HTML escaping: `{{{ line }}}` in Handlebars, `<%- line %>` in EJS. Liquid doesn't escape.
 

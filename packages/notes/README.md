@@ -18,6 +18,7 @@ Generates CHANGELOG.md and release notes from `@releasekit/version` output, with
 - 🎨 **Flexible templating** — Liquid, Handlebars, or EJS; single-file or composable layout
 - 📦 **Monorepo support** — root aggregation, per-package changelogs, or both
 - 🔀 **Changelog + release notes** — a cumulative `CHANGELOG.md` and per-release notes (GitHub release body, or opt-in per-version files), configured independently
+- 🙌 **Contributor credits** (optional) — thank PR authors on their entries and list a release's contributors
 - 🔍 **Dry-run mode** — preview without writing files
 
 ## Installation
@@ -91,6 +92,30 @@ All options live under the `notes` key in `releasekit.config.json`:
 ```
 
 `changelog` and `releaseNotes` are configured independently. Set either to `false` to disable it entirely.
+
+## Contributor credits
+
+Set `notes.releaseNotes.contributors` to credit the authors of the PRs that changes shipped through. `{}` enables both per-entry thanks and a contributors list:
+
+```json
+{
+  "notes": {
+    "releaseNotes": {
+      "contributors": {
+        "thanks": { "text": ", thank you ${author}" },
+        "list": { "title": "Contributors" },
+        "exclude": ["some-login", "external-bot-*"]
+      }
+    }
+  }
+}
+```
+
+The default thanks text is `, thank you ${author}` and the default list title is `Contributors`; the example shows both explicitly. Set `thanks: false` or `list: false` to disable only that output. `${author}` expands to the PR author's `@login`.
+
+Credits apply to GitHub release bodies and release-notes files, never `CHANGELOG.md`. Thanks go after an entry's description and before its refs, and skip maintainers whose GitHub `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR`. The list comes after the release entries and before its links section, includes maintainers, and deduplicates authors in order of first appearance. LLM-generated release prose gets the list appended. Bots, excluded logins or globs, and entries without a PR are not credited.
+
+Lookup needs `GITHUB_TOKEN` or `GH_TOKEN`; without either, ReleaseKit warns and renders no credits. It works without an LLM and shares each PR lookup with `llm.context.pullRequests` when both are enabled. Custom release-notes templates receive each credited entry's `author` and the version's `contributors` array; see the [templates guide](./docs/templates.md).
 
 ## LLM Providers
 
