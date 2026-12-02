@@ -54,6 +54,7 @@
     "tsx": "catalog:",
     "turbo": "2.11.11",
     "typescript": "catalog:",
+    "vitest": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
   },
