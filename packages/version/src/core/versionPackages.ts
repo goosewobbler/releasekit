@@ -240,13 +240,17 @@ async function readRange(
   dir: string,
   revisionRange: string,
   scope: string[],
+  /** Off for a changelog's own range, whose merges the bump range already warned about. */
+  warnMerges = true,
 ): Promise<CommitRange> {
   try {
     const [range, merges] = await Promise.all([
       readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip: await ctx.recordCommits() }),
       // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range has no release before it
       // to lose a bump against.
-      revisionRange === 'HEAD' ? [] : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
+      revisionRange === 'HEAD' || !warnMerges
+        ? []
+        : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
     ]);
     for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
       ctx.warnedMerges.add(hash);
@@ -373,7 +377,7 @@ async function collectEntries(
   const commits =
     revisionRange === plan.revisionRange
       ? await plan.load()
-      : await readRange(ctx, name, pkg.dir, revisionRange, plan.commitScope);
+      : await readRange(ctx, name, pkg.dir, revisionRange, plan.commitScope, false);
   let entries = changelogEntriesOf(commits.commits);
 
   if (shared) {
@@ -647,7 +651,7 @@ async function releaseSyncGroup(
   const changelogCommits =
     changelogRange === revisionRange
       ? await load()
-      : await readRange(ctx, mainPkgName, repoRoot, changelogRange, commitScope);
+      : await readRange(ctx, mainPkgName, repoRoot, changelogRange, commitScope, false);
   let changelogEntries = changelogEntriesOf(changelogCommits.commits);
   if (changelogEntries.length === 0) {
     changelogEntries = [{ type: 'changed', description: `Update version to ${nextVersion}`, synthetic: true }];

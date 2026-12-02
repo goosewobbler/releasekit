@@ -292,7 +292,7 @@ function renderRecovery(
     lines.push(...standingPrRetry(ctx));
   } else if (perPackage) {
     lines.push(
-      'Roll forward with the next release. The release commit and tags for packages that published are already on the remote — do not delete them.',
+      "Roll forward: the release commit and the tags of packages that published are already on the remote, so don't delete them. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it. Until then, packages that depend on it may not install.",
     );
     return lines;
   } else if (publishOutput && branchPushedWithoutTags(publishOutput)) {
@@ -519,12 +519,15 @@ export interface SupersedeWarningInput {
   total: number;
   refused?: boolean;
   retryable?: boolean;
+  /** Packages it left unpublished that later releases have published since. */
+  rereleased?: string[];
   standingPrNumber?: number;
   retryLabelAvailable?: boolean;
 }
 
 export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
-  const { previousLabel, published, total, refused, retryable, standingPrNumber, retryLabelAvailable } = input;
+  const { previousLabel, published, total, refused, retryable, rereleased, standingPrNumber, retryLabelAvailable } =
+    input;
   const prRef = standingPrNumber ? `the merged standing PR (#${standingPrNumber})` : 'the merged standing PR';
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
@@ -539,6 +542,13 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   const state = refused
     ? 'was refused at publish** (nothing on the registry)'
     : `is partially published** (${published}/${total} packages on the registry)`;
+  if (rereleased && rereleased.length > 0) {
+    return [
+      `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
+      `> Later releases have published ${rereleased.map((name) => `\`${escapeCommentOpeners(name).replaceAll('`', '')}\``).join(', ')} since, and retrying it would publish their older versions too, so don't. Its other packages stay unpublished until each has a new commit for a release to bump, and packages that depend on them may not install. Do not delete tags for versions that were published.`,
+      '',
+    ];
+  }
   return [
     `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
     `> ${retryHint} to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.`,

@@ -87,7 +87,7 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
 
     try {
       const branch = ciConfig?.standingPr?.branch ?? 'release/next';
-      const unresolved = await findUnresolvedStandingRelease(forge, branch);
+      const unresolved = await findUnresolvedStandingRelease(forge, branch, options.projectDir);
       if (unresolved) {
         supersedeWarning = renderSupersedeWarning({
           previousLabel: unresolved.previousLabel,
@@ -95,6 +95,7 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
           total: unresolved.total,
           refused: unresolved.refused,
           retryable: unresolved.retryable,
+          rereleased: unresolved.rereleased,
           standingPrNumber: unresolved.prNumber,
           retryLabelAvailable: true,
         });

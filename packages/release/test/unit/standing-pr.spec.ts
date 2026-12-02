@@ -2702,7 +2702,7 @@ describe('runStandingPRUpdate', () => {
   });
 
   describe('partial-publish supersede warning on the next standing PR', () => {
-    function failureReportBody() {
+    function failureReportBody(corePublished = true) {
       const versionOutput = {
         ...createMockVersionOutput([
           { packageName: '@scope/core', newVersion: '0.24.0' },
@@ -2720,7 +2720,7 @@ describe('runStandingPRUpdate', () => {
               updatePackageName: '@scope/core',
               version: '0.24.0',
               registry: 'npm',
-              success: true,
+              success: corePublished,
               skipped: false,
             },
             {
@@ -2791,7 +2791,7 @@ describe('runStandingPRUpdate', () => {
       expect(body).toContain('#7');
     });
 
-    it('should drop the warning once a later clean release has released every package the failure left off', async () => {
+    async function laterRelease(packageNames: string[], tagged: boolean, report = failureReportBody()) {
       const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
       const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '0.26.0' }]);
       vi.mocked(runVersionStep).mockResolvedValue(
@@ -2800,8 +2800,12 @@ describe('runStandingPRUpdate', () => {
       vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
       const later = {
         ...baseManifest,
-        versionOutput: createMockVersionOutput([{ packageName: '@scope/utils', newVersion: '0.24.1' }]),
+        versionOutput: createMockVersionOutput(
+          packageNames.map((packageName) => ({ packageName, newVersion: '0.24.1' })),
+        ),
       };
+      const tags = Object.fromEntries(later.versionOutput.tags.map((tag) => [tag, 'later-release']));
+      setupGit({ remoteTags: { origin: tagged ? tags : {} } });
       const forge = await mockForge({
         standingPR: null,
         recentlyClosedPRs: [
@@ -2809,14 +2813,27 @@ describe('runStandingPRUpdate', () => {
           { number: 7, mergedAt: '2026-01-01T00:00:00Z' },
         ],
         comments: [
-          { id: 1, prNumber: 7, body: failureReportBody() },
+          { id: 1, prNumber: 7, body: report },
           { id: 2, prNumber: 8, body: serializeManifest(later) },
         ],
       });
-
       await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
+      return forge.createdPullRequests[0]?.body ?? '';
+    }
 
-      expect(forge.createdPullRequests[0]?.body).not.toContain('partially published');
+    it('should drop the warning once a later tagged release has released every package the failure left off', async () => {
+      expect(await laterRelease(['@scope/utils'], true)).not.toContain('partially published');
+    });
+
+    it("should keep the warning while the later release's tags aren't on the remote", async () => {
+      expect(await laterRelease(['@scope/utils'], false)).toContain('Retry it via');
+    });
+
+    it('should warn against a retry once a later release has published some of the failed packages', async () => {
+      const body = await laterRelease(['@scope/utils'], true, failureReportBody(false));
+
+      expect(body).toContain('Later releases have published `@scope/utils` since');
+      expect(body).not.toContain('Retry it via');
     });
 
     it('should say to restore the record after a refused release that cannot be retried', async () => {

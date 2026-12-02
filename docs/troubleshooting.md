@@ -224,7 +224,7 @@ A publish run can fail partway through: some packages reach the registry, the ne
 What was pushed depends on the mode. The order is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
 
 - **Batch mode** (one shared tag): nothing is pushed. In a direct release the version commit is still local. Re-run; packages already on the registry are skipped, then the branch, tags, and GitHub Releases are pushed.
-- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward with the next release. Do not delete those tags.
+- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward, and don't delete those tags. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it.
 - **A tag push failed after the branch push** (direct release, either mode): the release commit is on the remote, but its tags are not. A re-run fails every time, because its new release commit can't be pushed over this one. Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
 - **Standing-PR mode:** the merge already put the version commit on `main`. Add `release:retry` to the merged standing PR (below). Do not delete a tag whose version was published. A [refused publish](#a-refused-publish) is different.
 
@@ -257,7 +257,7 @@ So a failed publish does not silently fade away, ReleaseKit warns while a partia
 
 > ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
-The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds, or until later standing PRs that published cleanly have released every package it left off the registry. After a refused publish that can't be retried, the warning says to restore the record instead.
+The warning comes from the newest recently merged standing PR with an unresolved failure report, so it stays on later standing PRs until a retry succeeds, or until later standing PRs whose tags are all on the remote have released every package it left off the registry. Once they've released some of those packages, it stops suggesting a retry, which would publish their older versions. After a refused publish that can't be retried, the warning says to restore the record instead.
 
 ### A refused publish
 

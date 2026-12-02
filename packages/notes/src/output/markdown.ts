@@ -224,8 +224,8 @@ const LINK_TARGET_RE = /\]\([^()[\]]*\)/g;
 const VERSION_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
 
 /** Each heading that names a version, in order, keyed by its text up to the version (a package name, not a date). */
-function versionHeadings(markdown: string): Array<{ index: number; level: number; key: string }> {
-  return [...markdown.matchAll(HEADING_RE)].flatMap((heading) => {
+function versionHeadings(markdown: string): Array<{ index: number; level: number; key: string; version: string }> {
+  return outsideFences(markdown, HEADING_RE).flatMap((heading) => {
     const text = (heading[1] ?? '').replace(LINK_TARGET_RE, ']').replace(/^\[/, '');
     const version = text.match(VERSION_RE);
     return version
@@ -234,6 +234,7 @@ function versionHeadings(markdown: string): Array<{ index: number; level: number
             index: heading.index,
             level: heading[0].indexOf(' '),
             key: text.slice(0, (version.index ?? 0) + version[0].length),
+            version: version[0],
           },
         ]
       : [];
@@ -250,21 +251,45 @@ function linkDefinitionsStart(markdown: string): number {
   return markdown.match(LINK_DEFINITION_RE)?.index ?? -1;
 }
 
+const FENCE_RE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm;
+
+/** `re`'s matches that aren't inside a fenced code block. */
+function outsideFences(markdown: string, re: RegExp): RegExpExecArray[] {
+  const fences = [...markdown.matchAll(FENCE_RE)].map((fence) => ({
+    from: fence.index,
+    to: fence.index + fence[0].length,
+  }));
+  return [...markdown.matchAll(re)].filter(
+    (match) => !fences.some(({ from, to }) => match.index > from && match.index < to),
+  );
+}
+
 const SECTION_END_RE = /^(?:(#{1,6}) |\[[^\]\n]+\]: )/gm;
 
 /**
- * Drops the sections `keys` name, as a release whose publish was refused is computed again. A section ends at the next
- * heading of its level or above, or at the link definitions that close a Keep a Changelog file.
+ * Drops the sections `keys` name, and the project-wide section after them, as a release whose publish was refused is
+ * computed again. A section ends at the next heading of its level or above, a heading naming another version, or the
+ * link definitions that close a Keep a Changelog file.
  */
 function withoutSections(markdown: string, keys: Set<string>): string {
-  const ends = [...markdown.matchAll(SECTION_END_RE)].map((match) => ({
+  const headings = versionHeadings(markdown);
+  const versionAt = new Map(headings.map((heading) => [heading.index, heading.version]));
+  const ends = outsideFences(markdown, SECTION_END_RE).map((match) => ({
     index: match.index,
     level: match[1]?.length ?? 0,
   }));
+  // A sub-heading naming another version is an older release nested under it, as standard-version writes patches.
+  const endOf = (index: number, level: number, version?: string) =>
+    ends.find(
+      (e) => e.index > index && (e.level <= level || (versionAt.has(e.index) && versionAt.get(e.index) !== version)),
+    )?.index ?? markdown.length;
   let result = markdown;
-  for (const heading of versionHeadings(markdown).reverse()) {
+  for (const heading of headings.reverse()) {
     if (keys.has(heading.key)) {
-      const end = ends.find((e) => e.index > heading.index && e.level <= heading.level)?.index ?? markdown.length;
+      let end = endOf(heading.index, heading.level, heading.version);
+      if (markdown.startsWith(`## ${PROJECT_WIDE_HEADING} - `, end)) {
+        end = endOf(end, 2);
+      }
       result = result.slice(0, heading.index) + result.slice(end);
     }
   }
