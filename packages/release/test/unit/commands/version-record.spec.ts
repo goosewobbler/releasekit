@@ -88,7 +88,7 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     return record;
   }
 
-  const release = (...args: string[]) =>
+  const releaseIn = (dir: string, ...args: string[]) =>
     createReleaseCommand().parseAsync([
       'node',
       'release',
@@ -96,9 +96,10 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
       '--skip-github-release',
       '--skip-verification',
       '--project-dir',
-      repo,
+      dir,
       ...args,
     ]);
+  const release = (...args: string[]) => releaseIn(repo, ...args);
 
   function changeA(message: string): string {
     writeFileSync(join(repo, 'packages', 'a', 'index.js'), `// ${message}\n`);
@@ -152,6 +153,73 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
       'packages/b': { name: 'b', version: '1.0.0', at: tagged },
     });
     expect(git(repo, 'status', '--porcelain')).toBe('');
+  });
+
+  it('should push no record when a batch publish fails, and record the same release on a re-run', async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', '');
+    const existing = setUpRepo({
+      version: { sync: true, packageSpecificTags: false },
+      publish: { npm: { enabled: false } },
+    });
+    const at = changeA('feat: add a feature');
+    git(repo, 'push', '-q', 'origin', 'main');
+    git(repo, 'remote', 'set-url', 'origin', join(root, 'missing.git'));
+
+    await expect(release()).rejects.toThrow('process.exit');
+
+    expect(recordAt('main', remote)).toEqual(existing);
+    const clone = join(root, 'clone');
+    git(root, 'clone', '-q', remote, clone);
+    git(clone, 'config', 'user.email', 'test@example.com');
+    git(clone, 'config', 'user.name', 'Test');
+    await releaseIn(clone);
+    const released = { version: '1.1.0', at };
+    expect(recordAt('main', remote)).toEqual({
+      'packages/a': { name: 'a', ...released },
+      'packages/b': { name: 'b', ...released },
+    });
+  });
+
+  it("should keep a skipped package's entry in a sync release", async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', '');
+    const existing = setUpRepo({
+      version: { sync: true, packageSpecificTags: true, skip: ['b'] },
+      publish: { npm: { enabled: false } },
+    });
+    const at = changeA('feat: add a feature');
+
+    await release();
+
+    expect(recordAt('HEAD')).toEqual({ ...existing, 'packages/a': { name: 'a', version: '1.1.0', at } });
+    expect(JSON.parse(git(repo, 'show', 'HEAD:packages/b/package.json')).version).toBe('1.0.0');
+  });
+
+  it('should seed the record on a release branch an earlier version left open', async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
+    vi.stubEnv('GITHUB_TOKEN', 'token');
+    vi.mocked(forgeFor).mockReturnValue(
+      createFakeForge({
+        standingPR: { number: 7, url: 'https://github.com/owner/repo/pull/7', labels: [], nodeId: 'PR_7' },
+        pullRequests: { 7: { body: '', labels: [], headRef: 'release/next' } },
+      }),
+    );
+    setUpRepo({ ci: { releaseStrategy: 'standing-pr' } }, { withRecord: false });
+    const tagged = git(repo, 'rev-parse', 'HEAD');
+    changeA('feat: an earlier feature');
+    git(repo, 'checkout', '-qb', 'release/next');
+    writeFileSync(join(repo, 'packages', 'a', 'package.json'), JSON.stringify({ name: 'a', version: '1.1.0' }));
+    git(repo, 'commit', '-qam', 'chore: release a v1.1.0');
+    git(repo, 'push', '-q', 'origin', 'release/next');
+    git(repo, 'checkout', '-q', 'main');
+    const at = changeA('feat: add a feature');
+    git(repo, 'push', '-q', 'origin', 'main');
+
+    await createStandingPRCommand().parseAsync(['node', 'standing-pr', 'update', '--project-dir', repo]);
+
+    expect(recordAt('release/next', remote)).toEqual({
+      'packages/a': { name: 'a', version: '1.1.0', at },
+      'packages/b': { name: 'b', version: '1.0.0', at: tagged },
+    });
   });
 
   it('should record the base commit the standing PR was computed at on its release branch', async () => {
