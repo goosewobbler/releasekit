@@ -3,7 +3,7 @@
  * Requires `pnpm build` in @releasekit/version first.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,36 @@ describe('the version record', () => {
       ...existing,
       'packages/pkg-a': { name: 'pkg-a', version: '0.2.0', at },
     });
+  });
+
+  it('should write no record in a run that releases nothing', () => {
+    tempDir = createWorkspaceRepo('rk-version-record-', {
+      packages: { 'pkg-a': 'pkg-a' },
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
+      tags: ['pkg-a@v0.1.0'],
+    });
+    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// tidy\n');
+    createConventionalCommit(tempDir, 'chore', 'tidy up', undefined, false, ['packages/pkg-a']);
+
+    const result = executeCliCommand('--config releasekit.config.json', tempDir, false);
+
+    expect(result.status).toBe(0);
+    expect(existsSync(join(tempDir, 'releasekit.versions.json'))).toBe(false);
+  });
+
+  it("should fail to seed a package whose tag is ahead of its manifest under mismatchStrategy 'error'", () => {
+    tempDir = createWorkspaceRepo('rk-version-record-', {
+      packages: { 'pkg-a': 'pkg-a' },
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true, mismatchStrategy: 'error' },
+      tags: ['pkg-a@v0.3.0'],
+    });
+    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// feature\n');
+    createConventionalCommit(tempDir, 'feat', 'add a feature', undefined, false, ['packages/pkg-a']);
+
+    const result = executeCliCommand('--json', tempDir);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain('Version mismatch detected');
   });
 
   it('should release each package from its entry rather than its tag or manifest', () => {
@@ -220,8 +250,8 @@ describe('ranges from the record', () => {
   }
 
   /** Releases for real and squash-merges the result, as a standing PR does. */
-  function releaseAndCommit() {
-    expect(executeCliCommand('--config releasekit.config.json', tempDir, false).status).toBe(0);
+  function releaseAndCommit(args = '') {
+    expect(executeCliCommand(`--config releasekit.config.json ${args}`.trim(), tempDir, false).status).toBe(0);
     git('add', '-A');
     git('commit', '-qm', 'chore: release (#7)');
   }
@@ -306,6 +336,56 @@ describe('ranges from the record', () => {
 
     expect(versions(output)).toEqual({ 'pkg-a': '1.1.1' });
     expect(entriesOf(output)).toEqual(['a later fix']);
+  });
+
+  it.each([
+    ['merge', () => git('merge', '--no-ff', '-q', '-m', 'chore: release pkg-a v1.1.0 (#7)', 'release/next')],
+    ['rebase', () => git('cherry-pick', 'release/next')],
+  ])('should count the commits after a %s-merged release, not its prep or merge commits', (_mode, land) => {
+    createRepo();
+    commitTo('feat', 'a feature');
+    git('checkout', '-qb', 'release/next');
+    releaseAndCommit();
+    git('checkout', '-q', '-');
+    land();
+    commitTo('fix', 'a later fix');
+
+    const result = executeCliCommand('--json', tempDir);
+    const output = readVersionOutput(result.stdout);
+
+    expect(versions(output)).toEqual({ 'pkg-a': '1.1.1' });
+    expect(entriesOf(output)).toEqual(['a later fix']);
+    expect(result.stderr).not.toContain('changes releasekit.versions.json');
+    expect(result.stderr).not.toContain('is a merge commit');
+  });
+
+  it("should graduate from the series' commits, not its prereleases' release commits", () => {
+    createRepo();
+    recordRelease({ version: '1.0.0', at: git('rev-parse', 'HEAD') });
+    commitTo('feat', 'a feature');
+    releaseAndCommit('--prerelease next');
+    commitTo('fix', 'a fix');
+    releaseAndCommit('--prerelease next');
+
+    const result = executeCliCommand('--json --stable', tempDir);
+    const output = readVersionOutput(result.stdout);
+
+    expect(versions(output)).toEqual({ 'pkg-a': '1.1.0' });
+    expect(entriesOf(output).sort()).toEqual(['a feature', 'a fix']);
+    expect(result.stderr).not.toContain('changes releasekit.versions.json');
+    expect(result.stderr).not.toContain('is a merge commit');
+  });
+
+  it("should count a commit that only changes a package's manifest", () => {
+    createRepo();
+    recordRelease({ version: '1.0.0', at: git('rev-parse', 'HEAD') });
+    writeFileSync(
+      join(tempDir, 'packages', 'pkg-a', 'package.json'),
+      JSON.stringify({ name: 'pkg-a', version: '1.0.0', dependencies: { semver: '^7.0.0' } }),
+    );
+    createConventionalCommit(tempDir, 'feat', 'depend on semver', undefined, false, ['packages/pkg-a']);
+
+    expect(versions(runVersionJson(tempDir))).toEqual({ 'pkg-a': '1.1.0' });
   });
 
   it('should compute a reverted release again', () => {
