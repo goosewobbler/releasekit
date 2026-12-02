@@ -521,16 +521,39 @@ export interface SupersedeWarningInput {
   retryable?: boolean;
   /** Packages it left unpublished that later releases have published since. */
   rereleased?: string[];
+  unpublished?: string[];
+  /** Whether a standing PR has published since, so the record holds releases newer than this one. */
+  laterReleases?: boolean;
   standingPrNumber?: number;
   retryLabelAvailable?: boolean;
 }
 
 export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
-  const { previousLabel, published, total, refused, retryable, rereleased, standingPrNumber, retryLabelAvailable } =
-    input;
+  const {
+    previousLabel,
+    published,
+    total,
+    refused,
+    retryable,
+    rereleased,
+    unpublished,
+    laterReleases,
+    standingPrNumber,
+    retryLabelAvailable,
+  } = input;
+  const codeList = (names: string[]) =>
+    names.map((name) => `\`${escapeCommentOpeners(name).replaceAll('`', '')}\``).join(', ');
   const prRef = standingPrNumber ? `the merged standing PR (#${standingPrNumber})` : 'the merged standing PR';
   if (refused && !retryable) {
     const release = previousLabel ? `release ${untrusted(previousLabel)}` : 'the previous release';
+    const toRestore = (unpublished ?? []).filter((name) => !rereleased?.includes(name));
+    if (laterReleases) {
+      const which = toRestore.length > 0 ? `the entries of ${codeList(toRestore)}` : "that release's entries";
+      return [
+        `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help, and later releases have merged since, so don't restore the whole file: restore ${which} in \`releasekit.versions.json\`, and their changelog sections, to their state before that release, in a commit of its own. The next release computes those versions again.`,
+        '',
+      ];
+    }
     return [
       `> ⚠️ **The publish of ${release} from ${prRef} was refused**, so nothing was tagged or published. Retrying won't help: restore \`releasekit.versions.json\` and the changelogs to their state before that release, in a commit of its own, and the next release computes those versions again. Don't revert the rest of its release commit.`,
       '',
@@ -545,7 +568,7 @@ export function renderSupersedeWarning(input: SupersedeWarningInput): string[] {
   if (rereleased && rereleased.length > 0) {
     return [
       `> ⚠️ **Previous release ${untrusted(previousLabel)} ${state}.`,
-      `> Later releases have published ${rereleased.map((name) => `\`${escapeCommentOpeners(name).replaceAll('`', '')}\``).join(', ')} since, and retrying it would publish their older versions too, so don't. Its other packages stay unpublished until each has a new commit for a release to bump, and packages that depend on them may not install. Do not delete tags for versions that were published.`,
+      `> Later releases have published ${codeList(rereleased)} since, and retrying it would publish their older versions too, so don't. Its other packages stay unpublished until each has a new commit for a release to bump, and packages that depend on them may not install. Do not delete tags for versions that were published.`,
       '',
     ];
   }

@@ -145,6 +145,25 @@ describe('Pipeline: root changelog keeps its history', () => {
     expect(out).toContain('- Another package at the same version');
   });
 
+  it("should keep another package's section when the root changelog's headings don't name the package", async () => {
+    const foo = '## [1.1.0] - 2026-01-01\n\n- foo at the same version\n';
+    const bar: ChangelogInput = {
+      source: 'version',
+      packages: [pkg('bar', [{ type: 'fixed', description: 'fix bar' }])],
+    };
+    const out = await writeChangelog(bar, { changelog: { mode: 'root' } }, `${HEADER}\n${foo}`);
+
+    expect(out).toContain('- foo at the same version');
+    expect(out).toContain('fix bar');
+  });
+
+  it('should add sections above the link definitions that close the file, not ones in the header', async () => {
+    const header = `${HEADER}\nSee [keepachangelog].\n\n[keepachangelog]: https://keepachangelog.com\n\nOur intro.\n`;
+    const out = await writeChangelog(twoPackages, { changelog: { mode: 'root' } }, header);
+
+    expect(out.indexOf('Our intro.')).toBeLessThan(out.indexOf('## [@x/a@1.1.0]'));
+  });
+
   it("should replace only a version's own section, with its project-wide section and code blocks", async () => {
     const refused = [
       '## [@x/a@1.1.0] - 2026-01-01',

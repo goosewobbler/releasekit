@@ -443,6 +443,23 @@ describe('parseFailureReportStatus', () => {
 });
 
 describe('renderSupersedeWarning', () => {
+  it("should say to restore only a refused release's own entries once later releases have merged", () => {
+    const text = renderSupersedeWarning({
+      previousLabel: 'v0.24.0',
+      published: 0,
+      total: 2,
+      refused: true,
+      unpublished: ['@scope/a', '@scope/b'],
+      rereleased: ['@scope/b'],
+      laterReleases: true,
+      standingPrNumber: 7,
+    }).join('\n');
+
+    expect(text).toContain(
+      "don't restore the whole file: restore the entries of `@scope/a` in `releasekit.versions.json`",
+    );
+  });
+
   it('should state the partial-publish fraction and both recovery paths', () => {
     const lines = renderSupersedeWarning({
       previousLabel: 'v0.24.0',

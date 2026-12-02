@@ -245,10 +245,16 @@ function versionSectionsStart(markdown: string): number {
   return versionHeadings(markdown)[0]?.index ?? -1;
 }
 
-const LINK_DEFINITION_RE = /^\[[^\]\n]+\]: /m;
+const LINK_DEFINITION_LINE_RE = /^\[[^\]\n]+\]: \S/;
 
+/** Where the link definitions that close the file start, or -1 when it doesn't end with any. */
 function linkDefinitionsStart(markdown: string): number {
-  return markdown.match(LINK_DEFINITION_RE)?.index ?? -1;
+  const lines = markdown.trimEnd().split('\n');
+  let first = lines.length;
+  while (first > 0 && (LINK_DEFINITION_LINE_RE.test(lines[first - 1] ?? '') || lines[first - 1]?.trim() === '')) {
+    first--;
+  }
+  return first === lines.length ? -1 : lines.slice(0, first).join('\n').length + (first > 0 ? 1 : 0);
 }
 
 const FENCE_RE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm;
@@ -296,7 +302,7 @@ function withoutSections(markdown: string, keys: Set<string>): string {
   return result;
 }
 
-function prependChangelog(existingPath: string, rendered: string): string {
+function prependChangelog(existingPath: string, rendered: string, replaceSections: boolean): string {
   const current = fs.existsSync(existingPath) ? fs.readFileSync(existingPath, 'utf-8') : '';
   if (current.trim() === '') {
     return rendered;
@@ -310,7 +316,9 @@ function prependChangelog(existingPath: string, rendered: string): string {
     return current;
   }
   const sections = `${rendered.slice(sectionsStart).trimEnd()}\n`;
-  const existing = withoutSections(current, new Set(versionHeadings(sections).map((heading) => heading.key)));
+  const existing = replaceSections
+    ? withoutSections(current, new Set(versionHeadings(sections).map((heading) => heading.key)))
+    : current;
 
   const headerEnd =
     versionSectionsStart(existing) === -1 ? linkDefinitionsStart(existing) : versionSectionsStart(existing);
@@ -323,7 +331,11 @@ function prependChangelog(existingPath: string, rendered: string): string {
   return `${existing.slice(0, headerEnd).trimEnd()}\n\n${sections}\n${existing.slice(headerEnd)}`;
 }
 
-export function writeChangelog(outputPath: string, content: string, dryRun: boolean): void {
+/**
+ * `replaceSections` replaces an existing section with the same heading, as when a refused release is computed again.
+ * Only where a heading identifies its package: a package's own changelog, or headings that name the package.
+ */
+export function writeChangelog(outputPath: string, content: string, dryRun: boolean, replaceSections = false): void {
   if (dryRun) {
     info(`[DRY RUN] Changelog preview (would write to ${outputPath}):`);
     info(content);
@@ -340,6 +352,6 @@ export function writeChangelog(outputPath: string, content: string, dryRun: bool
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  fs.writeFileSync(outputPath, prependChangelog(outputPath, content), 'utf-8');
+  fs.writeFileSync(outputPath, prependChangelog(outputPath, content, replaceSections), 'utf-8');
   success(`Changelog written to ${outputPath}`);
 }

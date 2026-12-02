@@ -96,6 +96,8 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
           refused: unresolved.refused,
           retryable: unresolved.retryable,
           rereleased: unresolved.rereleased,
+          unpublished: unresolved.unpublished,
+          laterReleases: unresolved.laterReleases,
           standingPrNumber: unresolved.prNumber,
           retryLabelAvailable: true,
         });

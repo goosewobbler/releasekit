@@ -563,6 +563,7 @@ export async function runPipeline(
           fileName,
           renderChangelog(changelogContexts, fmtOpts, unlistedEntries(sharedEntries, runEntries)),
           dryRun,
+          fmtOpts.includePackageName === true,
         );
         if (!dryRun) {
           files.push(fileName);

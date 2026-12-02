@@ -244,13 +244,14 @@ async function readRange(
   warnMerges = true,
 ): Promise<CommitRange> {
   try {
+    const skip = await ctx.recordCommits();
     const [range, merges] = await Promise.all([
-      readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip: await ctx.recordCommits() }),
+      readCommitRange(dir, revisionRange, ctx.config.preset, scope, { skip }),
       // Only feeds a warning, so a failure here mustn't stop the release. A whole-history range has no release before it
-      // to lose a bump against.
-      revisionRange === 'HEAD' || !warnMerges
+      // to lose a bump against, and an explicit bump doesn't come from commits.
+      revisionRange === 'HEAD' || !warnMerges || ctx.config.type
         ? []
-        : uncountedMerges(dir, revisionRange, ctx.config.preset, scope).catch(() => []),
+        : uncountedMerges(dir, revisionRange, ctx.config.preset, scope, { skip }).catch(() => []),
     ]);
     for (const { hash, subject } of merges.filter((merge) => !ctx.warnedMerges.has(merge.hash))) {
       ctx.warnedMerges.add(hash);

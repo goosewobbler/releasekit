@@ -271,7 +271,7 @@ To recover, restore `releasekit.versions.json` and the changelogs to their state
 git checkout <release commit>^ -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
 ```
 
-Nothing of the release was published, so the next standing PR computes those versions again. If you restore only the record, a recomputed section with the same heading replaces the old one, but one whose version changed is added beside it. Don't delete tags or revert the rest of the release commit.
+Nothing of the release was published, so the next standing PR computes those versions again. If later releases have merged since, restore only the refused release's entries and changelog sections, which the warning names, so theirs stay. If you restore only the record, a recomputed section replaces one with the same heading in a package's own changelog, or in a root changelog whose headings name the package; anything else gets a second section. Don't delete tags or revert the rest of the release commit.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 

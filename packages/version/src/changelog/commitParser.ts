@@ -68,7 +68,7 @@ export async function uncountedMerges(
   revisionRange: string,
   preset: Preset,
   paths: string[],
-  git: Git = createGitCli(),
+  { skip, git = createGitCli() }: { skip?: ReadonlySet<string>; git?: Git } = {},
 ): Promise<Array<{ hash: string; subject: string }>> {
   const merges = await git.log({
     range: revisionRange,
@@ -96,7 +96,7 @@ export async function uncountedMerges(
         }),
       ),
     );
-    const commits = branches.flatMap((branch) => parseCommits(branch, preset).commits);
+    const commits = branches.flatMap((branch) => parseCommits(branch, preset, skip).commits);
     if (commits.length > 0 && bumpRank(preset, commits) < mergeRank) {
       uncounted.push({ hash, subject });
     }

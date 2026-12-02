@@ -1748,6 +1748,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
         refused: unresolved.refused,
         retryable: unresolved.retryable,
         rereleased: unresolved.rereleased,
+        unpublished: unresolved.unpublished,
+        laterReleases: unresolved.laterReleases,
         standingPrNumber: unresolved.prNumber,
         retryLabelAvailable: true,
       });
@@ -2081,13 +2083,14 @@ async function recentlyMergedStandingPRs(forge: Forge, branch: string): Promise<
  * The newest recently merged standing PR whose publish failed and hasn't been retried or superseded. The record holds
  * its versions, so a package that didn't publish is only bumped again by a new commit: the failure is superseded once
  * newer standing PRs that published cleanly (every tag on the remote) have released every package it left off the
- * registry. `rereleased` names those of its packages they have released so far.
+ * registry. `rereleased` names those of its packages they have released so far, and `laterReleases` says whether any
+ * standing PR has published since.
  */
 export async function findUnresolvedStandingRelease(
   forge: Forge,
   branch: string,
   cwd: string,
-): Promise<(UnresolvedFailure & { rereleased: string[] }) | null> {
+): Promise<(UnresolvedFailure & { rereleased: string[]; laterReleases: boolean }) | null> {
   const releasedSince = new Set<string>();
   let remoteTags: Record<string, string> | undefined;
   for (const merged of await recentlyMergedStandingPRs(forge, branch)) {
@@ -2107,7 +2110,11 @@ export async function findUnresolvedStandingRelease(
     const superseded =
       unpublished.length > 0 ? unpublished.every((name) => releasedSince.has(name)) : releasedSince.size > 0;
     if (!superseded) {
-      return { ...unresolved, rereleased: unpublished.filter((name) => releasedSince.has(name)) };
+      return {
+        ...unresolved,
+        rereleased: unpublished.filter((name) => releasedSince.has(name)),
+        laterReleases: releasedSince.size > 0,
+      };
     }
   }
   return null;
