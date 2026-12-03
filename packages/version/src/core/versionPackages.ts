@@ -44,7 +44,7 @@ import {
   type ResolvedGroup,
   resolveGroups,
 } from './groupResolution.js';
-import { computeGroup, type PackagePlan } from './groupVersion.js';
+import { computeGroup, type GroupComputation, type PackagePlan } from './groupVersion.js';
 import { calculateVersion } from './versionCalculator.js';
 import type { PackagesWithRoot } from './versionEngine.js';
 
@@ -516,12 +516,17 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   return { name, version };
 }
 
-/** Releases a declared group's changed members, or every member of a fixed group. */
-async function versionGroup(
+interface PlannedGroup {
+  plans: PackagePlan[];
+  computation: GroupComputation;
+  currentOf: (pkg: Package) => CurrentVersion;
+}
+
+async function planGroup(
   ctx: RunContext,
   group: ResolvedGroup,
   targeted: (pkg: Package) => boolean,
-): Promise<ReleasedPackage[]> {
+): Promise<PlannedGroup | undefined> {
   const { config, record } = ctx;
   const members = group.members
     .filter(targeted)
@@ -529,13 +534,49 @@ async function versionGroup(
     // Dropped before planning, so a member with nothing to bump can't set the group's version.
     .filter((p) => hasManifestToBump(p.dir, config, { ignorePaths: true }));
   if (members.length === 0) {
-    return [];
+    return undefined;
   }
 
   const groupCurrent = group.sync === 'independent' ? undefined : await record.groupCurrent(members, config);
   const currentOf = (pkg: Package) => record.current(pkg, config, groupCurrent);
   const plans = await Promise.all(members.map((pkg) => planPackage(ctx, pkg, currentOf(pkg))));
-  const computation = computeGroup(group, plans, config);
+  return { plans, computation: computeGroup(group, plans, config), currentOf };
+}
+
+/** The members the current targets make each declared group release, without writing any release output. */
+export async function planGroupReleases(
+  config: Config,
+  packages: PackagesWithRoot,
+  record: VersionRecord,
+  targets: string[],
+): Promise<string[]> {
+  const ctx = await createContext(config, packages, record, 'group');
+  const resolution = resolveGroups(config, packages.packages);
+  const expanded = expandTargetsForAtomicGroups(resolution, targets).targets;
+  const targeted = (pkg: Package): boolean =>
+    expanded.length === 0 || shouldMatchPackageTargets(pkg.packageJson.name, expanded);
+  const releasing: string[] = [];
+  for (const group of resolution.groups) {
+    const plan = await planGroup(ctx, group, targeted);
+    if (plan) {
+      releasing.push(...plan.computation.releasing.map((p) => p.pkg.packageJson.name));
+    }
+  }
+  return releasing;
+}
+
+/** Releases a declared group's changed members, or every member of a fixed group. */
+async function versionGroup(
+  ctx: RunContext,
+  group: ResolvedGroup,
+  targeted: (pkg: Package) => boolean,
+): Promise<ReleasedPackage[]> {
+  const { config } = ctx;
+  const planned = await planGroup(ctx, group, targeted);
+  if (!planned) {
+    return [];
+  }
+  const { plans, computation, currentOf } = planned;
 
   if (!computation.hasChange) {
     log(`Group "${group.name}": no releasable changes, skipping.`, 'info');
@@ -546,7 +587,7 @@ async function versionGroup(
   // missing; independent only if a *changed* one is, so excluded members are planned to avoid a false
   // alarm. Linked groups release partially by design.
   if (group.sync !== 'linked') {
-    const inRelease = new Set(members.map((m) => m.packageJson.name));
+    const inRelease = new Set(plans.map((p) => p.pkg.packageJson.name));
     const excludedMembers = group.members.filter((m) => !inRelease.has(m.packageJson.name));
     let droppedNames: string[];
     if (group.sync === 'fixed') {
