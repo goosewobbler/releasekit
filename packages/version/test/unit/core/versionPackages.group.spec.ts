@@ -7,7 +7,7 @@ import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
-import { versionPackages } from '../../../src/core/versionPackages.js';
+import { planGroupReleases, versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
@@ -144,6 +144,25 @@ describe('versionPackages with groups', () => {
       expect(jsonOutput.setPackageUpdateGroup).toHaveBeenCalledWith('@wdio/native-core', 'native');
       expect(jsonOutput.setPackageUpdateGroup).toHaveBeenCalledWith('@wdio/native-spy', 'native');
       expect(jsonOutput.setVersioningStrategy).toHaveBeenCalledWith('group');
+    });
+
+    it('should plan every releasing fixed group member without writing versions', async () => {
+      const core = mkPackage('@wdio/native-core', '2.3.0');
+      const utils = mkPackage('@wdio/native-utils', '2.3.0');
+      const spy = mkPackage('@wdio/native-spy', '2.3.0');
+      vi.mocked(calculator.calculateVersion).mockImplementation(async (_cfg, opts) =>
+        opts.name === '@wdio/native-utils' ? '2.3.1' : '',
+      );
+
+      const releasing = await planGroupReleases(
+        baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
+        workspace([core, utils, spy]),
+        record(),
+        ['@wdio/native-utils'],
+      );
+
+      expect(new Set(releasing)).toEqual(new Set(['@wdio/native-core', '@wdio/native-utils', '@wdio/native-spy']));
+      expect(packageManagement.updatePackageVersion).not.toHaveBeenCalled();
     });
 
     it('should warn about divergence when a releasing fixed group excludes a member', async () => {
