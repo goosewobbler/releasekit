@@ -267,6 +267,22 @@ describe('renderChangelogEntryLine', () => {
     expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **\\@scope/pkg**: Thanks \\@octocat');
   });
 
+  it('should place a trusted description suffix before refs without escaping its author mention', () => {
+    expect(
+      line({
+        description: 'Fix parser for @octocat',
+        issueIds: ['#12'],
+        descriptionSuffix: ', thank you @hubot',
+      }),
+    ).toBe('- Fix parser for \\@octocat, thank you @hubot (\\#12)');
+  });
+
+  it('should escape a comment opener formed across the description suffix boundary', () => {
+    expect(line({ description: 'Fix <!-', issueIds: ['#12'], descriptionSuffix: '- thank you @hubot' })).toBe(
+      '- Fix &lt;!-- thank you @hubot (\\#12)',
+    );
+  });
+
   describe('comment openers', () => {
     it('should escape one in the description, scope and lead-in', () => {
       expect(line({ description: 'handle <!-- in templates', scope: 'a<!--' })).toBe(

@@ -44,7 +44,18 @@ describe('resolveGitHubToken()', () => {
 });
 
 function forgeWithIssue(number: number, title: string, body: string) {
-  return createFakeForge({ issues: { [number]: { title, body, labels: [], isPullRequest: true } } });
+  return createFakeForge({
+    issues: {
+      [number]: {
+        title,
+        body,
+        labels: [],
+        isPullRequest: true,
+        author: { login: 'alice', type: 'User' },
+        authorAssociation: 'CONTRIBUTOR',
+      },
+    },
+  });
 }
 
 describe('fetchPullRequestContext()', () => {
@@ -55,7 +66,13 @@ describe('fetchPullRequestContext()', () => {
     await fetchPullRequestContext('owner', 'repo', [42], 'token', cache, forge);
 
     expect(cache.has(42)).toBe(true);
-    expect(cache.get(42)).toMatchObject({ number: 42, title: 'Add feature', body: 'PR body content' });
+    expect(cache.get(42)).toMatchObject({
+      number: 42,
+      title: 'Add feature',
+      body: 'PR body content',
+      author: { login: 'alice', type: 'User' },
+      authorAssociation: 'CONTRIBUTOR',
+    });
   });
 
   it('should skip numbers already in cache', async () => {

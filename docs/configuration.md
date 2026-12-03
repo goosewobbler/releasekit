@@ -326,6 +326,30 @@ First-release placeholder intro, shown when a package has no prior version (prev
 |-----|------|---------|-------------|
 | `text` | string | — | Placeholder intro line for a package's first release. Supports ${packageName} and ${version}. Default: '_First release of ${packageName}._'. |
 
+#### `notes.releaseNotes.contributors`
+
+Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `exclude` | `string[]` | `[]` | PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded. |
+
+##### `notes.releaseNotes.contributors.thanks`
+
+Thank each non-maintainer PR author on their entry line. Enabled by default when contributors is set.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `text` | string | — | Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'. |
+
+##### `notes.releaseNotes.contributors.list`
+
+List every credited PR author once, maintainers included. Enabled by default when contributors is set.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `title` | string | — | Contributors section heading. Default: Contributors. |
+
 ### `notes.releaseNotes.llm`
 
 LLM configuration for release notes.
