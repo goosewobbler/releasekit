@@ -183,7 +183,8 @@ export async function recordBundledReleases(
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
       // A mixed-scope change isn't in the primary's project-wide block, so its shared package still needs a bundle.
-      const covered = isShared(name) ? sharedPackageEntries : [];
+      const shared = isShared(name);
+      const covered = shared ? sharedPackageEntries : [];
       const versions = await releasesSince(name, since, covered);
       const own = thisRun.get(name);
       if (
@@ -196,7 +197,7 @@ export async function recordBundledReleases(
         versions.push(own.version);
       }
       if (versions.length > 0) {
-        bundled.push({ packageName: name, versions });
+        bundled.push({ packageName: name, versions, ...(shared ? { sharedPackage: true } : {}) });
       }
     }
     if (bundled.length > 0) {

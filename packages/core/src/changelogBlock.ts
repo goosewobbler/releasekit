@@ -11,6 +11,11 @@ export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
 interface SharedEntry {
   type: string;
   description: string;
+  scope?: string;
+  originalType?: string;
+  issueIds?: readonly string[];
+  prNumber?: string;
+  breaking?: boolean;
   sharedPackage?: boolean;
 }
 
@@ -19,6 +24,25 @@ const entryKey = (e: SharedEntry) => `${e.type}:${e.description}`;
 export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], listed: readonly SharedEntry[]): T[] {
   const keys = new Set(listed.map(entryKey));
   return entries.filter((e) => !keys.has(entryKey(e)));
+}
+
+function sameEntry(a: SharedEntry, b: SharedEntry): boolean {
+  const aIssues = a.issueIds ?? [];
+  const bIssues = b.issueIds ?? [];
+  return (
+    a.type === b.type &&
+    a.description === b.description &&
+    a.scope === b.scope &&
+    a.originalType === b.originalType &&
+    a.prNumber === b.prNumber &&
+    !!a.breaking === !!b.breaking &&
+    aIssues.length === bIssues.length &&
+    aIssues.every((issue, i) => issue === bIssues[i])
+  );
+}
+
+function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
+  return entries.filter((entry) => !covered.some((coveredEntry) => sameEntry(entry, coveredEntry)));
 }
 
 /** A shared package's own changelog already lists its commits. */
@@ -81,22 +105,23 @@ interface BundledEntry extends SharedEntry {
  * already covered by the primary's project-wide block are dropped.
  */
 export function resolveBundled<T extends BundledEntry>(
-  bundled: readonly { packageName: string; versions: readonly string[] }[] | undefined,
+  bundled: readonly { packageName: string; versions: readonly string[]; sharedPackage?: boolean }[] | undefined,
   releases: readonly { packageName: string; version: string; entries: readonly T[] }[],
   covered: readonly SharedEntry[] = [],
 ): BundledPackage<T>[] {
-  return (bundled ?? []).flatMap(({ packageName, versions }) => {
+  return (bundled ?? []).flatMap(({ packageName, versions, sharedPackage }) => {
+    const exclusions = sharedPackage ? covered : [];
     const resolved = versions.map((version) => ({
       version,
-      entries: unlistedEntries(
+      entries: withoutCovered(
         (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
           (e) => !e.synthetic && e.description !== `Update version to ${version}`,
         ),
-        covered,
+        exclusions,
       ),
     }));
     // Without exclusions, keep the original range endpoints even when an endpoint held only a placeholder.
-    const visible = covered.length > 0 ? resolved.filter((release) => release.entries.length > 0) : resolved;
+    const visible = exclusions.length > 0 ? resolved.filter((release) => release.entries.length > 0) : resolved;
     const entries = visible.flatMap((release) => release.entries);
     const first = visible[0];
     const last = visible.at(-1);

@@ -105,7 +105,7 @@ describe('Bundled release notes', () => {
     const covered = { type: 'fix', description: 'fix shared core', sharedPackage: true };
     output.sharedEntries = [covered];
     output.changelogs[0].sharedPackageEntries = [covered];
-    output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'] }];
+    output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'], sharedPackage: true }];
     output.bundledReleases[0].entries = [covered, { type: 'fix', description: 'fix core and utils' }];
 
     const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
@@ -114,6 +114,43 @@ describe('Bundled release notes', () => {
     expect(body).toContain('### Project-wide changes');
     expect(body).toContain('fix core and utils');
     expect(body?.match(/fix shared core/g)).toHaveLength(1);
+  });
+
+  it('should keep distinct and non-shared bundled entries that resemble a covered shared entry', async () => {
+    const output = JSON.parse(versionOutput);
+    const covered = {
+      type: 'fix',
+      description: 'handle empty input',
+      scope: 'core',
+      prNumber: '10',
+      issueIds: ['#10'],
+      sharedPackage: true,
+    };
+    const distinct = {
+      type: 'fix',
+      description: 'handle empty input',
+      scope: 'utils',
+      prNumber: '11',
+      issueIds: ['#11'],
+      breaking: true,
+    };
+    const { sharedPackage: _, ...nonShared } = covered;
+    output.sharedEntries = [covered];
+    output.changelogs[0].sharedPackageEntries = [covered];
+    output.changelogs[0].bundled = [
+      { packageName: 'lib', versions: ['1.0.1'], sharedPackage: true },
+      { packageName: 'plugin', versions: ['1.1.0'] },
+    ];
+    output.bundledReleases[0].entries = [covered, distinct];
+    output.changelogs[1].entries = [nonShared];
+
+    const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
+    const body = result.releaseNotes?.app;
+
+    expect(body?.match(/handle empty input/g)).toHaveLength(3);
+    expect(body).toContain('#### Breaking');
+    expect(body).toContain('#11');
+    expect(body).toContain('### plugin 1.1.0');
   });
 
   it('should follow the LLM prose', async () => {

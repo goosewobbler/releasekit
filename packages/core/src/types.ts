@@ -44,6 +44,8 @@ export interface VersionPackageChangelog {
 export interface VersionBundledPackage {
   packageName: string;
   versions: string[];
+  /** Marks a shared package so consumers can omit entries already in the primary's project-wide block. */
+  sharedPackage?: boolean;
 }
 
 export interface VersionBundledRelease {

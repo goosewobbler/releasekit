@@ -224,7 +224,7 @@ describe('bundled releases', { timeout: 15_000 }, () => {
 
     expect(app?.sharedPackageEntries?.map((e) => e.description)).toEqual(['fix shared core']);
     expect(output.sharedEntries?.map((e) => e.description)).toEqual(['fix shared core']);
-    expect(bundled(output)).toEqual({ app: [{ packageName: 'core', versions: ['1.0.1'] }] });
+    expect(bundled(output)).toEqual({ app: [{ packageName: 'core', versions: ['1.0.1'], sharedPackage: true }] });
   });
 
   it('should not bundle another primary', () => {
