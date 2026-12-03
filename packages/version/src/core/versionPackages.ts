@@ -60,10 +60,6 @@ export function strategyLabel(config: Pick<Config, 'sync' | 'groups'>): Strategy
   return hasExplicitGroups(config) ? 'group' : 'async';
 }
 
-/**
- * Where project-wide entries come from. Only async releases record them; groups don't yet:
- * https://github.com/goosewobbler/releasekit/issues/1004
- */
 interface SharedEntryScopes {
   workspaceRoot: string;
   packageOwnedDirs: string[];
@@ -163,7 +159,7 @@ async function createContext(
 ): Promise<RunContext> {
   const repoRoot = packages.root ?? process.cwd();
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
-  const shared = label === 'async' ? sharedEntryScopes(config, packages.packages, repoRoot) : undefined;
+  const shared = label === 'sync' ? undefined : sharedEntryScopes(config, packages.packages, repoRoot);
   return {
     config,
     record,
@@ -379,7 +375,7 @@ interface PackageEntries {
   sharedPackageEntries?: ChangelogEntry[];
 }
 
-/** A package's changelog entries since its last release and, in async mode, the project-wide entries in its range. */
+/** A package's changelog entries since its last release and, in non-sync releases, the project-wide entries in its range. */
 async function collectEntries(
   ctx: RunContext,
   plan: PackagePlan,

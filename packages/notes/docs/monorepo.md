@@ -75,7 +75,7 @@ Custom file name applies to all packages:
 
 ## Project-wide changes
 
-Commits that touch no package outside `version.sharedPackages` are project-wide. In async mode (`sync: false`, no `groups`, more than one package in the run):
+Commits that touch no package outside `version.sharedPackages` are project-wide. With `sync: false`:
 
 - **Touching a shared package**, such as a bundled core: every released package's changelog, per-version notes file and release body ends with a `### Project-wide changes` block listing the ones since that package's previous release. A shared package's own block leaves out its own commits.
 - **Touching no package**, such as CI or root tooling: only the root changelog lists them.
@@ -110,7 +110,7 @@ A releasing package in `version.primaryPackages` gets a section in its release n
 - Memory leak in event handler
 ```
 
-Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. In async mode, `version.sharedPackages` are left out, since their changes are already under Project-wide changes. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
+Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. With `sync: false`, bundled sections leave out `version.sharedPackages` entries already listed under Project-wide changes, but keep mixed-scope changes that block does not cover. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
 
 ---
 

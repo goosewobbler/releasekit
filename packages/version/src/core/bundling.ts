@@ -1,6 +1,8 @@
 import type { Package } from '@manypkg/get-packages';
 import {
+  sharedPackageEntriesOf,
   shouldMatchPackageTargets,
+  unlistedEntries,
   type VersionBundledPackage,
   type VersionBundledRelease,
   type VersionChangelogEntry,
@@ -80,10 +82,7 @@ export async function recordBundledReleases(
   }
 
   const isPrimary = (name: string) => shouldMatchPackageTargets(name, primaryPatterns);
-  // Shared packages' changes already reach every package's notes as project-wide entries, which only async releases
-  // record.
-  const isShared = (name: string) =>
-    output.strategy === 'async' && shouldMatchPackageTargets(name, config.sharedPackages ?? []);
+  const isShared = (name: string) => shouldMatchPackageTargets(name, config.sharedPackages ?? []);
   const graph = buildWorkspaceGraph(packages);
   // Every discovered package, so a group-mate held back from this run still has its earlier releases bundled.
   const groups = resolveGroups(config, packages);
@@ -124,7 +123,11 @@ export async function recordBundledReleases(
     return earlier.length > 1 ? (await git.independent(earlier, repoRoot))[0] : earlier[0];
   };
 
-  const releasesSince = async (name: string, since: string): Promise<string[]> => {
+  const releasesSince = async (
+    name: string,
+    since: string,
+    covered: readonly VersionChangelogEntry[],
+  ): Promise<string[]> => {
     const pkg = byName.get(name);
     if (!pkg) {
       return [];
@@ -167,7 +170,7 @@ export async function recordBundledReleases(
         );
         releases.set(key, { packageName: name, version, entries });
       }
-      if ((releases.get(key)?.entries.length ?? 0) > 0) {
+      if (unlistedEntries(releases.get(key)?.entries ?? [], covered).length > 0) {
         versions.push(version);
       }
     }
@@ -176,18 +179,25 @@ export async function recordBundledReleases(
 
   for (const { primary, since } of primaries) {
     const groupMates = groups.groupOf(primary.packageName)?.members.map((p) => p.packageJson.name) ?? [];
+    const sharedPackageEntries = sharedPackageEntriesOf(primary, output.sharedEntries ?? []);
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      if (isShared(name)) {
-        continue;
-      }
-      const versions = await releasesSince(name, since);
+      // A mixed-scope change isn't in the primary's project-wide block, so its shared package still needs a bundle.
+      const shared = isShared(name);
+      const covered = shared ? sharedPackageEntries : [];
+      const versions = await releasesSince(name, since, covered);
       const own = thisRun.get(name);
-      if (own?.entries.some((e) => !isPlaceholder(e, own.version))) {
+      if (
+        own &&
+        unlistedEntries(
+          own.entries.filter((e) => !isPlaceholder(e, own.version)),
+          covered,
+        ).length > 0
+      ) {
         versions.push(own.version);
       }
       if (versions.length > 0) {
-        bundled.push({ packageName: name, versions });
+        bundled.push({ packageName: name, versions, ...(shared ? { sharedPackage: true } : {}) });
       }
     }
     if (bundled.length > 0) {

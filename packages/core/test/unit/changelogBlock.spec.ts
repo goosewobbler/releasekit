@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderChangelogBlock, sharedPackageEntriesOf } from '../../src/changelogBlock.js';
+import { renderChangelogBlock, resolveBundled, sharedPackageEntriesOf } from '../../src/changelogBlock.js';
 
 describe('renderChangelogBlock', () => {
   it("should put the entries' sections one level under the heading, Breaking first", () => {
@@ -28,5 +28,65 @@ describe('sharedPackageEntriesOf', () => {
     expect(
       sharedPackageEntriesOf({ entries: [{ type: 'fix', description: 'Fix listed' }] }, [fix, listed, repoLevel]),
     ).toEqual([fix]);
+  });
+});
+
+describe('resolveBundled', () => {
+  it('should drop covered entries and versions, keeping mixed-scope changes and their actual versions', () => {
+    const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
+    const mixed = { type: 'fix', description: 'Fix core and utils' };
+    const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'], sharedPackage: true }];
+    const releases = [
+      { packageName: 'core', version: '1.0.1', entries: [covered, mixed] },
+      { packageName: 'core', version: '1.0.2', entries: [covered] },
+    ];
+
+    expect(resolveBundled(bundled, releases)).toEqual([
+      {
+        packageName: 'core',
+        firstVersion: '1.0.1',
+        version: '1.0.2',
+        entries: [covered, mixed, covered],
+      },
+    ]);
+    expect(resolveBundled(bundled, releases, [covered])).toEqual([
+      { packageName: 'core', version: '1.0.1', entries: [mixed] },
+    ]);
+    expect(
+      resolveBundled([{ packageName: 'core', versions: ['1.0.2'], sharedPackage: true }], releases, [covered]),
+    ).toEqual([]);
+  });
+
+  it('should keep distinct entries and never apply shared exclusions to a non-shared bundle', () => {
+    const covered = {
+      type: 'fix',
+      description: 'handle empty input',
+      scope: 'core',
+      prNumber: '10',
+      issueIds: ['#10'],
+      sharedPackage: true,
+    };
+    const distinct = {
+      type: 'fix',
+      description: 'handle empty input',
+      scope: 'utils',
+      prNumber: '11',
+      issueIds: ['#11'],
+      breaking: true,
+    };
+    const { sharedPackage: _, ...nonShared } = covered;
+    const bundled = [
+      { packageName: 'core', versions: ['1.0.1'], sharedPackage: true },
+      { packageName: 'utils', versions: ['2.0.0'] },
+    ];
+    const releases = [
+      { packageName: 'core', version: '1.0.1', entries: [covered, distinct] },
+      { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
+    ];
+
+    expect(resolveBundled(bundled, releases, [covered])).toEqual([
+      { packageName: 'core', version: '1.0.1', entries: [distinct] },
+      { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
+    ]);
   });
 });

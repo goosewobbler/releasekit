@@ -199,6 +199,34 @@ describe('bundled releases', { timeout: 15_000 }, () => {
     expect(storedReleases(output)).toEqual({ 'lib@1.0.1': ['fix lib once'], 'lib@1.0.2': ['fix lib twice'] });
   });
 
+  it("should keep a shared dependency's changes that the primary's project-wide block does not cover", () => {
+    createRepo(
+      { app: { dependencies: ['core'] }, core: {}, utils: {} },
+      {
+        primaryPackages: ['app'],
+        sharedPackages: ['core'],
+        groups: { svc: { packages: ['app', 'core'], sync: 'fixed' } },
+      },
+    );
+    for (const name of ['app', 'core', 'utils']) {
+      tag(name, '1.0.0');
+    }
+    change('core', 'fix', 'fix shared core');
+    writeFileSync(join(tempDir, 'packages', 'core', 'index.js'), '// fix core and utils\n');
+    writeFileSync(join(tempDir, 'packages', 'utils', 'index.js'), '// fix core and utils\n');
+    createConventionalCommit(tempDir, 'fix', 'fix core and utils', undefined, false, [
+      'packages/core',
+      'packages/utils',
+    ]);
+
+    const output = runVersionJson(tempDir);
+    const app = output.changelogs.find((c) => c.packageName === 'app');
+
+    expect(app?.sharedPackageEntries?.map((e) => e.description)).toEqual(['fix shared core']);
+    expect(output.sharedEntries?.map((e) => e.description)).toEqual(['fix shared core']);
+    expect(bundled(output)).toEqual({ app: [{ packageName: 'core', versions: ['1.0.1'], sharedPackage: true }] });
+  });
+
   it('should not bundle another primary', () => {
     createRepo({ app: { dependencies: ['cli'] }, cli: {} }, { primaryPackages: ['app', 'cli'] });
     tag('app', '1.0.0');
