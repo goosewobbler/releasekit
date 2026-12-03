@@ -65,30 +65,48 @@ export function createPreset(name: Preset): ReleasePreset {
  * as `X` when its revert isn't in `commits`, so it bumps like the original change. Each commit needs its `hash`.
  */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
-  const keyed = [...commits].map((commit) => {
+  const keyed = [...commits].flatMap((commit) => {
     const reverting = revertOf(commit);
     // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
-    const revert = reverting ? { hash: reverting.hash } : commit.revert;
-    return { commit, reverting, header: commit.header, hash: commit.hash, revert };
+    return (reverting?.hashes ?? [null]).map((hash) => ({
+      commit,
+      reverting,
+      header: commit.header,
+      hash: commit.hash,
+      revert: hash === null ? commit.revert : { hash },
+    }));
   });
-  return [...filterRevertedCommitsSync(keyed)].map(({ commit, reverting }) => {
-    if (!reverting?.reapply) {
-      return commit;
-    }
-    const message = [reverting.subject, commit.body, commit.footer].filter(Boolean).join('\n\n');
-    return { ...commit, ...parser.parse(message) } as C;
-  });
+  const seen = new Set<C>();
+  return [...filterRevertedCommitsSync(keyed)]
+    .filter(({ commit }) => {
+      if (seen.has(commit)) {
+        return false;
+      }
+      seen.add(commit);
+      return true;
+    })
+    .map(({ commit, reverting }) => {
+      if (!reverting) {
+        return commit;
+      }
+      const subject = reverting.reapply ? reverting.subject : `revert: ${commit.header}`;
+      const message = [subject, commit.body, commit.footer].filter(Boolean).join('\n\n');
+      return { ...commit, ...parser.parse(message) } as C;
+    });
 }
 
-/** A revert or reapply that names the commit it undoes, with the subject it wraps. */
-function revertOf({ header, body, footer }: RevertFields): { hash: string; subject: string; reapply: boolean } | null {
+/** A revert or reapply that names the commits it undoes, with the subject it wraps. */
+function revertOf({
+  header,
+  body,
+  footer,
+}: RevertFields): { hashes: string[]; subject: string; reapply: boolean } | null {
   const { subject, reverts } = unwrapReverts(header ?? '');
   if (reverts === 0) {
     return null;
   }
-  // A squash of several reverts names several commits, which one hash can't pair, so it keeps the preset's matching.
   const hashes = [...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]);
-  return hashes.length === 1 ? { hash: hashes[0], subject, reapply: reverts % 2 === 0 } : null;
+  return hashes.length > 0 ? { hashes, subject, reapply: reverts % 2 === 0 } : null;
 }
 
 /** `Reapply` is git's title for a revert of a revert, so it counts as two: an even count means the change is back. */
