@@ -116,6 +116,34 @@ describe('resolveReleasedPrerequisites', () => {
     expect(result.prerequisiteOf).toEqual({ base: ['app'] });
   });
 
+  it('should merge another origin into an existing prerequisite without adding it again', () => {
+    const sharedPackages = [pkg('appA'), pkg('appB'), pkg('lib'), pkg('util'), pkg('base')];
+    const sharedGraph = buildDependencyGraph([
+      gpkg('appA', ['base']),
+      gpkg('appB', ['lib']),
+      gpkg('lib', []),
+      gpkg('util', ['base']),
+      gpkg('base', []),
+    ]);
+    const config = baseConfig({
+      groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } },
+      overrideScope: ['appA', 'appB'],
+    });
+
+    const result = resolveReleasedPrerequisites(
+      sharedGraph,
+      sharedPackages,
+      config,
+      ['appA', 'appB', 'base', 'lib'],
+      ['lib', 'util'],
+      { base: ['appA'], lib: ['appB'] },
+      (name) => name === 'base',
+    );
+
+    expect(result.targets).toEqual([]);
+    expect(result.prerequisiteOf).toEqual({ base: ['appA', 'appB'] });
+  });
+
   it('should return no additions when the releasing packages have no new changed dependencies', () => {
     const result = resolveReleasedPrerequisites(
       releaseGraph,

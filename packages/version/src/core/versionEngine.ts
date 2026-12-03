@@ -667,8 +667,9 @@ export class VersionEngine {
     if (!this.prerequisiteGraph || !isGroupMode(this.config)) {
       return;
     }
+    let releasing: string[] = [];
     while (true) {
-      const releasing = await planGroupReleases(this.config, packages, record, this.runtimeTargets);
+      releasing = await planGroupReleases(this.config, packages, record, this.runtimeTargets);
       const resolved = resolveReleasedPrerequisites(
         this.prerequisiteGraph,
         packages.packages,
@@ -678,14 +679,15 @@ export class VersionEngine {
         this.prerequisiteOf,
         (name) => this.changedPackages.has(name),
       );
+      Object.assign(this.prerequisiteOf, resolved.prerequisiteOf);
       if (resolved.targets.length === 0) {
         break;
       }
       this.runtimeTargets.push(...resolved.targets);
-      Object.assign(this.prerequisiteOf, resolved.prerequisiteOf);
     }
+    const releaseCount = new Set([...this.runtimeTargets, ...releasing]).size;
     log(
-      `Prerequisites: releasing ${this.runtimeTargets.length} package(s); ` +
+      `Prerequisites: releasing ${releaseCount} package(s); ` +
         `override scoped to [${(this.config.overrideScope ?? []).join(', ')}].`,
       'info',
     );

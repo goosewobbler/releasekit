@@ -61,7 +61,7 @@ export function resolveReleasedPrerequisites(
   const changed = new Set<string>();
   for (const name of releasing) {
     for (const dep of graph.transitiveDependencies(name)) {
-      if (!selected.has(dep) && isChanged(dep)) {
+      if (isChanged(dep) && (!selected.has(dep) || prerequisiteOf[dep])) {
         changed.add(dep);
       }
     }
@@ -92,10 +92,12 @@ export function resolveReleasedPrerequisites(
   };
   const derived: Record<string, string[]> = {};
   for (const name of resolved.prerequisites) {
-    const origins = [...new Set((resolved.prerequisiteOf[name] ?? []).flatMap(originsOf))];
+    const origins = [
+      ...new Set([...(prerequisiteOf[name] ?? []), ...(resolved.prerequisiteOf[name] ?? []).flatMap(originsOf)]),
+    ];
     if (origins.length > 0) {
       derived[name] = origins;
     }
   }
-  return { targets: resolved.prerequisites, prerequisiteOf: derived };
+  return { targets: resolved.prerequisites.filter((name) => !selected.has(name)), prerequisiteOf: derived };
 }

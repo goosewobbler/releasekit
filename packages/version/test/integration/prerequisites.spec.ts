@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { executeCliCommand, runVersionJson } from '../utils/cli.js';
+import { executeCliCommand, readVersionOutput, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
 import { createWorkspaceRepo } from '../utils/workspace.js';
@@ -104,8 +104,11 @@ describe('--include-prerequisites', () => {
     commitTo('lib', 'fix', 'correct a typo');
     commitTo('base', 'fix', 'correct another typo');
 
-    const output = runVersionJson(tempDir, '--target app --include-prerequisites');
+    const result = executeCliCommand('--json --target app --include-prerequisites', tempDir);
 
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('Prerequisites: releasing 4 package(s)');
+    const output = readVersionOutput(result.stdout);
     expect(Object.fromEntries(output.updates.map((u) => [u.packageName, u.newVersion]))).toEqual({
       app: '1.1.0',
       lib: '1.0.1',
@@ -115,6 +118,28 @@ describe('--include-prerequisites', () => {
     expect(output.updates.find((u) => u.packageName === 'base')).toMatchObject({
       role: 'prerequisite',
       prerequisiteOf: ['app'],
+    });
+  });
+
+  it('should merge targets that share a prerequisite through a group-mate', () => {
+    createRepo({ groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } } }, [
+      'appA',
+      'appB',
+      'lib',
+      'util',
+      'base',
+    ]);
+    addDependencies({ appA: ['base'], appB: ['lib'], util: ['base'] });
+    commitTo('appA', 'feat', 'add the first command');
+    commitTo('appB', 'feat', 'add the second command');
+    commitTo('lib', 'fix', 'correct a typo');
+    commitTo('base', 'fix', 'correct another typo');
+
+    const output = runVersionJson(tempDir, '--target appA,appB --include-prerequisites');
+
+    expect(output.updates.find((u) => u.packageName === 'base')).toMatchObject({
+      role: 'prerequisite',
+      prerequisiteOf: ['appA', 'appB'],
     });
   });
 
