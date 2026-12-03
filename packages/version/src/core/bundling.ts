@@ -80,10 +80,8 @@ export async function recordBundledReleases(
   }
 
   const isPrimary = (name: string) => shouldMatchPackageTargets(name, primaryPatterns);
-  // Shared packages' changes already reach every package's notes as project-wide entries, which only async releases
-  // record.
-  const isShared = (name: string) =>
-    output.strategy === 'async' && shouldMatchPackageTargets(name, config.sharedPackages ?? []);
+  // Shared packages' changes already reach every package's notes as project-wide entries in non-sync releases.
+  const isShared = (name: string) => shouldMatchPackageTargets(name, config.sharedPackages ?? []);
   const graph = buildWorkspaceGraph(packages);
   // Every discovered package, so a group-mate held back from this run still has its earlier releases bundled.
   const groups = resolveGroups(config, packages);

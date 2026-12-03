@@ -150,13 +150,13 @@ describe('recordBundledReleases', () => {
     expect(getJsonData().changelogs[0]?.bundled).toBeUndefined();
   });
 
-  it('should bundle a shared package in a grouped release, which records no project-wide entries', async () => {
+  it('should leave out a shared package in a grouped release, whose changes are also project-wide', async () => {
     setVersioningStrategy('group');
     changelog('app', 'c3', '1.2.0');
 
     await bundle(packages, { ...config, sharedPackages: ['lib'] });
 
-    expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.2'] }]);
+    expect(getJsonData().changelogs[0]?.bundled).toBeUndefined();
   });
 
   it("should leave out a release that the package's own release in this run already covers", async () => {
