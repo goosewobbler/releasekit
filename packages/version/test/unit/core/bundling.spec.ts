@@ -144,6 +144,9 @@ describe('recordBundledReleases', () => {
 
   it('should leave out a shared package, whose changes are project-wide', async () => {
     changelog('app', 'c3', '1.2.0');
+    const covered = { type: 'fix', description: 'commits in c2..c4', sharedPackage: true };
+    getJsonData().changelogs[0].sharedPackageEntries = [covered];
+    getJsonData().sharedEntries = [covered];
 
     await bundle(packages, { ...config, sharedPackages: ['lib'] });
 
@@ -153,6 +156,9 @@ describe('recordBundledReleases', () => {
   it('should leave out a shared package in a grouped release, whose changes are also project-wide', async () => {
     setVersioningStrategy('group');
     changelog('app', 'c3', '1.2.0');
+    const covered = { type: 'fix', description: 'commits in c2..c4', sharedPackage: true };
+    getJsonData().changelogs[0].sharedPackageEntries = [covered];
+    getJsonData().sharedEntries = [covered];
 
     await bundle(packages, { ...config, sharedPackages: ['lib'] });
 

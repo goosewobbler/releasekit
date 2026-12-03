@@ -72,28 +72,45 @@ export interface BundledPackage<T> {
   entries: T[];
 }
 
-interface BundledEntry {
-  description: string;
+interface BundledEntry extends SharedEntry {
   synthetic?: boolean;
 }
 
-/** `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries are dropped. */
+/**
+ * `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries and entries
+ * already covered by the primary's project-wide block are dropped.
+ */
 export function resolveBundled<T extends BundledEntry>(
   bundled: readonly { packageName: string; versions: readonly string[] }[] | undefined,
   releases: readonly { packageName: string; version: string; entries: readonly T[] }[],
+  covered: readonly SharedEntry[] = [],
 ): BundledPackage<T>[] {
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
-    const entries = versions.flatMap((version) =>
-      (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
-        (e) => !e.synthetic && e.description !== `Update version to ${version}`,
+    const resolved = versions.map((version) => ({
+      version,
+      entries: unlistedEntries(
+        (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
+          (e) => !e.synthetic && e.description !== `Update version to ${version}`,
+        ),
+        covered,
       ),
-    );
-    const first = versions[0];
-    const last = versions.at(-1);
-    if (last === undefined || entries.length === 0) {
+    }));
+    // Without exclusions, keep the original range endpoints even when an endpoint held only a placeholder.
+    const visible = covered.length > 0 ? resolved.filter((release) => release.entries.length > 0) : resolved;
+    const entries = visible.flatMap((release) => release.entries);
+    const first = visible[0];
+    const last = visible.at(-1);
+    if (!first || !last || entries.length === 0) {
       return [];
     }
-    return [{ packageName, ...(versions.length > 1 ? { firstVersion: first } : {}), version: last, entries }];
+    return [
+      {
+        packageName,
+        ...(visible.length > 1 ? { firstVersion: first.version } : {}),
+        version: last.version,
+        entries,
+      },
+    ];
   });
 }
 

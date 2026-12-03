@@ -100,6 +100,22 @@ describe('Bundled release notes', () => {
     expect(result.releaseNotes?.app).toContain(BUNDLED);
   });
 
+  it('should keep mixed-scope bundled changes without repeating covered shared-only entries', async () => {
+    const output = JSON.parse(versionOutput);
+    const covered = { type: 'fix', description: 'fix shared core', sharedPackage: true };
+    output.sharedEntries = [covered];
+    output.changelogs[0].sharedPackageEntries = [covered];
+    output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'] }];
+    output.bundledReleases[0].entries = [covered, { type: 'fix', description: 'fix core and utils' }];
+
+    const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
+    const body = result.releaseNotes?.app;
+
+    expect(body).toContain('### Project-wide changes');
+    expect(body).toContain('fix core and utils');
+    expect(body?.match(/fix shared core/g)).toHaveLength(1);
+  });
+
   it('should follow the LLM prose', async () => {
     const out = await render({
       changelog: false,

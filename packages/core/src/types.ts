@@ -33,7 +33,7 @@ export interface VersionPackageChangelog {
   tag?: string;
   /**
    * Entries from commits in this changelog's range that touch a `sharedPackages` package and no non-shared package,
-   * leaving out commits under this package's own directories. Recorded, possibly empty, by async-mode releases with
+   * leaving out commits under this package's own directories. Recorded, possibly empty, by non-sync releases with
    * shared packages; absent otherwise and in older manifests.
    */
   sharedPackageEntries?: VersionChangelogEntry[];
