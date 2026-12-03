@@ -213,6 +213,31 @@ describe('Bundled release notes', () => {
     expect(result.releaseNotes?.app).toContain('### plugin 1.1.0\n\n#### Added\n\n- add streaming\n');
   });
 
+  it('should not write empty-release LLM prose above real bundled changes', async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[0].entries = [{ type: 'changed', description: 'Update version to 2.0.0' }];
+
+    const result = await processInput(
+      JSON.stringify(output),
+      {
+        changelog: false,
+        releaseNotes: {
+          llm: {
+            provider: 'openai',
+            model: 'stub',
+            examples: 0,
+            context: { pullRequests: false },
+            tasks: { releaseNotes: true },
+          },
+        },
+      },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).not.toContain('No notable changes in this release');
+    expect(result.releaseNotes?.app).toContain(BUNDLED);
+  });
+
   it('should follow the LLM prose', async () => {
     const out = await render({ changelog: false, releaseNotes: { llm: llm({ releaseNotes: true }) } });
 
