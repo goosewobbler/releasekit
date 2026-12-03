@@ -12,7 +12,7 @@ import {
   parseCargoToml,
   parsePubspec,
 } from '@releasekit/config';
-import { isPrivatePackageJson, shouldMatchPackageTargets } from '@releasekit/core';
+import { isPrivatePackageJson, shouldMatchPackageTargets, type WorkspaceDependencyGraph } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
 import { minimatch } from 'minimatch';
 import * as yaml from 'yaml';
@@ -41,8 +41,8 @@ import {
 import { log } from '../utils/logging.js';
 import { recordBundledReleases } from './bundling.js';
 import { isGroupMode } from './groupResolution.js';
-import { resolvePrerequisiteTargets } from './prerequisiteScope.js';
-import { versionPackages } from './versionPackages.js';
+import { resolvePrerequisiteTargets, resolveReleasedPrerequisites } from './prerequisiteScope.js';
+import { planGroupReleases, versionPackages } from './versionPackages.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
 export interface PackagesWithRoot extends Packages {
@@ -64,6 +64,8 @@ export class VersionEngine {
   private includePrerequisites = false;
   private excludePackages: string[] = [];
   private prerequisiteOf: Record<string, string[]> = {};
+  private prerequisiteGraph: WorkspaceDependencyGraph | null = null;
+  private changedPackages = new Set<string>();
   private targetsExpanded = false;
   /** Every discovered package, for the dependency graph bundling walks. */
   private discoveredPackages: Package[] = [];
@@ -567,6 +569,8 @@ export class VersionEngine {
       if (this.includePrerequisites && this.runtimeTargets.length > 0) {
         const graph = buildWorkspaceGraph(mergedPackages.packages);
         const changed = await this.detectChangedPackages(mergedPackages.packages, mergedPackages.root);
+        this.prerequisiteGraph = graph;
+        this.changedPackages = changed;
         const { targets, overrideScope, prerequisiteOf } = resolvePrerequisiteTargets(
           graph,
           mergedPackages.packages,
@@ -574,10 +578,12 @@ export class VersionEngine {
           this.runtimeTargets,
           (name) => changed.has(name),
         );
-        log(
-          `Prerequisites: releasing ${targets.length} package(s); override scoped to [${overrideScope.join(', ')}].`,
-          'info',
-        );
+        if (!isGroupMode(this.config)) {
+          log(
+            `Prerequisites: releasing ${targets.length} package(s); override scoped to [${overrideScope.join(', ')}].`,
+            'info',
+          );
+        }
         this.runtimeTargets = targets;
         this.targetsExpanded = true;
         this.config.overrideScope = overrideScope;
@@ -657,6 +663,36 @@ export class VersionEngine {
     }
   }
 
+  private async expandGroupPrerequisites(packages: PackagesWithRoot, record: VersionRecord): Promise<void> {
+    if (!this.prerequisiteGraph || !isGroupMode(this.config)) {
+      return;
+    }
+    let releasing: string[] = [];
+    while (true) {
+      releasing = await planGroupReleases(this.config, packages, record, this.runtimeTargets);
+      const resolved = resolveReleasedPrerequisites(
+        this.prerequisiteGraph,
+        packages.packages,
+        this.config,
+        this.runtimeTargets,
+        releasing,
+        this.prerequisiteOf,
+        (name) => this.changedPackages.has(name),
+      );
+      Object.assign(this.prerequisiteOf, resolved.prerequisiteOf);
+      if (resolved.targets.length === 0) {
+        break;
+      }
+      this.runtimeTargets.push(...resolved.targets);
+    }
+    const releaseCount = new Set([...this.runtimeTargets, ...releasing]).size;
+    log(
+      `Prerequisites: releasing ${releaseCount} package(s); ` +
+        `override scoped to [${(this.config.overrideScope ?? []).join(', ')}].`,
+      'info',
+    );
+  }
+
   private async openRecord(root: string, at: string): Promise<VersionRecord> {
     if (await createGitCli().isShallow(root)) {
       throw new Error(
@@ -695,6 +731,7 @@ export class VersionEngine {
         .headSha(root)
         .catch(() => undefined);
       const record = at ? await this.openRecord(root, at) : VersionRecord.empty(root);
+      await this.expandGroupPrerequisites(packages, record);
       clearCargoBumps();
       clearReleasedVersions();
       // Callers pass the targets they were given, which the prerequisite expansion has since widened.

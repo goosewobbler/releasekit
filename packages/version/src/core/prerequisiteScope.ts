@@ -47,3 +47,57 @@ export function resolvePrerequisiteTargets(
   const { targetSet, prerequisiteOf } = resolvePrerequisites(graph, [...overrideSet], changed);
   return { targets: [...targetSet], overrideScope: [...overrideSet], prerequisiteOf };
 }
+
+export function resolveReleasedPrerequisites(
+  graph: WorkspaceDependencyGraph,
+  packages: Package[],
+  config: Config,
+  targets: string[],
+  releasing: string[],
+  prerequisiteOf: Record<string, string[]>,
+  isChanged: (name: string) => boolean,
+): Pick<PrerequisiteTargets, 'targets' | 'prerequisiteOf'> {
+  const selected = new Set([...targets, ...releasing]);
+  const changed = new Set<string>();
+  for (const name of releasing) {
+    for (const dep of graph.transitiveDependencies(name)) {
+      if (isChanged(dep) && (!selected.has(dep) || prerequisiteOf[dep])) {
+        changed.add(dep);
+      }
+    }
+  }
+  if (changed.size === 0) {
+    return { targets: [], prerequisiteOf: {} };
+  }
+
+  const resolved = resolvePrerequisites(graph, releasing, changed);
+  const resolution = resolveGroups(config, packages);
+  const overrideSet = new Set(config.overrideScope ?? []);
+  const originsOf = (name: string): string[] => {
+    if (overrideSet.has(name)) {
+      return [name];
+    }
+    if (prerequisiteOf[name]) {
+      return prerequisiteOf[name];
+    }
+    // An atomic group-mate has no direct dependency edge from the target; its releasing member carries the origin.
+    return [
+      ...new Set(
+        (resolution.groupOf(name)?.members ?? []).flatMap((member) => {
+          const memberName = member.packageJson.name;
+          return overrideSet.has(memberName) ? [memberName] : (prerequisiteOf[memberName] ?? []);
+        }),
+      ),
+    ];
+  };
+  const derived: Record<string, string[]> = {};
+  for (const name of resolved.prerequisites) {
+    const origins = [
+      ...new Set([...(prerequisiteOf[name] ?? []), ...(resolved.prerequisiteOf[name] ?? []).flatMap(originsOf)]),
+    ];
+    if (origins.length > 0) {
+      derived[name] = origins;
+    }
+  }
+  return { targets: resolved.prerequisites.filter((name) => !selected.has(name)), prerequisiteOf: derived };
+}
