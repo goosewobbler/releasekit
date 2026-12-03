@@ -351,7 +351,7 @@ async function processWithLLM(
     }
   }
 
-  if (tasks.releaseNotes) {
+  if (tasks.releaseNotes && (entries.length > 0 || !context.bundled?.length)) {
     try {
       info('Generating release notes with LLM...');
       enhanced.releaseNotes = await generateReleaseNotes(provider, entries, llmContext);
