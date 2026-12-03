@@ -65,16 +65,23 @@ export function createPreset(name: Preset): ReleasePreset {
  * as `X` when its revert isn't in `commits`, so it bumps like the original change. Each commit needs its `hash`.
  */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
-  const keyed = [...commits].flatMap((commit) => {
-    const reverting = revertOf(commit);
+  const resolved = [...commits].map((commit) => ({ commit, reverting: revertOf(commit) }));
+  const revertCounts = new Map(
+    resolved.map(({ commit, reverting }) => [commit.hash, reverting?.hashes.length ?? 1] as const),
+  );
+  const keyed = resolved.flatMap(({ commit, reverting }) => {
     // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
-    return (reverting?.hashes ?? [null]).map((hash) => ({
-      commit,
-      reverting,
-      header: commit.header,
-      hash: commit.hash,
-      revert: hash === null ? commit.revert : { hash },
-    }));
+    return (reverting?.hashes ?? [null]).flatMap((hash) => {
+      // A later revert names a multi-revert squash once, but must cancel every record that squash expands to.
+      const count = hash === null ? 1 : (revertCounts.get(hash) ?? 1);
+      return Array.from({ length: count }, () => ({
+        commit,
+        reverting,
+        header: commit.header,
+        hash: commit.hash,
+        revert: hash === null ? commit.revert : { hash },
+      }));
+    });
   });
   const seen = new Set<C>();
   return [...filterRevertedCommitsSync(keyed)]
