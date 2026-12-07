@@ -6,7 +6,7 @@ allowBuilds:
   esbuild: false
 
 catalog:
-  '@biomejs/biome': ^2.6.9
+  '@biomejs/biome': ^2.6.10
   '@manypkg/get-packages': ^3.1.0
   'minimatch': ^11.0.10
   '@octokit/rest': ^22.0.1
