@@ -332,7 +332,7 @@ async function processWithLLM(
     }
   }
 
-  const hasNotesContent = entries.length > 0 || !context.bundled?.length;
+  const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);
 
   if (tasks.summarize && hasNotesContent) {
     try {

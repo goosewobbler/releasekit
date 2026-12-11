@@ -290,6 +290,16 @@ describe('renderChangelogEntryLine', () => {
     expect(line({ ...entry, descriptionSuffix: suffix })).toBe(line(entry).replace(' (\\#12)', `${suffix} (\\#12)`));
   });
 
+  it('should put a description suffix after the description without its closing punctuation', () => {
+    expect(line({ description: 'Fixed the parser.', issueIds: ['#12'], descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Fixed the parser, thank you @hubot (\\#12)',
+    );
+  });
+
+  it('should keep a private-use character in an entry with no suffix', () => {
+    expect(line({ description: 'icon \uE000 glyph' })).toBe('- icon \uE000 glyph');
+  });
+
   describe('comment openers', () => {
     it('should escape one in the description, scope and lead-in', () => {
       expect(line({ description: 'handle <!-- in templates', scope: 'a<!--' })).toBe(

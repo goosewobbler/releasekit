@@ -132,6 +132,33 @@ describe('Bundled release notes', () => {
     expect(vi.mocked(warn)).not.toHaveBeenCalledWith(expect.stringContaining('Summary generation'));
   });
 
+  it('should not write empty-release LLM prose above a release that only has shared entries', async () => {
+    const shared = { type: 'fix', description: 'fix shared core', sharedPackage: true };
+    const output = JSON.parse(versionOutput);
+    Object.assign(output.changelogs[0], { entries: [], bundled: undefined, sharedPackageEntries: [shared] });
+    output.sharedEntries = [shared];
+
+    const result = await processInput(
+      JSON.stringify(output),
+      {
+        changelog: false,
+        releaseNotes: {
+          llm: {
+            provider: 'openai',
+            model: 'stub',
+            examples: 0,
+            context: { pullRequests: false },
+            tasks: { releaseNotes: true },
+          },
+        },
+      },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).not.toContain('No notable changes in this release');
+    expect(result.releaseNotes?.app).toContain('fix shared core');
+  });
+
   it('should follow the LLM prose', async () => {
     const out = await render({
       changelog: false,
