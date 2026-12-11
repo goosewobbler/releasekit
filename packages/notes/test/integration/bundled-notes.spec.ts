@@ -1,9 +1,15 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { warn } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Config, processInput } from '../../src/index.js';
 import type { CompleteResult, LLMMessage } from '../../src/llm/messages.js';
+
+vi.mock('@releasekit/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@releasekit/core')>()),
+  warn: vi.fn(),
+}));
 
 vi.mock('../../src/llm/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/llm/index.js')>();
@@ -98,6 +104,59 @@ describe('Bundled release notes', () => {
 
     expect(result.releaseNotes?.app).not.toContain('Update version to 2.0.0');
     expect(result.releaseNotes?.app).toContain(BUNDLED);
+  });
+
+  it('should not write empty-release LLM prose above real bundled changes', async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[0].entries = [{ type: 'changed', description: 'Update version to 2.0.0' }];
+
+    const result = await processInput(
+      JSON.stringify(output),
+      {
+        changelog: false,
+        releaseNotes: {
+          llm: {
+            provider: 'openai',
+            model: 'stub',
+            examples: 0,
+            context: { pullRequests: false },
+            tasks: { releaseNotes: true, summarize: true },
+          },
+        },
+      },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).not.toContain('No notable changes in this release');
+    expect(result.releaseNotes?.app).toContain(BUNDLED);
+    expect(vi.mocked(warn)).not.toHaveBeenCalledWith(expect.stringContaining('Summary generation'));
+  });
+
+  it('should not write empty-release LLM prose above a release that only has shared entries', async () => {
+    const shared = { type: 'fix', description: 'fix shared core', sharedPackage: true };
+    const output = JSON.parse(versionOutput);
+    Object.assign(output.changelogs[0], { entries: [], bundled: undefined, sharedPackageEntries: [shared] });
+    output.sharedEntries = [shared];
+
+    const result = await processInput(
+      JSON.stringify(output),
+      {
+        changelog: false,
+        releaseNotes: {
+          llm: {
+            provider: 'openai',
+            model: 'stub',
+            examples: 0,
+            context: { pullRequests: false },
+            tasks: { releaseNotes: true },
+          },
+        },
+      },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).not.toContain('No notable changes in this release');
+    expect(result.releaseNotes?.app).toContain('fix shared core');
   });
 
   it('should follow the LLM prose', async () => {

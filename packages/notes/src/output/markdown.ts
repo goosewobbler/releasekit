@@ -11,7 +11,13 @@ import {
   success,
   warn,
 } from '@releasekit/core';
-import type { ChangelogEntry, FirstReleaseConfig, LinksConfig, TemplateContext } from '../core/types.js';
+import type {
+  ChangelogEntry,
+  ContributorsConfig,
+  FirstReleaseConfig,
+  LinksConfig,
+  TemplateContext,
+} from '../core/types.js';
 
 // A true statement, so it reads fine even when published unedited (automated modes).
 // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional template-placeholder syntax
@@ -137,6 +143,26 @@ export function sharedPackageBlock(context: TemplateContext, refs: ChangelogRefs
     : undefined;
 }
 
+export function contributorsBlock(
+  context: TemplateContext,
+  config: ContributorsConfig | undefined,
+): string | undefined {
+  if (!config || config.list === false || !context.contributors?.length) {
+    return undefined;
+  }
+  return `### ${config.list?.title ?? 'Contributors'}\n\n${context.contributors.map((author) => `- ${author}`).join('\n')}`;
+}
+
+export function linksBlock(context: TemplateContext, config: LinksConfig | undefined): string | undefined {
+  if (!context.enhanced?.categories?.length) {
+    return undefined;
+  }
+  const links = resolveLinks(context.entries, config);
+  return links.length > 0
+    ? `### ${config?.title ?? 'Links'}\n\n${links.map((link) => `- [${link.label}](${link.url})`).join('\n')}`
+    : undefined;
+}
+
 export function formatVersion(context: TemplateContext, options?: FormatVersionOptions): string {
   const refs = options?.refs ?? 'link';
 
@@ -159,7 +185,6 @@ export function formatVersion(context: TemplateContext, options?: FormatVersionO
     blocks.push(context.enhanced.summary);
   }
 
-  const categories = context.enhanced?.categories;
   for (const section of versionSections(context, options?.categoryOrder)) {
     blocks.push(
       `### ${section.label}`,
@@ -167,14 +192,9 @@ export function formatVersion(context: TemplateContext, options?: FormatVersionO
     );
   }
 
-  if (categories && categories.length > 0) {
-    const links = resolveLinks(context.entries, options?.links);
-    if (links.length > 0) {
-      blocks.push(
-        `### ${options?.links?.title ?? 'Links'}`,
-        links.map((link) => `- [${link.label}](${link.url})`).join('\n'),
-      );
-    }
+  const links = linksBlock(context, options?.links);
+  if (links) {
+    blocks.push(links);
   }
 
   const shared = sharedPackageBlock(context, refs);

@@ -647,6 +647,39 @@ export const LLMConfigSchema = LLMConfigBaseSchema.superRefine((cfg, ctx) => {
   }
 });
 
+// biome-ignore lint/suspicious/noTemplateCurlyInString: intentional template-placeholder syntax
+const DEFAULT_CONTRIBUTOR_THANKS_TEXT = ', thank you ${author}';
+
+export const ContributorsConfigSchema = z.strictObject({
+  thanks: z
+    .union([
+      z.literal(false).describe('Set to false to disable per-entry thanks.'),
+      z.strictObject({
+        text: z.string().optional().describe(
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
+          "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'.",
+        ),
+      }),
+    ])
+    .default({ text: DEFAULT_CONTRIBUTOR_THANKS_TEXT })
+    .describe('Thank each non-maintainer PR author on their entry line. Enabled by default when contributors is set.'),
+  list: z
+    .union([
+      z.literal(false).describe('Set to false to disable the contributors section.'),
+      z.strictObject({
+        title: z.string().optional().describe('Contributors section heading. Default: Contributors.'),
+      }),
+    ])
+    .default({ title: 'Contributors' })
+    .describe('List every credited PR author once, maintainers included. Enabled by default when contributors is set.'),
+  exclude: z
+    .array(z.string())
+    .default([])
+    .describe(
+      'PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded.',
+    ),
+});
+
 export const ReleaseNotesConfigSchema = z
   .strictObject({
     file: ReleaseNotesFileConfigSchema.optional().describe(
@@ -693,6 +726,9 @@ export const ReleaseNotesConfigSchema = z
       .describe(
         'First-release placeholder intro, shown when a package has no prior version (previousVersion is null). Default-on with a factual line; set to false to disable.',
       ),
+    contributors: ContributorsConfigSchema.optional().describe(
+      'Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.',
+    ),
   })
   .describe('Release notes configuration');
 
@@ -984,6 +1020,7 @@ export type VerifyConfig = z.infer<typeof VerifyConfigSchema>;
 export type PublishConfig = z.infer<typeof PublishConfigSchema>;
 export type LocationMode = z.infer<typeof LocationModeSchema>;
 export type ChangelogConfig = z.infer<typeof ChangelogConfigSchema>;
+export type ContributorsConfig = z.infer<typeof ContributorsConfigSchema>;
 export type ReleaseNotesConfig = z.infer<typeof ReleaseNotesConfigSchema>;
 export type LLMConfig = z.infer<typeof LLMConfigSchema>;
 export type LLMCategory = z.infer<typeof LLMCategorySchema>;

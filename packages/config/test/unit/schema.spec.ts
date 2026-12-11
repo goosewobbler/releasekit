@@ -488,6 +488,28 @@ describe('NotesConfigSchema', () => {
       './templates/release.liquid',
     );
   });
+
+  it('should enable both contributor outputs with their defaults for an empty block', () => {
+    const result = NotesConfigSchema.parse({ releaseNotes: { contributors: {} } });
+
+    expect(result.releaseNotes).toMatchObject({
+      contributors: {
+        thanks: { text: ', thank you ${author}' },
+        list: { title: 'Contributors' },
+        exclude: [],
+      },
+    });
+  });
+
+  it('should allow contributor thanks and list to be disabled independently', () => {
+    const result = NotesConfigSchema.parse({
+      releaseNotes: { contributors: { thanks: false, list: false, exclude: ['dependabot*'] } },
+    });
+
+    expect(result.releaseNotes).toMatchObject({
+      contributors: { thanks: false, list: false, exclude: ['dependabot*'] },
+    });
+  });
 });
 
 describe('CIConfigSchema', () => {

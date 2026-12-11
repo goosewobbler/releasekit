@@ -127,7 +127,9 @@ describe('FakeForge', () => {
 
   it('should return seeded issue/PR details and sensible defaults', async () => {
     const forge = createFakeForge({
-      issues: { 7: { body: 'ib', title: 'it', labels: ['l'], isPullRequest: true } },
+      issues: {
+        7: { body: 'ib', title: 'it', labels: ['l'], isPullRequest: true, authorAssociation: 'MEMBER' },
+      },
       pullRequests: { 7: { body: 'pb', labels: ['p'], headRef: 'release/next' } },
     });
     expect(await forge.getIssue(7)).toEqual({
@@ -137,6 +139,7 @@ describe('FakeForge', () => {
       isPullRequest: true,
       state: 'open',
       author: FAKE_BOT,
+      authorAssociation: 'MEMBER',
     });
     expect(await forge.getPullRequest(7)).toEqual({ body: 'pb', labels: ['p'], headRef: 'release/next' });
     expect(await forge.getIssue(404)).toEqual({

@@ -15,7 +15,7 @@ import {
 } from '@releasekit/core';
 import { parseVersionOutput } from '../input/version-output.js';
 import { withContentHashCache } from '../llm/cache.js';
-import { fetchPullRequestContext, parseIssueNumbers, resolveGitHubToken } from '../llm/context/prFetcher.js';
+import { fetchPullRequestContext, resolveGitHubToken } from '../llm/context/prFetcher.js';
 import { LLM_DEFAULTS } from '../llm/defaults.js';
 import { fetchExamples } from '../llm/examples/fetcher.js';
 import type { Example, LLMProvider } from '../llm/index.js';
@@ -27,8 +27,10 @@ import { enhanceAndCategorize } from '../llm/tasks/enhance-and-categorize.js';
 import { generateReleaseNotes } from '../llm/tasks/release-notes.js';
 import { summarizeEntries } from '../llm/tasks/summarize.js';
 import {
+  contributorsBlock,
   type FormatVersionOptions,
   formatVersion,
+  linksBlock,
   renderMarkdown,
   sharedPackageBlock,
   versionSections,
@@ -38,6 +40,7 @@ import { nestsReleaseNotes, writeVersionedNotes } from '../output/versioned.js';
 import { renderTemplate } from '../templates/loader.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { withRetry } from '../utils/retry.js';
+import { ownPrNumber, releaseEntries, withContributors } from './contributors.js';
 import type {
   ChangelogEntry,
   ChangelogInput,
@@ -56,10 +59,6 @@ import type {
   TemplateSection,
   TemplateVersion,
 } from './types.js';
-
-function ownPrNumber(entry: ChangelogEntry): number | undefined {
-  return entry.prNumber ? parseIssueNumbers([entry.prNumber])[0] : undefined;
-}
 
 /**
  * For dash-format compound tags (e.g. "scope-pkg-1.2.3" or "scope-pkg-1.2.3-next.1"),
@@ -333,7 +332,9 @@ async function processWithLLM(
     }
   }
 
-  if (tasks.summarize) {
+  const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);
+
+  if (tasks.summarize && hasNotesContent) {
     try {
       info('Summarizing entries with LLM...');
       enhanced.summary = await summarizeEntries(provider, entries, llmContext);
@@ -348,7 +349,7 @@ async function processWithLLM(
     }
   }
 
-  if (tasks.releaseNotes) {
+  if (tasks.releaseNotes && hasNotesContent) {
     try {
       info('Generating release notes with LLM...');
       enhanced.releaseNotes = await generateReleaseNotes(provider, entries, llmContext);
@@ -370,6 +371,16 @@ async function processWithLLM(
 }
 
 // Never the changelog document - release notes aren't a changelog.
+function withoutThanks(ctx: TemplateContext): TemplateContext {
+  const strip = (entries: ChangelogEntry[]): ChangelogEntry[] =>
+    entries.map(({ descriptionSuffix: _thanks, ...entry }) => entry);
+  return {
+    ...ctx,
+    sharedEntries: ctx.sharedEntries && strip(ctx.sharedEntries),
+    bundled: ctx.bundled?.map((pkg) => ({ ...pkg, entries: strip(pkg.entries) })),
+  };
+}
+
 function renderReleaseNotes(
   ctx: TemplateContext,
   output: 'file' | 'release',
@@ -388,10 +399,20 @@ function renderReleaseNotes(
   }
   const refs = fmtOpts.refs ?? 'link';
   const prose = ctx.enhanced?.releaseNotes;
-  const own = prose ? [prose.trimEnd(), sharedPackageBlock(ctx, refs)] : [formatVersion(ctx, fmtOpts).trimEnd()];
-  const blocks = [...own, ...renderBundledBlocks(ctx.bundled ?? [], 3, refs, ctx.repoUrl)].filter(
-    (block): block is string => !!block,
-  );
+  const contributors = contributorsBlock(ctx, releaseNotesConfig.contributors);
+  const contentFmtOpts = contributors ? { ...fmtOpts, links: undefined } : fmtOpts;
+  // The prose can't thank anyone inline, so the sections beside it leave thanks to the list too.
+  const beside = prose ? withoutThanks(ctx) : ctx;
+  const own = prose
+    ? [prose.trimEnd(), sharedPackageBlock(beside, refs)]
+    : [formatVersion(ctx, contentFmtOpts).trimEnd()];
+  const links = contributors && !prose ? linksBlock(ctx, fmtOpts.links) : undefined;
+  const blocks = [
+    ...own,
+    ...renderBundledBlocks(beside.bundled ?? [], 3, refs, ctx.repoUrl),
+    contributors,
+    links,
+  ].filter((block): block is string => !!block);
   return prose && blocks.length === 1 ? prose : `${blocks.join('\n\n')}\n`;
 }
 
@@ -440,71 +461,10 @@ export async function runPipeline(
     config.releaseNotes === false || config.releaseNotes === undefined ? undefined : config.releaseNotes;
 
   const llmConfig = releaseNotesConfig?.llm;
-  if (llmConfig && runsLlmTasks(llmConfig, pipelineOptions?.skipReleaseNotes)) {
+  const llmTasksEnabled = llmConfig ? runsLlmTasks(llmConfig, pipelineOptions?.skipReleaseNotes) : false;
+  if (llmConfig && llmTasksEnabled) {
     assertLlmModel(llmConfig);
     info('Processing with LLM enhancement');
-
-    const examplesCount = llmConfig.examples ?? 3;
-    const repoUrl = releaseNotesContexts[0]?.repoUrl ?? input.metadata?.repoUrl;
-    const ownerRepo = repoUrl ? parseGitHubOwnerRepo(repoUrl) : null;
-    const examplesByPackage = new Map<string, Example[]>();
-
-    if (examplesCount > 0 && ownerRepo) {
-      await Promise.all(
-        releaseNotesContexts.map(async (ctx) => {
-          const examples = await fetchExamples({
-            owner: ownerRepo.owner,
-            repo: ownerRepo.repo,
-            packageName: ctx.packageName,
-            count: examplesCount,
-            isMonorepo: input.packages.length > 1,
-          });
-          examplesByPackage.set(ctx.packageName, examples);
-          if (examples.length > 0) {
-            debug(`Loaded ${examples.length} example(s) for ${ctx.packageName}`);
-          }
-        }),
-      );
-    }
-
-    const prCache = new Map<number, PRContext | null>();
-    const pullRequestsEnabled = llmConfig.context?.pullRequests !== false;
-    if (pullRequestsEnabled && ownerRepo) {
-      // Only the entry's own PR: a PR its body names describes a different change.
-      const allPrNumbers = [
-        ...new Set(releaseNotesContexts.flatMap((ctx) => ctx.entries.flatMap((e) => ownPrNumber(e) ?? []))),
-      ];
-
-      if (allPrNumbers.length > 0) {
-        const token = resolveGitHubToken();
-        if (!token) {
-          warn('No GitHub token available — skipping PR context fetch (set GITHUB_TOKEN to enable)');
-        } else {
-          debug(`Fetching PR context for ${allPrNumbers.length} PR(s)`);
-          await fetchPullRequestContext(ownerRepo.owner, ownerRepo.repo, allPrNumbers, token, prCache);
-          debug(`Loaded PR context for ${prCache.size} PR(s)`);
-        }
-      }
-    }
-
-    if (prCache.size > 0) {
-      releaseNotesContexts = releaseNotesContexts.map((ctx) => ({
-        ...ctx,
-        entries: ctx.entries.map((entry) => {
-          const number = ownPrNumber(entry);
-          const pr = number === undefined ? undefined : prCache.get(number);
-          return pr ? { ...entry, context: { prs: [pr] } } : entry;
-        }),
-      }));
-    }
-
-    const allPackageNames = input.packages.map((p) => p.packageName);
-    // Bound cross-package fan-out with the same `concurrency` knob used within a package, so a large
-    // monorepo doesn't open one in-flight LLM request per package all at once and trip rate limits.
-    const concurrency = llmConfig.concurrency ?? LLM_DEFAULTS.concurrency;
-    releaseNotesContexts = await mapWithConcurrency(releaseNotesContexts, concurrency, (ctx) =>
-      processWithLLM(ctx, llmConfig, examplesByPackage.get(ctx.packageName) ?? [], allPackageNames),
-    );
   }
 
   const sharedEntries = input.sharedEntries ?? [];
@@ -525,6 +485,89 @@ export async function runPipeline(
     return { ...ctx, entries, bundled };
   };
   releaseNotesContexts = releaseNotesContexts.map(withShared).map(withBundled);
+
+  const contributorsConfig = pipelineOptions?.skipReleaseNotes ? undefined : releaseNotesConfig?.contributors;
+  const pullRequestsEnabled = Boolean(llmConfig && llmTasksEnabled && llmConfig.context?.pullRequests !== false);
+  const prCache = new Map<number, PRContext | null>();
+  const repoUrl = releaseNotesContexts[0]?.repoUrl ?? input.metadata?.repoUrl;
+  const ownerRepo = repoUrl ? parseGitHubOwnerRepo(repoUrl) : null;
+  // Only an entry's own PR describes its change; a PR named by a closing ref is a different change.
+  const contextPrNumbers = pullRequestsEnabled
+    ? releaseNotesContexts.flatMap((ctx) => ctx.entries.flatMap((entry) => ownPrNumber(entry) ?? []))
+    : [];
+  const contributorPrNumbers = contributorsConfig
+    ? releaseNotesContexts.flatMap((ctx) => releaseEntries(ctx).flatMap((entry) => ownPrNumber(entry) ?? []))
+    : [];
+  const allPrNumbers = [...new Set([...contextPrNumbers, ...contributorPrNumbers])];
+
+  if (contributorsConfig && !ownerRepo && contributorPrNumbers.length > 0) {
+    warn('Contributors need a GitHub repository URL — rendering no credits');
+  }
+
+  if (ownerRepo && allPrNumbers.length > 0) {
+    const token = resolveGitHubToken();
+    if (!token) {
+      if (pullRequestsEnabled && contributorsConfig) {
+        warn('No GitHub token available — skipping PR context and contributor fetch (set GITHUB_TOKEN to enable)');
+      } else if (contributorsConfig) {
+        warn('No GitHub token available — skipping contributor fetch (set GITHUB_TOKEN to enable)');
+      } else {
+        warn('No GitHub token available — skipping PR context fetch (set GITHUB_TOKEN to enable)');
+      }
+    } else {
+      debug(`Fetching ${allPrNumbers.length} PR(s)`);
+      await fetchPullRequestContext(ownerRepo.owner, ownerRepo.repo, allPrNumbers, token, prCache);
+      debug(`Loaded data for ${prCache.size} PR(s)`);
+    }
+  }
+
+  if (contributorsConfig) {
+    releaseNotesContexts = releaseNotesContexts.map((ctx) => withContributors(ctx, prCache, contributorsConfig));
+  }
+
+  if (pullRequestsEnabled && prCache.size > 0) {
+    releaseNotesContexts = releaseNotesContexts.map((ctx) => ({
+      ...ctx,
+      entries: ctx.entries.map((entry) => {
+        const number = ownPrNumber(entry);
+        const pr = number === undefined ? undefined : prCache.get(number);
+        return pr ? { ...entry, context: { prs: [pr] } } : entry;
+      }),
+    }));
+  }
+
+  if (llmConfig && llmTasksEnabled) {
+    // Narrows `model` for this block; the check above already ran before any fetch.
+    assertLlmModel(llmConfig);
+    const examplesCount = llmConfig.examples ?? 3;
+    const examplesByPackage = new Map<string, Example[]>();
+
+    if (examplesCount > 0 && ownerRepo) {
+      await Promise.all(
+        releaseNotesContexts.map(async (ctx) => {
+          const examples = await fetchExamples({
+            owner: ownerRepo.owner,
+            repo: ownerRepo.repo,
+            packageName: ctx.packageName,
+            count: examplesCount,
+            isMonorepo: input.packages.length > 1,
+          });
+          examplesByPackage.set(ctx.packageName, examples);
+          if (examples.length > 0) {
+            debug(`Loaded ${examples.length} example(s) for ${ctx.packageName}`);
+          }
+        }),
+      );
+    }
+
+    const allPackageNames = input.packages.map((p) => p.packageName);
+    // Bound cross-package fan-out with the same `concurrency` knob used within a package, so a large
+    // monorepo doesn't open one in-flight LLM request per package all at once and trip rate limits.
+    const concurrency = llmConfig.concurrency ?? LLM_DEFAULTS.concurrency;
+    releaseNotesContexts = await mapWithConcurrency(releaseNotesContexts, concurrency, (ctx) =>
+      processWithLLM(ctx, llmConfig, examplesByPackage.get(ctx.packageName) ?? [], allPackageNames),
+    );
+  }
 
   const files: string[] = [];
 

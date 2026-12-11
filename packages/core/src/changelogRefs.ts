@@ -140,6 +140,9 @@ export function removeDescriptionRefs(text: string, refs: Array<string | undefin
     .trim();
 }
 
+/** A private-use character that marks where a trusted suffix goes while the rest of the line is escaped. */
+const SUFFIX_SLOT = '\uE000';
+
 export interface ChangelogEntryLineInput {
   description: string;
   scope?: string;
@@ -147,6 +150,8 @@ export interface ChangelogEntryLineInput {
   leadIn?: string;
   issueIds?: string[];
   prNumber?: string;
+  /** Trusted Markdown between the description and refs, used for contributor thanks in release notes. */
+  descriptionSuffix?: string;
 }
 
 /** A breaking entry gets no marker here: every surface lists it under the Breaking section. */
@@ -164,8 +169,16 @@ export function renderChangelogEntryLine(
   );
   const label = entry.leadIn || entry.scope;
   const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumber);
-  const line = `- ${label ? `**${label}**: ` : ''}${description}${refs ? ` ${refs}` : ''}${suffix}`;
-  // Last, over the whole line: a backtick in the label can pair with one in the description, and removing a ref can
-  // join the halves of a split opener.
-  return escapeCommentOpeners(escapeChangelogMentions(line));
+  const descriptionLine = `- ${label ? `**${label}**: ` : ''}${description}`;
+  const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
+  const credited = entry.descriptionSuffix;
+  // The trusted suffix is held out of mention escaping so a backtick can still pair across it, and it follows the
+  // description's words rather than its closing full stop.
+  const line = credited
+    ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/(?<!\.)\.$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
+    : `${descriptionLine}${ending}`;
+  const escaped = escapeChangelogMentions(line);
+  // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
+  // removing a ref or a suffix edge can join the halves of a split opener.
+  return escapeCommentOpeners(credited ? escaped.replace(SUFFIX_SLOT, () => credited) : escaped);
 }
