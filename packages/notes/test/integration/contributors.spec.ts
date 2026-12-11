@@ -178,6 +178,14 @@ describe('notes CLI contributors', () => {
     expect(getIssue).toHaveBeenCalledTimes(5);
   });
 
+  it('should read an exclude pattern as a literal login glob, not a negation', async () => {
+    seedPrs([{ number: 1, login: 'bob' }]);
+
+    const notes = await generate([entry('A fix', 1)], { exclude: ['!alice'] });
+
+    expect(notes).toContain('A fix, thank you @bob');
+  });
+
   it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])('should list but not thank a %s author', async (association) => {
     seedPrs([{ number: 1, login: 'maintainer', association }]);
 

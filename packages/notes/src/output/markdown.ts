@@ -122,7 +122,6 @@ export interface FormatVersionOptions {
   links?: LinksConfig;
   firstRelease?: FirstReleaseConfig | false;
   refs?: ChangelogRefsMode;
-  contributors?: ContributorsConfig;
 }
 
 /** Shared with the template context, so templates group entries as this renderer does. */
@@ -193,21 +192,13 @@ export function formatVersion(context: TemplateContext, options?: FormatVersionO
     );
   }
 
-  const contributors = contributorsBlock(context, options?.contributors);
-  const shared = sharedPackageBlock(context, refs);
-  if (shared && contributors) {
-    blocks.push(shared);
-  }
-  if (contributors) {
-    blocks.push(contributors);
-  }
-
   const links = linksBlock(context, options?.links);
   if (links) {
     blocks.push(links);
   }
 
-  if (shared && !contributors) {
+  const shared = sharedPackageBlock(context, refs);
+  if (shared) {
     blocks.push(shared);
   }
 

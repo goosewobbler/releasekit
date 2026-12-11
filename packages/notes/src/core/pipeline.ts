@@ -377,11 +377,10 @@ function renderReleaseNotes(
   releaseNotesConfig: ReleaseNotesConfig,
   fmtOpts: FormatVersionOptions,
 ): string {
-  const releaseFmtOpts = { ...fmtOpts, contributors: releaseNotesConfig.contributors };
   if (releaseNotesConfig.templates?.path) {
     const templatePath = path.resolve(releaseNotesConfig.templates.path);
     const docCtx = {
-      ...createDocumentContext([ctx], ctx.repoUrl ?? undefined, releaseFmtOpts),
+      ...createDocumentContext([ctx], ctx.repoUrl ?? undefined, fmtOpts),
       perPackage: true,
       output,
     };
@@ -391,9 +390,7 @@ function renderReleaseNotes(
   const refs = fmtOpts.refs ?? 'link';
   const prose = ctx.enhanced?.releaseNotes;
   const contributors = contributorsBlock(ctx, releaseNotesConfig.contributors);
-  const contentFmtOpts = contributors
-    ? { ...releaseFmtOpts, contributors: undefined, links: undefined }
-    : releaseFmtOpts;
+  const contentFmtOpts = contributors ? { ...fmtOpts, links: undefined } : fmtOpts;
   const own = prose ? [prose.trimEnd(), sharedPackageBlock(ctx, refs)] : [formatVersion(ctx, contentFmtOpts).trimEnd()];
   const links = contributors && !prose ? linksBlock(ctx, fmtOpts.links) : undefined;
   const blocks = [...own, ...renderBundledBlocks(ctx.bundled ?? [], 3, refs, ctx.repoUrl), contributors, links].filter(
@@ -486,7 +483,7 @@ export async function runPipeline(
     : [];
   const allPrNumbers = [...new Set([...contextPrNumbers, ...contributorPrNumbers])];
 
-  if (contributorsConfig && !ownerRepo) {
+  if (contributorsConfig && !ownerRepo && contributorPrNumbers.length > 0) {
     warn('Contributors need a GitHub repository URL — rendering no credits');
   }
 
