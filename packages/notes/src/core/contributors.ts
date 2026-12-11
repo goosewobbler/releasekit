@@ -11,7 +11,7 @@ export function ownPrNumber(entry: ChangelogEntry): number | undefined {
 }
 
 function isExcluded(login: string, patterns: string[]): boolean {
-  return patterns.some((pattern) => minimatch(login, pattern, { nocase: true }));
+  return patterns.some((pattern) => minimatch(login, pattern, { nocase: true, nonegate: true, nocomment: true }));
 }
 
 function creditFor(

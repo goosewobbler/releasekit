@@ -290,9 +290,18 @@ describe('renderChangelogEntryLine', () => {
     expect(line({ ...entry, descriptionSuffix: suffix })).toBe(line(entry).replace(' (\\#12)', `${suffix} (\\#12)`));
   });
 
-  it('should put a description suffix after the description without its closing punctuation', () => {
+  it('should put a description suffix after the description without its closing full stop', () => {
     expect(line({ description: 'Fixed the parser.', issueIds: ['#12'], descriptionSuffix: ', thank you @hubot' })).toBe(
       '- Fixed the parser, thank you @hubot (\\#12)',
+    );
+  });
+
+  it('should keep other closing punctuation before a description suffix', () => {
+    expect(line({ description: 'Add Node 22!', descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Add Node 22!, thank you @hubot',
+    );
+    expect(line({ description: 'Handle foo...', descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Handle foo..., thank you @hubot',
     );
   });
 

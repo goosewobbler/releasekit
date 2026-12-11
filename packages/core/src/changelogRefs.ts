@@ -173,9 +173,9 @@ export function renderChangelogEntryLine(
   const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
   const credited = entry.descriptionSuffix;
   // The trusted suffix is held out of mention escaping so a backtick can still pair across it, and it follows the
-  // description's words rather than its closing punctuation.
+  // description's words rather than its closing full stop.
   const line = credited
-    ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/[.!?,;:]+$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
+    ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/(?<!\.)\.$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
     : `${descriptionLine}${ending}`;
   const escaped = escapeChangelogMentions(line);
   // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
