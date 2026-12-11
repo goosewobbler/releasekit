@@ -371,6 +371,16 @@ async function processWithLLM(
 }
 
 // Never the changelog document - release notes aren't a changelog.
+function withoutThanks(ctx: TemplateContext): TemplateContext {
+  const strip = (entries: ChangelogEntry[]): ChangelogEntry[] =>
+    entries.map(({ descriptionSuffix: _thanks, ...entry }) => entry);
+  return {
+    ...ctx,
+    sharedEntries: ctx.sharedEntries && strip(ctx.sharedEntries),
+    bundled: ctx.bundled?.map((pkg) => ({ ...pkg, entries: strip(pkg.entries) })),
+  };
+}
+
 function renderReleaseNotes(
   ctx: TemplateContext,
   output: 'file' | 'release',
@@ -391,11 +401,18 @@ function renderReleaseNotes(
   const prose = ctx.enhanced?.releaseNotes;
   const contributors = contributorsBlock(ctx, releaseNotesConfig.contributors);
   const contentFmtOpts = contributors ? { ...fmtOpts, links: undefined } : fmtOpts;
-  const own = prose ? [prose.trimEnd(), sharedPackageBlock(ctx, refs)] : [formatVersion(ctx, contentFmtOpts).trimEnd()];
+  // The prose can't thank anyone inline, so the sections beside it leave thanks to the list too.
+  const beside = prose ? withoutThanks(ctx) : ctx;
+  const own = prose
+    ? [prose.trimEnd(), sharedPackageBlock(beside, refs)]
+    : [formatVersion(ctx, contentFmtOpts).trimEnd()];
   const links = contributors && !prose ? linksBlock(ctx, fmtOpts.links) : undefined;
-  const blocks = [...own, ...renderBundledBlocks(ctx.bundled ?? [], 3, refs, ctx.repoUrl), contributors, links].filter(
-    (block): block is string => !!block,
-  );
+  const blocks = [
+    ...own,
+    ...renderBundledBlocks(beside.bundled ?? [], 3, refs, ctx.repoUrl),
+    contributors,
+    links,
+  ].filter((block): block is string => !!block);
   return prose && blocks.length === 1 ? prose : `${blocks.join('\n\n')}\n`;
 }
 

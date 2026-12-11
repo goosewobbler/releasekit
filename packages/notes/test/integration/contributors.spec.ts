@@ -367,6 +367,9 @@ describe('notes CLI contributors', () => {
 
     expect(notes.indexOf('Generated release prose.')).toBeLessThan(notes.indexOf('### lib 1.0.1'));
     expect(notes.indexOf('### lib 1.0.1')).toBeLessThan(notes.indexOf('### Contributors'));
+    expect(notes).toContain('- Bundled fix (PR [#2]');
+    expect(notes).not.toContain('thank you');
+    expect(notes).toContain('### Contributors\n\n- @alice\n- @bundler');
   });
 
   it('should expose authors and contributors to custom templates', async () => {
