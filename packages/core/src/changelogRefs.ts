@@ -140,6 +140,9 @@ export function removeDescriptionRefs(text: string, refs: Array<string | undefin
     .trim();
 }
 
+/** A private-use character that marks where a trusted suffix goes while the rest of the line is escaped. */
+const SUFFIX_SLOT = '\uE000';
+
 export interface ChangelogEntryLineInput {
   description: string;
   scope?: string;
@@ -168,12 +171,13 @@ export function renderChangelogEntryLine(
   const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumber);
   const descriptionLine = `- ${label ? `**${label}**: ` : ''}${description}`;
   const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
-  if (entry.descriptionSuffix) {
-    const line = `${escapeChangelogMentions(descriptionLine)}${entry.descriptionSuffix}${escapeChangelogMentions(ending)}`;
-    return escapeCommentOpeners(line);
-  }
-  const line = `${descriptionLine}${ending}`;
-  // Last, over the whole line: a backtick in the label can pair with one in the description, and removing a ref can
-  // join the halves of a split opener.
-  return escapeCommentOpeners(escapeChangelogMentions(line));
+  // The trusted suffix is held out of mention escaping so a backtick can still pair across it.
+  const slot = entry.descriptionSuffix ? SUFFIX_SLOT : '';
+  const line = `${descriptionLine.replaceAll(SUFFIX_SLOT, '')}${slot}${ending.replaceAll(SUFFIX_SLOT, '')}`;
+  const escaped = escapeChangelogMentions(line);
+  // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
+  // removing a ref or a suffix edge can join the halves of a split opener.
+  return escapeCommentOpeners(
+    entry.descriptionSuffix ? escaped.replace(SUFFIX_SLOT, () => entry.descriptionSuffix as string) : escaped,
+  );
 }
