@@ -1,9 +1,15 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { warn } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Config, processInput } from '../../src/index.js';
 import type { CompleteResult, LLMMessage } from '../../src/llm/messages.js';
+
+vi.mock('@releasekit/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@releasekit/core')>()),
+  warn: vi.fn(),
+}));
 
 vi.mock('../../src/llm/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/llm/index.js')>();
@@ -114,7 +120,7 @@ describe('Bundled release notes', () => {
             model: 'stub',
             examples: 0,
             context: { pullRequests: false },
-            tasks: { releaseNotes: true },
+            tasks: { releaseNotes: true, summarize: true },
           },
         },
       },
@@ -123,6 +129,7 @@ describe('Bundled release notes', () => {
 
     expect(result.releaseNotes?.app).not.toContain('No notable changes in this release');
     expect(result.releaseNotes?.app).toContain(BUNDLED);
+    expect(vi.mocked(warn)).not.toHaveBeenCalledWith(expect.stringContaining('Summary generation'));
   });
 
   it('should follow the LLM prose', async () => {

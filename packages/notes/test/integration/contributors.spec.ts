@@ -225,6 +225,22 @@ describe('notes CLI contributors', () => {
     expect(getIssue).not.toHaveBeenCalled();
   });
 
+  it('should warn and render no credits without a GitHub repository URL', async () => {
+    const forge = seedPrs([{ number: 1, login: 'alice' }]);
+    const getIssue = vi.spyOn(forge, 'getIssue');
+    const input = versionOutput([entry('A fix', 1)]);
+    const changelog = input.changelogs[0];
+    if (!changelog) {
+      throw new Error('expected the changelog');
+    }
+
+    const notes = await generate([], {}, {}, { ...input, changelogs: [{ ...changelog, repoUrl: null }] });
+
+    expect(notes).not.toContain('@alice');
+    expect(vi.mocked(warn)).toHaveBeenCalledWith(expect.stringContaining('GitHub repository URL'));
+    expect(getIssue).not.toHaveBeenCalled();
+  });
+
   it('should share each PR lookup with LLM context', async () => {
     const forge = seedPrs([{ number: 1, login: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');

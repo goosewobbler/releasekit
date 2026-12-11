@@ -15,7 +15,7 @@ import {
 } from '@releasekit/core';
 import { parseVersionOutput } from '../input/version-output.js';
 import { withContentHashCache } from '../llm/cache.js';
-import { fetchPullRequestContext, parseIssueNumbers, resolveGitHubToken } from '../llm/context/prFetcher.js';
+import { fetchPullRequestContext, resolveGitHubToken } from '../llm/context/prFetcher.js';
 import { LLM_DEFAULTS } from '../llm/defaults.js';
 import { fetchExamples } from '../llm/examples/fetcher.js';
 import type { Example, LLMProvider } from '../llm/index.js';
@@ -40,7 +40,7 @@ import { nestsReleaseNotes, writeVersionedNotes } from '../output/versioned.js';
 import { renderTemplate } from '../templates/loader.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { withRetry } from '../utils/retry.js';
-import { releaseEntries, withContributors } from './contributors.js';
+import { ownPrNumber, releaseEntries, withContributors } from './contributors.js';
 import type {
   ChangelogEntry,
   ChangelogInput,
@@ -59,10 +59,6 @@ import type {
   TemplateSection,
   TemplateVersion,
 } from './types.js';
-
-function ownPrNumber(entry: ChangelogEntry): number | undefined {
-  return entry.prNumber ? parseIssueNumbers([entry.prNumber])[0] : undefined;
-}
 
 /**
  * For dash-format compound tags (e.g. "scope-pkg-1.2.3" or "scope-pkg-1.2.3-next.1"),
@@ -336,7 +332,9 @@ async function processWithLLM(
     }
   }
 
-  if (tasks.summarize) {
+  const hasNotesContent = entries.length > 0 || !context.bundled?.length;
+
+  if (tasks.summarize && hasNotesContent) {
     try {
       info('Summarizing entries with LLM...');
       enhanced.summary = await summarizeEntries(provider, entries, llmContext);
@@ -351,7 +349,7 @@ async function processWithLLM(
     }
   }
 
-  if (tasks.releaseNotes && (entries.length > 0 || !context.bundled?.length)) {
+  if (tasks.releaseNotes && hasNotesContent) {
     try {
       info('Generating release notes with LLM...');
       enhanced.releaseNotes = await generateReleaseNotes(provider, entries, llmContext);
@@ -488,6 +486,10 @@ export async function runPipeline(
     : [];
   const allPrNumbers = [...new Set([...contextPrNumbers, ...contributorPrNumbers])];
 
+  if (contributorsConfig && !ownerRepo) {
+    warn('Contributors need a GitHub repository URL — rendering no credits');
+  }
+
   if (ownerRepo && allPrNumbers.length > 0) {
     const token = resolveGitHubToken();
     if (!token) {
@@ -521,6 +523,7 @@ export async function runPipeline(
   }
 
   if (llmConfig && llmTasksEnabled) {
+    // Narrows `model` for this block; the check above already ran before any fetch.
     assertLlmModel(llmConfig);
     const examplesCount = llmConfig.examples ?? 3;
     const examplesByPackage = new Map<string, Example[]>();

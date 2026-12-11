@@ -283,6 +283,13 @@ describe('renderChangelogEntryLine', () => {
     );
   });
 
+  it('should escape a credited entry exactly as it escapes the same entry without the suffix', () => {
+    const entry = { description: 'use `foo and @octocat', scope: 'a`b', issueIds: ['#12'] };
+    const suffix = ', thank you @hubot';
+
+    expect(line({ ...entry, descriptionSuffix: suffix })).toBe(line(entry).replace(' (\\#12)', `${suffix} (\\#12)`));
+  });
+
   describe('comment openers', () => {
     it('should escape one in the description, scope and lead-in', () => {
       expect(line({ description: 'handle <!-- in templates', scope: 'a<!--' })).toBe(

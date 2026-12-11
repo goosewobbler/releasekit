@@ -6,7 +6,7 @@ import type { ChangelogEntry, ContributorsConfig, PRContext, TemplateContext } f
 const DEFAULT_THANKS_TEXT = ', thank you ${author}';
 const MAINTAINER_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
-function entryPrNumber(entry: ChangelogEntry): number | undefined {
+export function ownPrNumber(entry: ChangelogEntry): number | undefined {
   return entry.prNumber ? parseIssueNumbers([entry.prNumber])[0] : undefined;
 }
 
@@ -19,7 +19,7 @@ function creditFor(
   cache: ReadonlyMap<number, PRContext | null>,
   exclude: string[],
 ): { login: string; association?: string } | undefined {
-  const number = entryPrNumber(entry);
+  const number = ownPrNumber(entry);
   const pr = number === undefined ? undefined : cache.get(number);
   const login = pr?.author?.login;
   if (!login || pr?.author?.type === 'Bot' || login.toLowerCase().endsWith('[bot]') || isExcluded(login, exclude)) {
