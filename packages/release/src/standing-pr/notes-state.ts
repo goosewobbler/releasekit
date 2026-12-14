@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import type { NotesConfig } from '@releasekit/config';
 import {
   type BundledPackage,
+  escapeChangelogMentions,
   resolvePackageNotes,
   type VersionChangelogEntry,
   type VersionOutput,
   type VersionPackageChangelog,
 } from '@releasekit/core';
-import { renderedRegionText, truncatePackageNotes } from './notes-region.js';
+import { regionNotesText, renderedRegionText } from './notes-region.js';
 
 /** What the update last wrote into a key's notes region, so a later run can tell it from a human edit. */
 export interface NotesRegionState {
@@ -66,7 +67,7 @@ export function regionTextHash(text: string): string {
 }
 
 export function notesRegionState(key: string, notes: string, inputHash: string): NotesRegionState {
-  const truncated = truncatePackageNotes(notes) !== notes;
+  const truncated = regionNotesText(notes) !== escapeChangelogMentions(notes);
   return {
     inputHash,
     renderedHash: regionTextHash(renderedRegionText(key, notes) ?? ''),
