@@ -19,7 +19,9 @@ function output(strategy: VersionOutput['strategy'], names: string[]): VersionOu
   };
 }
 
-function gate(overrides: Partial<MergeGateInput> & { manifest?: Partial<MergeGateInput['manifest']> } = {}) {
+function gate(
+  overrides: Omit<Partial<MergeGateInput>, 'manifest'> & { manifest?: Partial<MergeGateInput['manifest']> } = {},
+) {
   return mergeGate({
     conflicts: [],
     minAge: undefined,
