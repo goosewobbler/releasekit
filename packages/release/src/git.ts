@@ -5,7 +5,6 @@ export async function getHeadCommitMessage(cwd?: string): Promise<string | null>
   return headLog('%s', cwd);
 }
 
-/** The checked-out branch's `origin` tip; null on a detached HEAD, as in a gate-only job. */
 export async function getUpstreamSha(cwd?: string): Promise<string | null> {
   try {
     const git = createGitCli();

@@ -990,7 +990,7 @@ describe('runRelease', () => {
     });
 
     describe('a workflow_run triggered by CI on the default branch', () => {
-      // A merged, then B merged before A's CI finished: GITHUB_SHA is B's merge whichever run triggers.
+      // PR A merged, then PR B merged before A's CI finished, so GITHUB_SHA is B's merge in every run.
       const prA = { number: 1, labels: ['release:immediate'], headRef: 'feat-a' };
       const prB = { number: 2, labels: ['release:immediate', 'bump:major'], headRef: 'feat-b' };
 
