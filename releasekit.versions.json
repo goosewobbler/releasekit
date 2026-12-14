@@ -1,22 +1,22 @@
 {
   "packages/notes": {
     "name": "@releasekit/notes",
-    "version": "0.48.0",
-    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+    "version": "0.48.1",
+    "at": "7b91a5179cc6768c644e20855e2024f9e1f87caf"
   },
   "packages/publish": {
     "name": "@releasekit/publish",
-    "version": "0.48.0",
-    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+    "version": "0.48.1",
+    "at": "7b91a5179cc6768c644e20855e2024f9e1f87caf"
   },
   "packages/release": {
     "name": "@releasekit/release",
-    "version": "0.48.0",
-    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+    "version": "0.48.1",
+    "at": "7b91a5179cc6768c644e20855e2024f9e1f87caf"
   },
   "packages/version": {
     "name": "@releasekit/version",
-    "version": "0.48.0",
-    "at": "6b531df4c95a3cd35e3a2910126a90b2e0c0119c"
+    "version": "0.48.1",
+    "at": "7b91a5179cc6768c644e20855e2024f9e1f87caf"
   }
 }
