@@ -41,7 +41,8 @@ function sameEntry(a: SharedEntry, b: SharedEntry): boolean {
   );
 }
 
-function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
+/** `entries` less those `covered` lists: the same change, not just the same type and description. */
+export function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
   return entries.filter((entry) => !covered.some((coveredEntry) => sameEntry(entry, coveredEntry)));
 }
 

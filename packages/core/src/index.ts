@@ -17,6 +17,7 @@ export {
   resolveBundled,
   sharedPackageEntriesOf,
   unlistedEntries,
+  withoutCovered,
 } from './changelogBlock.js';
 export {
   type ChangelogEntryLineInput,

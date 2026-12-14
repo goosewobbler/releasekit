@@ -2,12 +2,12 @@ import type { Package } from '@manypkg/get-packages';
 import {
   sharedPackageEntriesOf,
   shouldMatchPackageTargets,
-  unlistedEntries,
   type VersionBundledPackage,
   type VersionBundledRelease,
   type VersionChangelogEntry,
   type VersionOutput,
   type WorkspaceDependencyGraph,
+  withoutCovered,
 } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
 import semver from 'semver';
@@ -170,7 +170,7 @@ export async function recordBundledReleases(
         );
         releases.set(key, { packageName: name, version, entries });
       }
-      if (unlistedEntries(releases.get(key)?.entries ?? [], covered).length > 0) {
+      if (withoutCovered(releases.get(key)?.entries ?? [], covered).length > 0) {
         versions.push(version);
       }
     }
@@ -189,7 +189,7 @@ export async function recordBundledReleases(
       const own = thisRun.get(name);
       if (
         own &&
-        unlistedEntries(
+        withoutCovered(
           own.entries.filter((e) => !isPlaceholder(e, own.version)),
           covered,
         ).length > 0

@@ -227,6 +227,29 @@ describe('bundled releases', { timeout: 15_000 }, () => {
     expect(bundled(output)).toEqual({ app: [{ packageName: 'core', versions: ['1.0.1'], sharedPackage: true }] });
   });
 
+  it("should bundle a shared dependency's change that only shares a covered entry's type and description", () => {
+    createRepo(
+      { app: { dependencies: ['core'] }, core: {}, utils: {} },
+      {
+        primaryPackages: ['app'],
+        sharedPackages: ['core'],
+        groups: { svc: { packages: ['app', 'core'], sync: 'fixed' } },
+      },
+    );
+    for (const name of ['app', 'core', 'utils']) {
+      tag(name, '1.0.0');
+    }
+    change('core', 'fix', 'handle empty input');
+    writeFileSync(join(tempDir, 'packages', 'core', 'index.js'), '// handle empty input in utils\n');
+    writeFileSync(join(tempDir, 'packages', 'utils', 'index.js'), '// handle empty input in utils\n');
+    createConventionalCommit(tempDir, 'fix', 'handle empty input', 'utils', false, ['packages/core', 'packages/utils']);
+
+    const output = runVersionJson(tempDir);
+
+    expect(output.sharedEntries?.map((e) => e.description)).toEqual(['handle empty input']);
+    expect(bundled(output)).toEqual({ app: [{ packageName: 'core', versions: ['1.0.1'], sharedPackage: true }] });
+  });
+
   it('should not bundle another primary', () => {
     createRepo({ app: { dependencies: ['cli'] }, cli: {} }, { primaryPackages: ['app', 'cli'] });
     tag('app', '1.0.0');
