@@ -183,6 +183,29 @@ describe('reverted commits', () => {
     expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
   });
 
+  it('should resolve reverts that each name the two before them without running out of memory', () => {
+    tempDir = createWorkspaceRepo('rk-reverts-', {
+      packages: { core: '@test/core' },
+      version: '1.4.2',
+      config: { preset: 'conventionalcommits', sync: true, versionPrefix: 'v' },
+      tags: ['v1.4.2'],
+    });
+    const hashes: string[] = [];
+    for (const message of ['add a flag', 'add an option']) {
+      commitChange('feat', message);
+      hashes.push(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim());
+    }
+    for (let i = 0; i < 60; i++) {
+      const message = `Revert "feat: add an option"\n\nThis reverts commit ${hashes.at(-1)}.\n\nThis reverts commit ${hashes.at(-2)}.`;
+      writeFileSync(join(tempDir, 'packages/core/index.js'), `// revert ${i}\n`);
+      execFileSync('git', ['add', 'packages/core'], { cwd: tempDir });
+      execFileSync('git', ['commit', '-q', '-m', message], { cwd: tempDir });
+      hashes.push(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim());
+    }
+
+    expect(() => runVersionJson(tempDir)).not.toThrow();
+  });
+
   it('should restore every change when a squash of several reverts is reverted', () => {
     tempDir = createWorkspaceRepo('rk-reverts-', {
       packages: { core: '@test/core' },
