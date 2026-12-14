@@ -201,13 +201,14 @@ export function evaluatePR(
   }
 
   const forcesMajor = labels.includes(labelConfig.major) && !labels.includes(labelConfig.graduate);
+  const majorBump = labels.includes(labelConfig.prerelease) ? 'premajor' : 'major';
   return {
     prNumber,
     labels,
     shouldRelease: true,
     // Commits set the bump, as the preview shows, and only bump:major overrides it. Major & prerelease is premajor,
     // which starts a fresh line instead of incrementing the current one.
-    bump: forcesMajor ? (labels.includes(labelConfig.prerelease) ? 'premajor' : 'major') : undefined,
+    bump: forcesMajor ? majorBump : undefined,
     prerelease: (!forcesMajor && labels.includes(labelConfig.prerelease)) || undefined,
     scope,
     target,

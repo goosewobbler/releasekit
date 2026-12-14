@@ -30,14 +30,18 @@ export function graduationOvershoot(
   if (!base) {
     return undefined;
   }
-  const line: Magnitude = base.minor === 0 && base.patch === 0 ? 'major' : base.patch === 0 ? 'minor' : 'patch';
+  let line: Magnitude = 'patch';
+  if (base.patch === 0) {
+    line = base.minor === 0 ? 'major' : 'minor';
+  }
   let needed: Magnitude = 'patch';
   for (const entry of entries) {
     if (entry.synthetic) {
       continue;
     }
     const breaking: Magnitude = base.major === 0 && zeroMajor === 'spec' ? 'minor' : 'major';
-    const magnitude: Magnitude = entry.breaking ? breaking : entry.type === 'added' ? 'minor' : 'patch';
+    const unbroken: Magnitude = entry.type === 'added' ? 'minor' : 'patch';
+    const magnitude = entry.breaking ? breaking : unbroken;
     if (RANK[magnitude] > RANK[needed]) {
       needed = magnitude;
     }

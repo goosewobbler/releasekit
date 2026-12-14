@@ -86,9 +86,11 @@ export async function fetchExamples(options: FetchExamplesOptions): Promise<Exam
 
     const nonDraft = allReleases.filter((r) => !r.draft && !r.prerelease);
     const packageScoped = nonDraft.filter((r) => matchesPackageScoped(r.tagName, packageName));
-    const matching = (
-      packageScoped.length > 0 ? packageScoped : isMonorepo ? [] : nonDraft.filter((r) => matchesBareVersion(r.tagName))
-    ).slice(0, count);
+    let candidates = packageScoped;
+    if (candidates.length === 0 && !isMonorepo) {
+      candidates = nonDraft.filter((r) => matchesBareVersion(r.tagName));
+    }
+    const matching = candidates.slice(0, count);
 
     const latest = matching[0];
     if (!latest) {

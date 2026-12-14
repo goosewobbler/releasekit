@@ -322,9 +322,7 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
     const version = versionMatch?.[1] ?? '';
     const isPreRel =
       config.githubRelease.prerelease === 'auto'
-        ? version
-          ? isPrerelease(version)
-          : false
+        ? Boolean(version) && isPrerelease(version)
         : config.githubRelease.prerelease;
 
     const result: GitHubReleaseResult = {

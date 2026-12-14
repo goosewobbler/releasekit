@@ -93,12 +93,9 @@ export function createReleaseCommand(): Command {
       };
 
       try {
+        const run = opts.draft ? runReleaseDraft : runRelease;
         const result =
-          fromDraftNumber !== undefined
-            ? await publishFromDraft(fromDraftNumber, options)
-            : opts.draft
-              ? await runReleaseDraft(options)
-              : await runRelease(options);
+          fromDraftNumber !== undefined ? await publishFromDraft(fromDraftNumber, options) : await run(options);
 
         const changed = !opts.dryRun && Boolean(result?.versionOutput?.updates?.length);
         emitResult(result, { ...io, changed });
