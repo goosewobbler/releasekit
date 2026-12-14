@@ -102,31 +102,27 @@ interface BundledEntry extends SharedEntry {
 }
 
 /**
- * `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries and entries
- * already covered by the primary's project-wide block are dropped.
+ * `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries, entries already
+ * covered by the primary's project-wide block, and versions left with neither are dropped.
  */
 export function resolveBundled<T extends BundledEntry>(
-  bundled: readonly { packageName: string; versions: readonly string[]; sharedPackage?: boolean }[] | undefined,
+  bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
   releases: readonly { packageName: string; version: string; entries: readonly T[] }[],
   covered: readonly SharedEntry[] = [],
 ): BundledPackage<T>[] {
-  return (bundled ?? []).flatMap(({ packageName, versions, sharedPackage }) => {
-    const exclusions = sharedPackage ? covered : [];
-    const resolved = versions.map((version) => ({
-      version,
-      entries: withoutCovered(
+  return (bundled ?? []).flatMap(({ packageName, versions, shared }) => {
+    const visible = versions.flatMap((version) => {
+      const entries = withoutCovered(
         (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
           (e) => !e.synthetic && e.description !== `Update version to ${version}`,
         ),
-        exclusions,
-      ),
-    }));
-    // Without exclusions, keep the original range endpoints even when an endpoint held only a placeholder.
-    const visible = exclusions.length > 0 ? resolved.filter((release) => release.entries.length > 0) : resolved;
-    const entries = visible.flatMap((release) => release.entries);
+        shared ? covered : [],
+      );
+      return entries.length > 0 ? [{ version, entries }] : [];
+    });
     const first = visible[0];
     const last = visible.at(-1);
-    if (!first || !last || entries.length === 0) {
+    if (!first || !last) {
       return [];
     }
     return [
@@ -134,7 +130,7 @@ export function resolveBundled<T extends BundledEntry>(
         packageName,
         ...(visible.length > 1 ? { firstVersion: first.version } : {}),
         version: last.version,
-        entries,
+        entries: visible.flatMap((release) => release.entries),
       },
     ];
   });

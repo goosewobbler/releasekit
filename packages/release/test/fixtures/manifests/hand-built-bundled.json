@@ -131,7 +131,7 @@
             "versions": [
               "0.21.0"
             ],
-            "sharedPackage": true
+            "shared": true
           }
         ]
       }

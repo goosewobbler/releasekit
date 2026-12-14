@@ -35,7 +35,7 @@ describe('resolveBundled', () => {
   it('should drop covered entries and versions, keeping mixed-scope changes and their actual versions', () => {
     const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
-    const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'], sharedPackage: true }];
+    const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'], shared: true }];
     const releases = [
       { packageName: 'core', version: '1.0.1', entries: [covered, mixed] },
       { packageName: 'core', version: '1.0.2', entries: [covered] },
@@ -52,9 +52,25 @@ describe('resolveBundled', () => {
     expect(resolveBundled(bundled, releases, [covered])).toEqual([
       { packageName: 'core', version: '1.0.1', entries: [mixed] },
     ]);
-    expect(
-      resolveBundled([{ packageName: 'core', versions: ['1.0.2'], sharedPackage: true }], releases, [covered]),
-    ).toEqual([]);
+    expect(resolveBundled([{ packageName: 'core', versions: ['1.0.2'], shared: true }], releases, [covered])).toEqual(
+      [],
+    );
+  });
+
+  it('should drop a version that holds only a placeholder from the range', () => {
+    const fix = { type: 'fix', description: 'Fix utils' };
+    const releases = [
+      { packageName: 'utils', version: '2.0.0', entries: [fix] },
+      {
+        packageName: 'utils',
+        version: '2.0.1',
+        entries: [{ type: 'changed', description: 'Update version to 2.0.1' }],
+      },
+    ];
+
+    expect(resolveBundled([{ packageName: 'utils', versions: ['2.0.0', '2.0.1'] }], releases)).toEqual([
+      { packageName: 'utils', version: '2.0.0', entries: [fix] },
+    ]);
   });
 
   it('should keep distinct entries and never apply shared exclusions to a non-shared bundle', () => {
@@ -76,7 +92,7 @@ describe('resolveBundled', () => {
     };
     const { sharedPackage: _, ...nonShared } = covered;
     const bundled = [
-      { packageName: 'core', versions: ['1.0.1'], sharedPackage: true },
+      { packageName: 'core', versions: ['1.0.1'], shared: true },
       { packageName: 'utils', versions: ['2.0.0'] },
     ];
     const releases = [

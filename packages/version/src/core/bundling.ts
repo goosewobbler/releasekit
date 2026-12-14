@@ -197,7 +197,7 @@ export async function recordBundledReleases(
         versions.push(own.version);
       }
       if (versions.length > 0) {
-        bundled.push({ packageName: name, versions, ...(shared ? { sharedPackage: true } : {}) });
+        bundled.push({ packageName: name, versions, ...(shared ? { shared: true } : {}) });
       }
     }
     if (bundled.length > 0) {

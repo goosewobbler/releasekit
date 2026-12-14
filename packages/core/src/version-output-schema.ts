@@ -22,9 +22,7 @@ export const VersionPackageChangelogSchema = z.looseObject({
   tag: z.string().optional(),
   sharedPackageEntries: z.array(VersionChangelogEntrySchema).optional(),
   bundled: z
-    .array(
-      z.looseObject({ packageName: z.string(), versions: z.array(z.string()), sharedPackage: z.boolean().optional() }),
-    )
+    .array(z.looseObject({ packageName: z.string(), versions: z.array(z.string()), shared: z.boolean().optional() }))
     .optional(),
 });
 

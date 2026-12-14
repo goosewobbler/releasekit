@@ -105,7 +105,7 @@ describe('Bundled release notes', () => {
     const covered = { type: 'fix', description: 'fix shared core', sharedPackage: true };
     output.sharedEntries = [covered];
     output.changelogs[0].sharedPackageEntries = [covered];
-    output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'], sharedPackage: true }];
+    output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'], shared: true }];
     output.bundledReleases[0].entries = [covered, { type: 'fix', description: 'fix core and utils' }];
 
     const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
@@ -138,7 +138,7 @@ describe('Bundled release notes', () => {
     output.sharedEntries = [covered];
     output.changelogs[0].sharedPackageEntries = [covered];
     output.changelogs[0].bundled = [
-      { packageName: 'lib', versions: ['1.0.1'], sharedPackage: true },
+      { packageName: 'lib', versions: ['1.0.1'], shared: true },
       { packageName: 'plugin', versions: ['1.1.0'] },
     ];
     output.bundledReleases[0].entries = [covered, distinct];
