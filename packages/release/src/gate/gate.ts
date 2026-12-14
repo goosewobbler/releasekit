@@ -96,7 +96,7 @@ export interface MergedPRDecisionInput {
   forge: Forge;
   releaseKitConfig: ReleaseKitConfig;
   projectDir: string;
-  /** `GITHUB_SHA`. Its merged PR decides, except in a `workflow_run`, where the commit the upstream run tested does. */
+  /** `GITHUB_SHA`, whose merged PR decides; in a `workflow_run`, the commit the triggering run tested decides. */
   pushedSha: string;
   scope?: string;
 }
@@ -114,8 +114,8 @@ export async function decideFromMergedPRs(input: MergedPRDecisionInput): Promise
   if (!verdict.shouldRelease) {
     return verdict;
   }
-  // `skip-checkout` syncs the checkout to the branch tip after the event fired, so GITHUB_SHA alone can be stale.
-  // Its rebase keeps the job's own commits on top, so HEAD needn't be the tip.
+  // `skip-checkout` syncs the checkout to the branch tip after the event fired, so the tip can be past GITHUB_SHA.
+  // Compare origin's tip, not HEAD: the job's own commits are rebased on top of it.
   const upstream = await getUpstreamSha(input.projectDir);
   const untested =
     input.pushedSha !== testedSha
