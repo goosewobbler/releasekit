@@ -138,13 +138,12 @@ export class VersionRecord {
     }
     const at = await this.newest(recorded.flatMap((current) => current.at ?? []));
     // A member whose entry is stable is its own last stable release.
-    const stables = recorded.flatMap((current) =>
-      semver.prerelease(current.version)
-        ? (current.lastStable ?? [])
-        : current.at
-          ? [{ version: current.version, at: current.at }]
-          : [],
-    );
+    const stables = recorded.flatMap((current) => {
+      if (semver.prerelease(current.version)) {
+        return current.lastStable ?? [];
+      }
+      return current.at ? [{ version: current.version, at: current.at }] : [];
+    });
     const stableAt = await this.newest(stables.map((stable) => stable.at));
     const lastStable = stables.find((stable) => stable.at === stableAt);
     return {

@@ -921,7 +921,8 @@ function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig 
   // Mirrors composeBumpFromLabels, inlined because this path layers its own conflict detection. Graduation is
   // bump-less, so no stale magnitude leaks into { bump, stable }. Deliberate divergence: prerelease alone stays
   // commit-driven (no forced 'prerelease' bump) so commits still pick the magnitude.
-  const composedBump = stable ? undefined : bump && prerelease ? (`pre${bump}` as const) : bump;
+  const lineBump = bump && prerelease ? (`pre${bump}` as const) : bump;
+  const composedBump = stable ? undefined : lineBump;
 
   // No effect without a target: the engine derives prerequisites from the targeted set.
   const withPrerequisites = prLabels.includes(labels.withPrerequisites) || undefined;

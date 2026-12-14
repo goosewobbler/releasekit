@@ -61,12 +61,19 @@ export function requireGitHubContext(consequence: string): GitHubContext {
     return context;
   }
   const repository = process.env.GITHUB_REPOSITORY;
-  const [cause, fix] = !repository
-    ? ['GITHUB_REPOSITORY is not set', 'Set GITHUB_REPOSITORY to owner/repo']
-    : !context
-      ? [`GITHUB_REPOSITORY '${repository}' is not owner/repo`, 'Set GITHUB_REPOSITORY to owner/repo']
-      : ['GITHUB_TOKEN is not set', `Set GITHUB_TOKEN to a token with access to ${repository}`];
+  const [cause, fix] = describeMissingContext(context, repository);
   throw new GitHubContextError(`No GitHub context: ${cause}, so ${consequence}. ${fix}.`);
+}
+
+function describeMissingContext(context: GitHubContext | null, repository: string | undefined): [string, string] {
+  const setRepository = 'Set GITHUB_REPOSITORY to owner/repo';
+  if (!repository) {
+    return ['GITHUB_REPOSITORY is not set', setRepository];
+  }
+  if (!context) {
+    return [`GITHUB_REPOSITORY '${repository}' is not owner/repo`, setRepository];
+  }
+  return ['GITHUB_TOKEN is not set', `Set GITHUB_TOKEN to a token with access to ${repository}`];
 }
 
 export function matchesSkipPattern(commitMessage: string, patterns: string[]): string | undefined {

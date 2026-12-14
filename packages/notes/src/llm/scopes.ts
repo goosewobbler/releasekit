@@ -126,7 +126,12 @@ export function validateEntryScopes(
         providedScope: entry.scope,
         allowedScopes,
       });
-      const replacement = action === 'keep' ? entry.scope : action === 'fallback' ? fallback : undefined;
+      let replacement: string | undefined;
+      if (action === 'keep') {
+        replacement = entry.scope;
+      } else if (action === 'fallback') {
+        replacement = fallback;
+      }
       return { ...entry, scope: replacement };
     }
     return entry.scope !== cleaned ? { ...entry, scope: cleaned } : entry;
