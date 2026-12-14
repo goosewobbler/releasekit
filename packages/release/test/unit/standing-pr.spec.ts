@@ -1237,8 +1237,7 @@ describe('runStandingPRUpdate', () => {
   describe('an unticked dependency of a releasing package', () => {
     const pkg = (dir: string, name: string, manifest: Record<string, unknown> = {}) =>
       ({ dir: `/test/packages/${dir}`, packageJson: { name, version: '1.0.0', ...manifest } }) as unknown as Package;
-    // Read by `buildWorkspaceGraph` through the mocked `node:fs`; a package.json only marks a package as npm, its deps
-    // come from `workspacePackages`.
+    // A package.json here only marks a package as npm; its deps come from `workspacePackages`.
     const manifests: Record<string, string> = {
       '/test/packages/tauri/package.json': '{}',
       '/test/packages/electron/package.json': '{}',
