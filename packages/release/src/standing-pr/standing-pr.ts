@@ -10,7 +10,7 @@ import type {
   VersionPackageUpdate,
   WorkspaceDependencyGraph,
 } from '@releasekit/core';
-import { deriveReleaseChannel, info, markerData, shouldMatchPackageTargets, success, warn } from '@releasekit/core';
+import { deriveReleaseChannel, info, markerData, success, warn } from '@releasekit/core';
 import {
   VersionChangelogEntrySchema,
   VersionOutputSchema,
@@ -61,11 +61,9 @@ import {
   releaseNotesInputHashes,
 } from './notes-state.js';
 import { ProgressBanner } from './progress-banner.js';
+import { type DeniedChange, decideSelection } from './selection-decision.js';
 import {
-  type ChannelSelection,
   type ChannelToggleConfig,
-  cascadeDeselection,
-  computeHierarchy,
   extractChannelSelection,
   extractSelection,
   extractSyncGraduation,
@@ -73,7 +71,6 @@ import {
   type PrimaryConfig,
   renderSelectionRegion,
   renderSyncGraduation,
-  resolveChannelConflicts,
   selectionWarnings,
   validatePrimaryPackages,
 } from './selection-region.js';
@@ -82,9 +79,23 @@ import { renderReleaseSummaryLine, renderVersionSummaryTable } from './summary-r
 
 export const MANIFEST_MARKER = '<!-- releasekit-manifest -->';
 const MANIFEST_SCHEMA_VERSION = 2;
-const SELECTION_DENIED_MARKER = '<!-- releasekit-selection-denied -->';
-const LABEL_DENIED_MARKER = '<!-- releasekit-label-denied -->';
-const CHANNEL_DENIED_MARKER = '<!-- releasekit-channel-denied -->';
+const DENIED_NOTICES: Record<DeniedChange | 'label', { marker: string; notice: (who: string) => string }> = {
+  selection: {
+    marker: '<!-- releasekit-selection-denied -->',
+    notice: (who) =>
+      `**Selection change ignored.** Only authorized maintainers (${who}) can hold packages back from the release. The **Packages to release** checklist has been reset to the approved selection.`,
+  },
+  label: {
+    marker: '<!-- releasekit-label-denied -->',
+    notice: (who) =>
+      `**Release-label change ignored.** Only authorized maintainers (${who}) can change the standing PR's release labels (\`bump:\`/\`scope:\`/\`channel:\`/…). The labels have been reset to the approved set.`,
+  },
+  channel: {
+    marker: '<!-- releasekit-channel-denied -->',
+    notice: (who) =>
+      `**Channel change ignored.** Only authorized maintainers (${who}) can move a package between the stable and prerelease channels. The channel toggles and graduation rows have been reset to the approved selection.`,
+  },
+};
 const MANIFEST_SCHEMA_MIN_VERSION = 1;
 
 // Raw payload only; decoding and validation stay in parseManifest for its specific error messages.
@@ -1008,6 +1019,23 @@ function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
 }
 
+async function postDeniedNotice(
+  forge: Forge,
+  prNumber: number,
+  authz: StandingPrAuthorization,
+  kind: DeniedChange | 'label',
+): Promise<void> {
+  const { marker, notice } = DENIED_NOTICES[kind];
+  const allowClause = authz.allowedActors?.length ? ', or an allow-listed actor' : '';
+  await forge
+    .upsertMarkerComment(
+      prNumber,
+      marker,
+      `${marker}\n\n> ⚠️ ${notice(`\`${authz.requiredPermission}\`+${allowClause}`)}`,
+    )
+    .catch((err) => warn(`Could not post ${kind}-denied notice: ${err instanceof Error ? err.message : String(err)}`));
+}
+
 /** Memoized per actor, including a failed lookup. */
 function actorAuthorizer(
   forge: Forge,
@@ -1185,35 +1213,19 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
       warn(`Could not read current PR body to preserve selection: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  const bodySelection = liveBody ? extractSelection(liveBody) : undefined;
-  const bodyDeselected = new Set<string>(bodySelection?.deselected ?? []);
-  // Fed to the version write step, not the dry run, so the projected-channel render keeps the marker that round-trips
-  // the tick. Reset to the manifest's channels for an unauthorized editor at the write wiring.
+  const bodySelection = liveBody === undefined ? undefined : extractSelection(liveBody);
+  // The channel ticks are fed to the version write step, not the dry run, so the projected-channel render keeps the
+  // marker that round-trips the tick.
+  const bodyTicks =
+    liveBody === undefined
+      ? undefined
+      : {
+          deselected: bodySelection?.deselected ?? [],
+          rows: bodySelection?.rows ?? [],
+          channel: extractChannelSelection(liveBody),
+          syncGraduation: extractSyncGraduation(liveBody),
+        };
   const channelToggleEnabled = standingPrConfig?.channelToggle === true;
-  const bodyChannel: ChannelSelection = liveBody
-    ? extractChannelSelection(liveBody)
-    : { prereleased: [], graduated: [], graduationRows: [] };
-  const bodySyncGraduation = !!liveBody && extractSyncGraduation(liveBody);
-  let priorDeselected = bodyDeselected;
-  if (authz && existingStandingPr && !bodyAuthorized) {
-    const manifestDeselected = new Set<string>(existingManifest?.deselected ?? []);
-    priorDeselected = manifestDeselected;
-    // The manifest holds a held-back primary's whole unit, but only rows with a toggle can differ.
-    const bodyRows = new Set(bodySelection?.rows ?? []);
-    const manifestShown = new Set([...manifestDeselected].filter((name) => bodyRows.has(name)));
-    if (liveBody !== undefined && !setsEqual(bodyDeselected, manifestShown)) {
-      const allowClause = authz.allowedActors?.length ? ', or an allow-listed actor' : '';
-      await forge
-        .upsertMarkerComment(
-          existingStandingPr.number,
-          SELECTION_DENIED_MARKER,
-          `${SELECTION_DENIED_MARKER}\n\n> ⚠️ **Selection change ignored.** Only authorized maintainers (\`${authz.requiredPermission}\`+${allowClause}) can hold packages back from the release. The **Packages to release** checklist has been reset to the approved selection.`,
-        )
-        .catch((err) =>
-          warn(`Could not post selection-denied notice: ${err instanceof Error ? err.message : String(err)}`),
-        );
-    }
-  }
 
   // GitHub can't restrict who applies a label, so with an authorization policy only authorized actors' release labels
   // stand. Everything below reads `effectiveLabels`, so the bot's own re-apply can't restore a rogue label.
@@ -1238,16 +1250,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
     const reconciled = [...new Set([...effectiveLabels.filter((l) => !isRelevant(l)), ...authorizedLabels])];
     if (!setsEqual(new Set(effectiveLabels), new Set(reconciled))) {
-      const allowClause = authz.allowedActors?.length ? ', or an allow-listed actor' : '';
-      await forge
-        .upsertMarkerComment(
-          existingStandingPr.number,
-          LABEL_DENIED_MARKER,
-          `${LABEL_DENIED_MARKER}\n\n> ⚠️ **Release-label change ignored.** Only authorized maintainers (\`${authz.requiredPermission}\`+${allowClause}) can change the standing PR's release labels (\`bump:\`/\`scope:\`/\`channel:\`/…). The labels have been reset to the approved set.`,
-        )
-        .catch((err) =>
-          warn(`Could not post label-denied notice: ${err instanceof Error ? err.message : String(err)}`),
-        );
+      await postDeniedNotice(forge, existingStandingPr.number, authz, 'label');
     }
     effectiveLabels = reconciled;
   }
@@ -1361,7 +1364,6 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     ? []
     : publishableUpdates(versionOutputRows).filter((u) => candidateSet.has(u.packageName));
   const graduationNames = graduationUpdates.map((u) => u.packageName);
-  const graduationGroups = new Map(graduationNames.map((name) => [name, lockstepGroupOf(name, groups)]));
 
   if (queueEmpty && graduationUpdates.length === 0 && !syncGraduationOffered) {
     if (!queued) {
@@ -1411,180 +1413,46 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
 
-  const effectiveDeselected = new Set<string>();
-  // A residual selection region (e.g. from before the repo switched to sync) must not narrow a sync release.
-  if (versionOutputDry.strategy !== 'sync') {
-    if (primaryConfig && primaryConfig.selection !== 'granular') {
-      // A held-back primary cascades to its whole closure (reference-counted: a shared child releases while any
-      // owner does), so groups are never split and the lockstep guard below doesn't apply.
-      const hierarchy = computeHierarchy(dryUpdates, primaryConfig);
-      for (const name of cascadeDeselection(hierarchy, new Set(priorDeselected))) {
-        effectiveDeselected.add(name);
-      }
-    } else {
-      // A lockstep (fixed/linked) member's untick is ignored, so its row re-renders ticked.
-      for (const name of priorDeselected) {
-        if (!changedNames.has(name)) {
-          continue;
-        }
-        const update = dryUpdates.find((u) => u.packageName === name);
-        const groupSync = update?.group ? groups[update.group]?.sync : undefined;
-        if (groupSync === 'fixed' || groupSync === 'linked') {
-          warn(
-            `Selection: ignoring held-back \`${name}\` — lockstep group \`${update?.group}\` members release together.`,
-          );
-          continue;
-        }
-        effectiveDeselected.add(name);
-      }
+  const selection = decideSelection({
+    sync,
+    strategy: versionOutputDry.strategy,
+    queued,
+    updates: dryUpdates,
+    graduationNames,
+    syncGraduationOffered,
+    groups,
+    primaryConfig,
+    channelToggle: channelToggleEnabled,
+    body: bodyTicks,
+    bodyAuthorized: !(authz && existingStandingPr) || bodyAuthorized,
+    prior: {
+      deselected: existingManifest?.deselected,
+      prereleased: existingManifest?.prereleased,
+      graduated: existingManifest?.graduated,
+      graduationRows: existingManifest?.graduationRows,
+      labels: resolveStandingPrLabelOverrides(existingManifest?.overrideLabels ?? [], ciConfig),
+    },
+    labels: { stable: buildExtras.stable, graduate: buildExtras.graduate },
+  });
+  for (const w of selection.warnings) {
+    warn(w);
+  }
+  if (authz && existingStandingPr) {
+    for (const kind of selection.denied) {
+      await postDeniedNotice(forge, existingStandingPr.number, authz, kind);
     }
   }
-
-  // A channel shift must move the package's whole group; independent groups put each member on its own prerelease
-  // line, fixed/linked share one.
-  const expandToGroup = (names: string[]): string[] => {
-    const out = new Set<string>();
-    for (const name of names) {
-      out.add(name);
-      const grp = dryUpdates.find((u) => u.packageName === name)?.group;
-      if (grp) {
-        for (const u of dryUpdates) {
-          if (u.group === grp) {
-            out.add(u.packageName);
-          }
-        }
-      }
-    }
-    return [...out];
-  };
-
-  // Fixed/linked members share one version, so a graduation row's tick moves its whole group.
-  const expandGraduationRows = (names: Iterable<string>): string[] => {
-    const out = new Set<string>();
-    for (const name of names) {
-      out.add(name);
-      const group = graduationGroups.get(name);
-      if (group === undefined) {
-        continue;
-      }
-      for (const [mate, mateGroup] of graduationGroups) {
-        if (mateGroup === group) {
-          out.add(mate);
-        }
-      }
-    }
-    return [...out];
-  };
-
-  // A label renders its graduation ticked, so once the label goes, that rendered tick mustn't count as the user's.
-  const priorLabels = resolveStandingPrLabelOverrides(existingManifest?.overrideLabels ?? [], ciConfig);
-  const priorLabelsApplied = priorLabels.conflicts.length === 0;
-  const priorLabelGraduated = (name: string): boolean =>
-    priorLabelsApplied && (!!priorLabels.stable || shouldMatchPackageTargets(name, priorLabels.graduate ?? []));
-  const priorForced = new Set([
-    ...expandGraduationRows(graduationNames.filter(priorLabelGraduated)),
-    ...expandToGroup([...changedNames].filter(priorLabelGraduated)),
-  ]);
-  const priorSyncForced = priorLabelsApplied && !!priorLabels.stable;
-  // The sync checkbox looks the same with or without queued changes, so a tick given with none lapses once some arrive.
-  const priorSyncLapsed = sync && queued && (existingManifest?.graduationRows?.length ?? 0) > 0;
-  const userTicks = (names: Iterable<string>, among: Iterable<string>): string[] => {
-    const allowed = new Set(among);
-    return [...names].filter((name) => allowed.has(name) && !priorForced.has(name));
-  };
-
-  // Nested toggles count only with channelToggle; graduation rows and the sync checkbox always show.
-  let channelPrereleasedTicks = channelToggleEnabled ? bodyChannel.prereleased : [];
-  let channelGraduatedTicks = channelToggleEnabled ? userTicks(bodyChannel.graduated, changedNames) : [];
-  let graduationRowTicks = userTicks([...bodyChannel.graduated, ...bodyChannel.graduationRows], graduationNames);
-  // Ticking any member's row graduates its group, so unticking any member's row ungraduates it.
-  const bodyRowTicks = new Set(graduationRowTicks);
-  const untickedRows = (existingManifest?.graduationRows ?? []).filter(
-    (name) => graduationNames.includes(name) && !bodyRowTicks.has(name),
-  );
-  const ungraduated = new Set(expandGraduationRows(untickedRows));
-  graduationRowTicks = graduationRowTicks.filter((name) => !ungraduated.has(name));
-  let syncGraduationTick = bodySyncGraduation && !priorSyncForced && !priorSyncLapsed;
-
-  // As with the selection, channels reset to the manifest's unless an authorized actor last wrote the body.
-  // The manifest stores group-expanded sets but the body holds raw ticks, so expand the body before comparing or
-  // untoggled group-mates misfire the notice.
-  if (authz && existingStandingPr && !bodyAuthorized) {
-    const manifestPrereleased = channelToggleEnabled ? (existingManifest?.prereleased ?? []) : [];
-    const manifestGraduated = existingManifest?.graduated ?? [];
-    const manifestRowTicks = new Set(existingManifest?.graduationRows ?? []);
-    const manifestNested = channelToggleEnabled
-      ? userTicks(
-          manifestGraduated.filter((name) => !manifestRowTicks.has(name)),
-          changedNames,
-        )
-      : [];
-    const manifestRows = userTicks(manifestGraduated, graduationNames);
-    const manifestSync = sync && manifestGraduated.length > 0 && !priorSyncForced && !priorSyncLapsed;
-    const bodyPrereleased = new Set(expandToGroup(channelPrereleasedTicks));
-    const bodyGraduated = new Set(expandToGroup(channelGraduatedTicks));
-    // Only an added graduate toggle triggers the notice.
-    const prereleaseChanged = !setsEqual(bodyPrereleased, new Set(manifestPrereleased));
-    const graduateAdded = [...bodyGraduated].some((name) => !manifestNested.includes(name));
-    const rowsChanged = !setsEqual(new Set(expandGraduationRows(graduationRowTicks)), new Set(manifestRows));
-    const syncChanged = syncGraduationOffered && syncGraduationTick !== manifestSync;
-    channelPrereleasedTicks = manifestPrereleased;
-    channelGraduatedTicks = manifestNested;
-    graduationRowTicks = manifestRows;
-    syncGraduationTick = manifestSync;
-    if (liveBody !== undefined && (prereleaseChanged || graduateAdded || rowsChanged || syncChanged)) {
-      const allowClause = authz.allowedActors?.length ? ', or an allow-listed actor' : '';
-      await forge
-        .upsertMarkerComment(
-          existingStandingPr.number,
-          CHANNEL_DENIED_MARKER,
-          `${CHANNEL_DENIED_MARKER}\n\n> ⚠️ **Channel change ignored.** Only authorized maintainers (\`${authz.requiredPermission}\`+${allowClause}) can move a package between the stable and prerelease channels. The channel toggles and graduation rows have been reset to the approved selection.`,
-        )
-        .catch((err) =>
-          warn(`Could not post channel-denied notice: ${err instanceof Error ? err.message : String(err)}`),
-        );
-    }
-  }
-
-  const channelPrereleased = channelPrereleasedTicks.filter((n) => !effectiveDeselected.has(n));
-  const channelGraduated = channelGraduatedTicks.filter((n) => !effectiveDeselected.has(n));
-  const writePrereleaseScope = expandToGroup(channelPrereleased);
-  const labelGraduatedRows = graduationNames.filter(
-    (name) => !!buildExtras.stable || shouldMatchPackageTargets(name, buildExtras.graduate ?? []),
-  );
-  const graduationRowsTicked = new Set(expandGraduationRows([...graduationRowTicks, ...labelGraduatedRows]));
-  const syncGraduated = !!buildExtras.stable || (syncGraduationOffered && syncGraduationTick);
-  const graduateTargets = [
-    ...new Set([...(buildExtras.graduate ?? []), ...expandToGroup(channelGraduated), ...graduationRowsTicked]),
-  ];
-  // Targets can be globs (`graduate:@scope/*`); expand them so the conflict check drops only the packages a
-  // prerelease toggle also names, not the whole glob.
-  const graduateAll = [...changedNames, ...graduationNames].filter((name) =>
-    shouldMatchPackageTargets(name, graduateTargets),
-  );
-  const { graduate: writeGraduate, conflicts: channelConflicts } = resolveChannelConflicts(
-    graduateAll,
-    writePrereleaseScope,
-  );
-  if (channelConflicts.length > 0) {
-    warn(
-      `Selection: ${channelConflicts.map((name) => `\`${name}\``).join(', ')} set to prerelease and graduate at ` +
-        'once — the prerelease toggle wins; remove the graduate label to graduate to stable instead.',
-    );
-  }
+  const effectiveDeselected = selection.deselected;
+  const { allHeldBack, graduationRowsTicked, syncGraduated } = selection;
 
   // Held-back packages are excluded, not just unticked, so no untagged orphan bump lands on base.
   const writeOptions = buildBaseReleaseOptions(options, false, {
     ...buildExtras,
     stable: syncGraduated || undefined,
     exclude: [...effectiveDeselected, ...(belowMinPackages ? queuedNames : [])],
-    graduate: writeGraduate.length > 0 ? writeGraduate : undefined,
-    prereleaseScope: writePrereleaseScope.length > 0 ? writePrereleaseScope : undefined,
+    graduate: selection.graduate.length > 0 ? selection.graduate : undefined,
+    prereleaseScope: selection.prereleaseScope.length > 0 ? selection.prereleaseScope : undefined,
   });
-  const allHeldBack =
-    dryUpdates.length > 0 &&
-    dryUpdates.every((u) => effectiveDeselected.has(u.packageName)) &&
-    writeGraduate.every((name) => effectiveDeselected.has(name));
   let versionOutput: VersionOutput;
   if (allHeldBack) {
     info('Every change is held back, so there are no version bumps to write');
@@ -1731,7 +1599,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     graduated: graduatedPackages.length > 0 ? graduatedPackages : undefined,
     graduationRows: rowGraduated.length > 0 ? rowGraduated : undefined,
     graduationHolds: graduationHolds.length > 0 ? graduationHolds : undefined,
-    prereleased: writePrereleaseScope.length > 0 ? [...writePrereleaseScope].sort() : undefined,
+    prereleased: selection.prereleaseScope.length > 0 ? [...selection.prereleaseScope].sort() : undefined,
     notesRegions: Object.keys(notesRegionStates).length > 0 ? notesRegionStates : undefined,
   };
   assertManifestCommentFits(manifest);
@@ -1795,8 +1663,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     const rowChangelog = makeRowChangelogRenderer(versionOutputRows.changelogs, changelogRefsMode);
     const channelToggle: ChannelToggleConfig | undefined = channelToggleEnabled
       ? {
-          prereleased: new Set(channelPrereleasedTicks),
-          graduated: new Set(channelGraduatedTicks),
+          prereleased: new Set(selection.prereleasedTicks),
+          graduated: new Set(selection.graduatedTicks),
           prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
         }
       : undefined;
