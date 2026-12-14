@@ -68,7 +68,7 @@ export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, par
     return { commit, reverting, targets };
   });
   const inRange = new Set(resolved.map(({ commit }) => commit.hash));
-  // Newest first, a commit's reverts come before it, so a revert that is itself undone undoes nothing.
+  // Newest first, a commit's reverts come before it, so any revert that has been reverted is ignored.
   const undone = new Set<string>();
   for (const { commit, targets } of resolved) {
     if (!commit.hash || !undone.has(commit.hash)) {
