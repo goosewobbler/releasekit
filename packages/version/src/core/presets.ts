@@ -60,19 +60,20 @@ export function createPreset(name: Preset): ReleasePreset {
 }
 
 /**
- * Drops each commit that a revert in `commits` (newest first) undoes, along with the revert, and treats `Reapply "X"`
- * as `X` when its revert isn't in `commits`, so it bumps like the original change. Each commit needs its `hash`.
+ * Drops each commit that a revert in `commits` (newest first) undoes, and each revert whose commits are all there. A
+ * git `Revert "X"` that stays is typed `revert`, and a `Reapply "X"` that stays is read as `X`, so it bumps like the
+ * original change. Reverts pair by hash, since a squash merge's ` (#N)` suffix breaks a title match, so each commit
+ * needs its `hash`.
  */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
-  // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
   const resolved = [...commits].map((commit) => {
     const reverting = revertOf(commit);
-    // A conventional `revert:` commit's parse keeps only the first hash a squash of several reverts names.
+    // `commit.revert` keeps only the first hash, and a squashed `revert:` commit can name several.
     const targets = reverting?.hashes ?? (commit.revert ? revertedHashes(commit) : []);
     return { commit, reverting, targets };
   });
   const inRange = new Set(resolved.map(({ commit }) => commit.hash));
-  // Newest first, every revert of a commit is seen before it: a commit is undone when a revert still in effect names it.
+  // Newest first, a commit's reverts come before it, so a revert that is itself undone undoes nothing.
   const undone = new Set<string>();
   for (const { commit, targets } of resolved) {
     if (!commit.hash || !undone.has(commit.hash)) {
