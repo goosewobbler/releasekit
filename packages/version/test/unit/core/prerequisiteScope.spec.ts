@@ -125,7 +125,7 @@ describe('PrerequisiteScope.expandThrough', () => {
     expect(scope.prerequisiteOf).toEqual({ base: ['appA', 'appB'], lib: ['appB'] });
   });
 
-  it('should trace an origin that reaches a group-mate after its dependencies were traced', async () => {
+  it('should trace a prerequisite through a chain of group-mates and dependencies', async () => {
     const scope = PrerequisiteScope.resolve(
       buildDependencyGraph([
         gpkg('appA', ['lib']),

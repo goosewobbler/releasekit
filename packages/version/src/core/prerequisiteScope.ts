@@ -8,7 +8,7 @@ export class PrerequisiteScope {
   readonly overrideScope: string[];
   private readonly overrideSet: Set<string>;
   private readonly targetList: string[];
-  private readonly origins: Record<string, string[]>;
+  private origins: Record<string, string[]>;
   private readonly graph: WorkspaceDependencyGraph;
   private readonly groups: GroupResolution;
   private readonly isChanged: (name: string) => boolean;
@@ -19,7 +19,6 @@ export class PrerequisiteScope {
     isChanged: (name: string) => boolean,
     overrideSet: Set<string>,
     targets: string[],
-    origins: Record<string, string[]>,
   ) {
     this.graph = graph;
     this.groups = groups;
@@ -27,7 +26,7 @@ export class PrerequisiteScope {
     this.overrideSet = overrideSet;
     this.overrideScope = [...overrideSet];
     this.targetList = targets;
-    this.origins = origins;
+    this.origins = this.traceOrigins(new Set(targets));
   }
 
   static resolve(
@@ -59,8 +58,8 @@ export class PrerequisiteScope {
     }
     const changed = [...candidateDeps].filter((name) => isChanged(name));
 
-    const { targetSet, prerequisiteOf } = resolvePrerequisites(graph, [...overrideSet], changed);
-    return new PrerequisiteScope(graph, groups, isChanged, overrideSet, [...targetSet], prerequisiteOf);
+    const { targetSet } = resolvePrerequisites(graph, [...overrideSet], changed);
+    return new PrerequisiteScope(graph, groups, isChanged, overrideSet, [...targetSet]);
   }
 
   /** The group-expanded explicit targets and their derived prerequisites. */
@@ -79,7 +78,9 @@ export class PrerequisiteScope {
       const releasing = await plan(this.targets);
       const added = this.addPrerequisitesOf(releasing);
       if (added.length === 0) {
-        return new Set([...this.targetList, ...releasing]).size;
+        const inRelease = new Set([...this.targetList, ...releasing]);
+        this.origins = this.traceOrigins(inRelease);
+        return inRelease.size;
       }
       this.targetList.push(...added);
     }
@@ -95,44 +96,40 @@ export class PrerequisiteScope {
         }
       }
     }
-    const { prerequisites } = resolvePrerequisites(this.graph, releasing, changed);
-    this.traceOrigins(releasing, new Set(prerequisites));
-    return prerequisites;
+    return resolvePrerequisites(this.graph, releasing, changed).prerequisites;
   }
 
-  // Repeats until nothing grows: tracing one package can add origins to a group-mate whose dependencies were
-  // traced before it.
-  private traceOrigins(releasing: string[], added: Set<string>): void {
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const name of releasing) {
-        for (const dep of this.graph.transitiveDependencies(name)) {
-          const current = this.origins[dep];
-          if (!current && !added.has(dep)) {
-            continue;
-          }
-          const merged = new Set([...(current ?? []), ...this.originsOf(name)]);
-          if (merged.size > (current?.length ?? 0)) {
-            this.origins[dep] = [...merged];
-            grew = true;
+  /**
+   * Each prerequisite's origins are the explicit targets that reach it. A package reaches the prerequisites it
+   * depends on, and a member of a fixed or independent group reaches the group-mates releasing with it.
+   */
+  private traceOrigins(inRelease: Set<string>): Record<string, string[]> {
+    const prerequisites = new Set(this.targetList.filter((name) => !this.overrideSet.has(name)));
+    const origins: Record<string, string[]> = {};
+    for (const target of this.overrideSet) {
+      const reached = new Set<string>();
+      const queue = [target];
+      for (const name of queue) {
+        const group = this.groups.groupOf(name);
+        const mates = group && group.sync !== 'linked' ? group.members.map((m) => m.packageJson.name) : [];
+        const next = [
+          ...[...this.graph.transitiveDependencies(name)].filter((dep) => prerequisites.has(dep)),
+          ...mates.filter((mate) => inRelease.has(mate)),
+        ];
+        // An explicit target's group-mates are explicit targets too, and trace their own origins.
+        for (const pkg of next) {
+          if (!reached.has(pkg) && !this.overrideSet.has(pkg)) {
+            reached.add(pkg);
+            queue.push(pkg);
           }
         }
       }
+      for (const name of reached) {
+        if (prerequisites.has(name)) {
+          origins[name] = [...(origins[name] ?? []), target];
+        }
+      }
     }
-  }
-
-  private originsOf(name: string): string[] {
-    if (this.overrideSet.has(name)) {
-      return [name];
-    }
-    const own = this.origins[name] ?? [];
-    const group = this.groups.groupOf(name);
-    if (!group || group.sync === 'linked') {
-      return own;
-    }
-    // An atomic group releases all its members together, so a member also releases for its group-mates' origins.
-    // Override scope covers whole groups, so none of these members is in it.
-    return [...new Set([...own, ...group.members.flatMap((member) => this.origins[member.packageJson.name] ?? [])])];
+    return origins;
   }
 }
