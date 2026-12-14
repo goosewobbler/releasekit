@@ -114,15 +114,7 @@ export async function decideFromMergedPRs(input: MergedPRDecisionInput): Promise
   if (!verdict.shouldRelease) {
     return verdict;
   }
-  // `skip-checkout` syncs the checkout to the branch tip after the event fired, so the tip can be past GITHUB_SHA.
-  // Compare origin's tip, not HEAD: the job's own commits are rebased on top of it.
-  const upstream = await getUpstreamSha(input.projectDir);
-  const untested =
-    input.pushedSha !== testedSha
-      ? `${input.pushedSha.slice(0, 7)}, the default branch's tip`
-      : upstream && upstream !== testedSha
-        ? `${upstream.slice(0, 7)}, the checked-out branch's tip`
-        : undefined;
+  const untested = await untestedTip(input, testedSha);
   if (!untested) {
     return verdict;
   }
@@ -132,6 +124,20 @@ export async function decideFromMergedPRs(input: MergedPRDecisionInput): Promise
   warn(reason);
   const { labels, prNumbers, evaluations } = verdict;
   return { shouldRelease: false, labels, prNumbers, evaluations, reason };
+}
+
+/** The tip past the tested commit, phrased for the skip reason; undefined if there is none. */
+async function untestedTip(input: MergedPRDecisionInput, testedSha: string): Promise<string | undefined> {
+  if (input.pushedSha !== testedSha) {
+    return `${input.pushedSha.slice(0, 7)}, the default branch's tip`;
+  }
+  // `skip-checkout` syncs the checkout to the branch tip after the event fired, so the tip can be past GITHUB_SHA.
+  // Compare origin's tip, not HEAD: the job's own commits are rebased on top of it.
+  const upstream = await getUpstreamSha(input.projectDir);
+  if (upstream && upstream !== testedSha) {
+    return `${upstream.slice(0, 7)}, the checked-out branch's tip`;
+  }
+  return undefined;
 }
 
 function workflowRunHeadSha(): string | undefined {
