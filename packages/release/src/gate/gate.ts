@@ -96,7 +96,6 @@ export interface MergedPRDecisionInput {
   forge: Forge;
   releaseKitConfig: ReleaseKitConfig;
   projectDir: string;
-  /** `GITHUB_SHA`. A `workflow_run` decides on the commit its triggering run tested instead. */
   pushedSha: string;
   scope?: string;
 }
@@ -130,8 +129,7 @@ async function untestedTip(input: MergedPRDecisionInput, testedSha: string): Pro
   if (input.pushedSha !== testedSha) {
     return `${input.pushedSha.slice(0, 7)}, the default branch's tip`;
   }
-  // `skip-checkout` syncs the checkout to the branch tip when the job runs, which can be past GITHUB_SHA.
-  // Compare origin's tip, not HEAD, which can carry the job's own commits.
+  // `skip-checkout` can sync the checkout past GITHUB_SHA; origin's tip, unlike HEAD, excludes the job's own commits.
   const upstream = await getUpstreamSha(input.projectDir);
   if (upstream && upstream !== testedSha) {
     return `${upstream.slice(0, 7)}, the checked-out branch's tip`;
