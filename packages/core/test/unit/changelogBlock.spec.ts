@@ -69,7 +69,7 @@ describe('resolvePackageNotes', () => {
     );
   });
 
-  it("should hide the project-wide entries an older manifest's run holds", () => {
+  it("should take an older manifest's project-wide entries from its run", () => {
     const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
     const app = {

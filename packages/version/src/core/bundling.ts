@@ -183,7 +183,6 @@ export async function recordBundledReleases(
     const sharedPackageEntries = sharedPackageEntriesOf(primary, output.sharedEntries ?? []);
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      // A shared package is bundled only for changes the project-wide block misses: those touching another package too.
       const shared = isShared(name);
       const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
         shownBundledEntries(release, sharedPackageEntries, shared).length > 0;

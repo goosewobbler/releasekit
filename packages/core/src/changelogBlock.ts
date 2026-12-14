@@ -97,8 +97,8 @@ interface Release<T> {
 }
 
 /**
- * The entries of a bundled release that its primary shows: no placeholders, and for a shared package none that the
- * primary's project-wide block lists.
+ * A shared package shows only the changes its primary's project-wide block misses: those touching another package
+ * too.
  */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
@@ -111,7 +111,6 @@ export function shownBundledEntries<T extends BundledEntry>(
   );
 }
 
-/** `releases` holds the stored bundled releases and this run's changelog records. Versions left empty are dropped. */
 function resolveBundled<T extends BundledEntry>(
   bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
   releases: readonly Release<T>[],
@@ -149,7 +148,6 @@ export interface PackageNotes<T> {
   bundled: BundledPackage<T>[];
 }
 
-/** What a changelog's notes show beyond its own entries: its project-wide entries and its bundled packages. */
 export function resolvePackageNotes<T extends BundledEntry>(
   run: {
     changelogs: readonly NotesChangelog<T>[];
