@@ -115,7 +115,9 @@ function revertOf({
   if (reverts === 0) {
     return null;
   }
-  const hashes = [...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]);
+  const hashes = [
+    ...new Set([...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1])),
+  ];
   return hashes.length > 0 ? { hashes, subject, reapply: reverts % 2 === 0 } : null;
 }
 

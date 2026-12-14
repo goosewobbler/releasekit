@@ -139,7 +139,7 @@ describe('reverted commits', () => {
     ]);
   });
 
-  it('should drop a squash of several reverts with every commit it reverts', () => {
+  it('should drop a squash of several reverts with every commit it reverts, even one it names twice', () => {
     tempDir = createWorkspaceRepo('rk-reverts-', {
       packages: { core: '@test/core' },
       version: '1.4.2',
@@ -152,7 +152,7 @@ describe('reverted commits', () => {
     const b = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
     writeFileSync(join(tempDir, 'packages/core/index.js'), '// reverted\n');
     execFileSync('git', ['add', 'packages/core'], { cwd: tempDir });
-    const message = `Revert "feat: add an option" (#20)\n\nThis reverts commit ${b}.\n\nThis reverts commit ${a}.`;
+    const message = `Revert "feat: add an option" (#20)\n\nThis reverts commit ${b}.\n\nThis reverts commit ${a}.\n\nThis reverts commit ${b}.`;
     execFileSync('git', ['commit', '-q', '-m', message], { cwd: tempDir });
 
     const output = runVersionJson(tempDir);
