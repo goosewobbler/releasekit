@@ -151,6 +151,8 @@ In GitHub Actions (`GITHUB_REPOSITORY`, `GITHUB_SHA` and `GITHUB_TOKEN` set, out
 
 Only the pushed commit's PR counts. A push that carries several merges is decided by the last one, and a run cancelled before it releases (say, by a later push) doesn't pass its PR's labels on to the next run; re-run it to release that PR.
 
+In a `workflow_run`, the pushed commit is the one the triggering run tested. If the branch has moved past it, the run skips rather than release untested commits, so while merges land faster than CI finishes, nothing releases until a run tests the tip. The next release includes the skipped commits; to release them sooner, dispatch the release workflow with the bump the PR's labels asked for (`--bump`, `--prerelease` or `--stable`).
+
 Under `ci.standingPr.authorization.enforceMergeAuthor`, `release` refuses a merged PR whose merger lacks the required permission, and posts the [failure report](./troubleshooting.md#the-failure-report) on it. A direct push has no merger, so it isn't checked.
 
 Looking up the PR needs `pull-requests: read`. If the lookup fails, `release` fails and names the permission. `--draft` and `--from-draft` ignore PR labels.
