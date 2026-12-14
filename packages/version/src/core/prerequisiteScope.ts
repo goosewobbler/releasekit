@@ -87,48 +87,56 @@ export class PrerequisiteScope {
 
   private addPrerequisitesOf(releasing: string[]): string[] {
     const inRelease = new Set([...this.targetList, ...releasing]);
-    const originsOf = (name: string): string[] => {
-      if (this.overrideSet.has(name)) {
-        return [name];
-      }
-      if (this.origins[name]) {
-        return this.origins[name];
-      }
-      // Released only because its group is, so it takes its group's origins.
-      return [
-        ...new Set(
-          (this.groups.groupOf(name)?.members ?? []).flatMap((member) => {
-            const memberName = member.packageJson.name;
-            return this.overrideSet.has(memberName) ? [memberName] : (this.origins[memberName] ?? []);
-          }),
-        ),
-      ];
-    };
-    const addOrigins = (name: string, origins: string[]): void => {
-      const merged = [...new Set([...(this.origins[name] ?? []), ...origins])];
-      if (merged.length > 0) {
-        this.origins[name] = merged;
-      }
-    };
-
     const changed = new Set<string>();
     for (const name of releasing) {
       for (const dep of this.graph.transitiveDependencies(name)) {
-        if (!this.isChanged(dep)) {
-          continue;
-        }
-        if (!inRelease.has(dep)) {
+        if (this.isChanged(dep) && !inRelease.has(dep)) {
           changed.add(dep);
-        } else if (this.origins[dep]) {
-          addOrigins(dep, originsOf(name));
         }
       }
     }
+    const { prerequisites } = resolvePrerequisites(this.graph, releasing, changed);
+    this.traceOrigins(releasing, new Set(prerequisites));
+    return prerequisites;
+  }
 
-    const resolved = resolvePrerequisites(this.graph, releasing, changed);
-    for (const name of resolved.prerequisites) {
-      addOrigins(name, (resolved.prerequisiteOf[name] ?? []).flatMap(originsOf));
+  // Repeats until nothing grows: tracing one package can add origins to a group-mate whose dependencies were
+  // traced before it.
+  private traceOrigins(releasing: string[], added: Set<string>): void {
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const name of releasing) {
+        for (const dep of this.graph.transitiveDependencies(name)) {
+          const current = this.origins[dep];
+          if (!current && !added.has(dep)) {
+            continue;
+          }
+          const merged = new Set([...(current ?? []), ...this.originsOf(name)]);
+          if (merged.size > (current?.length ?? 0)) {
+            this.origins[dep] = [...merged];
+            grew = true;
+          }
+        }
+      }
     }
-    return resolved.prerequisites;
+  }
+
+  private originsOf(name: string): string[] {
+    if (this.overrideSet.has(name)) {
+      return [name];
+    }
+    if (this.origins[name]) {
+      return this.origins[name];
+    }
+    // Released only because its group is, so it takes its group's origins.
+    return [
+      ...new Set(
+        (this.groups.groupOf(name)?.members ?? []).flatMap((member) => {
+          const memberName = member.packageJson.name;
+          return this.overrideSet.has(memberName) ? [memberName] : (this.origins[memberName] ?? []);
+        }),
+      ),
+    ];
   }
 }

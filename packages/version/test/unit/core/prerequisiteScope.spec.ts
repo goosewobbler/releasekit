@@ -125,6 +125,30 @@ describe('PrerequisiteScope.expandThrough', () => {
     expect(scope.prerequisiteOf).toEqual({ base: ['appA', 'appB'], lib: ['appB'] });
   });
 
+  it('should trace an origin that reaches a group-mate after its dependencies were traced', async () => {
+    const scope = PrerequisiteScope.resolve(
+      buildDependencyGraph([
+        gpkg('appA', ['lib']),
+        gpkg('appC', ['base']),
+        gpkg('appD', ['q']),
+        gpkg('lib', []),
+        gpkg('util', ['base']),
+        gpkg('base', []),
+        gpkg('q', []),
+        gpkg('z', ['lib']),
+      ]),
+      ['appA', 'appC', 'appD', 'lib', 'util', 'base', 'q', 'z'].map(pkg),
+      baseConfig({ groups: { ...libsGroup, qs: { packages: ['q', 'z'], sync: 'fixed' } } }),
+      ['appA', 'appC', 'appD'],
+      (name) => ['lib', 'base', 'q'].includes(name),
+    );
+
+    await scope.expandThrough(async () => ['lib', 'util', 'q', 'z']);
+
+    expect(new Set(scope.prerequisiteOf.lib)).toEqual(new Set(['appA', 'appD']));
+    expect(new Set(scope.prerequisiteOf.base)).toEqual(new Set(['appC', 'appA', 'appD']));
+  });
+
   it('should leave the scope unchanged when the plan releases nothing new', async () => {
     const scope = PrerequisiteScope.resolve(graph, packages, baseConfig(), ['app'], (n) => n === 'utils');
 
