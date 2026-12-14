@@ -146,7 +146,7 @@ describe('selection-region', () => {
       const warnings = selectionWarnings(updates, new Set(['@scope/core']), {});
 
       expect(warnings).toHaveLength(1);
-      expect(warnings[0]?.reason).toContain('prerequisite of still-selected');
+      expect(warnings[0]?.reason).toContain('is a prerequisite of `@scope/app`, which is still releasing');
     });
 
     it('should not warn when the prerequisite and all its targets are deselected together', () => {
