@@ -58,19 +58,6 @@ export function resolveReleasedPrerequisites(
   isChanged: (name: string) => boolean,
 ): Pick<PrerequisiteTargets, 'targets' | 'prerequisiteOf'> {
   const selected = new Set([...targets, ...releasing]);
-  const changed = new Set<string>();
-  for (const name of releasing) {
-    for (const dep of graph.transitiveDependencies(name)) {
-      if (isChanged(dep) && (!selected.has(dep) || prerequisiteOf[dep])) {
-        changed.add(dep);
-      }
-    }
-  }
-  if (changed.size === 0) {
-    return { targets: [], prerequisiteOf: {} };
-  }
-
-  const resolved = resolvePrerequisites(graph, releasing, changed);
   const resolution = resolveGroups(config, packages);
   const overrideSet = new Set(config.overrideScope ?? []);
   const originsOf = (name: string): string[] => {
@@ -91,13 +78,30 @@ export function resolveReleasedPrerequisites(
     ];
   };
   const derived: Record<string, string[]> = {};
-  for (const name of resolved.prerequisites) {
-    const origins = [
-      ...new Set([...(prerequisiteOf[name] ?? []), ...(resolved.prerequisiteOf[name] ?? []).flatMap(originsOf)]),
-    ];
-    if (origins.length > 0) {
-      derived[name] = origins;
+  const addOrigins = (name: string, origins: string[]): void => {
+    const merged = [...new Set([...(derived[name] ?? prerequisiteOf[name] ?? []), ...origins])];
+    if (merged.length > 0) {
+      derived[name] = merged;
+    }
+  };
+
+  const changed = new Set<string>();
+  for (const name of releasing) {
+    for (const dep of graph.transitiveDependencies(name)) {
+      if (!isChanged(dep)) {
+        continue;
+      }
+      if (!selected.has(dep)) {
+        changed.add(dep);
+      } else if (prerequisiteOf[dep]) {
+        addOrigins(dep, originsOf(name));
+      }
     }
   }
-  return { targets: resolved.prerequisites.filter((name) => !selected.has(name)), prerequisiteOf: derived };
+
+  const resolved = resolvePrerequisites(graph, releasing, changed);
+  for (const name of resolved.prerequisites) {
+    addOrigins(name, (resolved.prerequisiteOf[name] ?? []).flatMap(originsOf));
+  }
+  return { targets: resolved.prerequisites, prerequisiteOf: derived };
 }
