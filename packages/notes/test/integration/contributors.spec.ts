@@ -249,6 +249,26 @@ describe('notes CLI contributors', () => {
     expect(getIssue).not.toHaveBeenCalled();
   });
 
+  it('should warn when a PR lookup fails, rather than credit nobody silently', async () => {
+    const forge = seedPrs([
+      { number: 1, login: 'alice' },
+      { number: 2, login: 'bob' },
+    ]);
+    const getIssue = forge.getIssue.bind(forge);
+    vi.spyOn(forge, 'getIssue').mockImplementation(async (number) => {
+      if (number === 2) {
+        throw new Error('502 Bad Gateway');
+      }
+      return getIssue(number);
+    });
+
+    const notes = await generate([entry('First fix', 1), entry('Second fix', 2)]);
+
+    expect(notes).toContain('First fix, thank you @alice');
+    expect(notes).not.toContain('@bob');
+    expect(vi.mocked(warn)).toHaveBeenCalledWith(expect.stringContaining('Could not look up 1 PR(s)'));
+  });
+
   it('should share each PR lookup with LLM context', async () => {
     const forge = seedPrs([{ number: 1, login: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');

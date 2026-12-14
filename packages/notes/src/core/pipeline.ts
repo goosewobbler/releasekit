@@ -413,7 +413,6 @@ async function processWithLLM(
   };
 }
 
-// Never the changelog document - release notes aren't a changelog.
 function withoutThanks(ctx: TemplateContext): TemplateContext {
   const strip = (entries: ChangelogEntry[]): ChangelogEntry[] =>
     entries.map(({ descriptionSuffix: _thanks, ...entry }) => entry);
@@ -424,6 +423,7 @@ function withoutThanks(ctx: TemplateContext): TemplateContext {
   };
 }
 
+// Never the changelog document - release notes aren't a changelog.
 function renderReleaseNotes(
   ctx: TemplateContext,
   output: 'file' | 'release',
@@ -564,6 +564,12 @@ export async function runPipeline(
       debug(`Fetching ${allPrNumbers.length} PR(s)`);
       await fetchPullRequestContext(ownerRepo.owner, ownerRepo.repo, allPrNumbers, token, prCache);
       debug(`Loaded data for ${prCache.size} PR(s)`);
+      const unfetched = new Set(contributorPrNumbers.filter((number) => !prCache.has(number)));
+      if (unfetched.size > 0) {
+        warn(
+          `Could not look up ${unfetched.size} PR(s) for contributor credits, so their authors are not credited (set RELEASEKIT_DEBUG=1 for details)`,
+        );
+      }
     }
   }
 
