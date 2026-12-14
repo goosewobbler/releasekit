@@ -59,12 +59,7 @@ export function createPreset(name: Preset): ReleasePreset {
   };
 }
 
-/**
- * Drops each commit that a revert in `commits` (newest first) undoes, and each revert whose commits are all there. A
- * git `Revert "X"` that stays is typed `revert`, and a `Reapply "X"` that stays is read as `X`, so it bumps like the
- * original change. Reverts pair by hash, since a squash merge's ` (#N)` suffix breaks a title match, so each commit
- * needs its `hash`.
- */
+/** Removes reverted commits and their reverts from `commits`, which must be newest first and each have a `hash`. */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
   const resolved = [...commits].map((commit) => {
     const reverting = revertOf(commit);
