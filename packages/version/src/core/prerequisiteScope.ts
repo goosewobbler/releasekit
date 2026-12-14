@@ -126,17 +126,13 @@ export class PrerequisiteScope {
     if (this.overrideSet.has(name)) {
       return [name];
     }
-    if (this.origins[name]) {
-      return this.origins[name];
+    const own = this.origins[name] ?? [];
+    const group = this.groups.groupOf(name);
+    if (!group || group.sync === 'linked') {
+      return own;
     }
-    // Released only because its group is, so it takes its group's origins.
-    return [
-      ...new Set(
-        (this.groups.groupOf(name)?.members ?? []).flatMap((member) => {
-          const memberName = member.packageJson.name;
-          return this.overrideSet.has(memberName) ? [memberName] : (this.origins[memberName] ?? []);
-        }),
-      ),
-    ];
+    // An atomic group releases all its members together, so a member also releases for its group-mates' origins.
+    // Override scope covers whole groups, so none of these members is in it.
+    return [...new Set([...own, ...group.members.flatMap((member) => this.origins[member.packageJson.name] ?? [])])];
   }
 }

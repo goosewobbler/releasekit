@@ -149,6 +149,26 @@ describe('PrerequisiteScope.expandThrough', () => {
     expect(new Set(scope.prerequisiteOf.base)).toEqual(new Set(['appC', 'appA', 'appD']));
   });
 
+  it("should trace a prerequisite through a group-mate to every target that releases the mate's group", async () => {
+    const scope = PrerequisiteScope.resolve(
+      buildDependencyGraph([
+        gpkg('appA', ['lib']),
+        gpkg('appC', ['util']),
+        gpkg('lib', []),
+        gpkg('util', ['base']),
+        gpkg('base', []),
+      ]),
+      ['appA', 'appC', 'lib', 'util', 'base'].map(pkg),
+      baseConfig({ groups: libsGroup }),
+      ['appA', 'appC'],
+      () => true,
+    );
+
+    await scope.expandThrough(async () => ['lib', 'util']);
+
+    expect(new Set(scope.prerequisiteOf.base)).toEqual(new Set(['appA', 'appC']));
+  });
+
   it('should leave the scope unchanged when the plan releases nothing new', async () => {
     const scope = PrerequisiteScope.resolve(graph, packages, baseConfig(), ['app'], (n) => n === 'utils');
 
