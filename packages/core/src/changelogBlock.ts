@@ -1,5 +1,6 @@
 import { type ChangelogEntryLineInput, type ChangelogRefsMode, renderChangelogEntryLine } from './changelogRefs.js';
 import { groupChangelogSections } from './changelogSections.js';
+import type { VersionBundledPackage } from './types.js';
 
 export const PROJECT_WIDE_HEADING = 'Project-wide changes';
 
@@ -96,10 +97,7 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/**
- * A shared package shows only the changes its primary's project-wide block misses: those touching another package
- * too.
- */
+/** A shared package shows only changes the project-wide block misses: those touching another package too. */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
   projectWide: readonly SharedEntry[],
@@ -112,7 +110,7 @@ export function shownBundledEntries<T extends BundledEntry>(
 }
 
 function resolveBundled<T extends BundledEntry>(
-  bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
+  bundled: readonly VersionBundledPackage[] | undefined,
   releases: readonly Release<T>[],
   projectWide: readonly SharedEntry[],
 ): BundledPackage<T>[] {
@@ -140,7 +138,7 @@ function resolveBundled<T extends BundledEntry>(
 
 interface NotesChangelog<T> extends Release<T> {
   sharedPackageEntries?: readonly T[];
-  bundled?: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[];
+  bundled?: readonly VersionBundledPackage[];
 }
 
 export interface PackageNotes<T> {

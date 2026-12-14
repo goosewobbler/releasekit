@@ -223,26 +223,25 @@ function formatChangelogForTag(
   refs: ChangelogRefsMode,
   changelogs: VersionPackageChangelog[] = release.input.changelogs,
 ): string | undefined {
-  const hasNotes = (c: VersionPackageChangelog) => {
-    const { projectWide, bundled } = resolvePackageNotes(release.input, c);
-    return c.entries.length > 0 || projectWide.length > 0 || bundled.length > 0;
-  };
+  const resolved = changelogs.map((changelog) => ({ changelog, ...resolvePackageNotes(release.input, changelog) }));
+  const hasNotes = ({ changelog, projectWide, bundled }: (typeof resolved)[number]) =>
+    changelog.entries.length > 0 || projectWide.length > 0 || bundled.length > 0;
   // A package with only a placeholder of its own still gets a body from its project-wide or bundled sections.
   const key = resolveTagKey(
     release,
     changelogs.map((c) => c.packageName),
-    changelogs.filter(hasNotes).map((c) => c.packageName),
+    resolved.filter(hasNotes).map((r) => r.changelog.packageName),
   );
-  const target = changelogs.find((c) => c.packageName === key);
+  const target = resolved.find((r) => r.changelog.packageName === key);
   if (!target || !hasNotes(target)) {
     return undefined;
   }
-  const { projectWide: shared, bundled } = resolvePackageNotes(release.input, target);
+  const { changelog, projectWide, bundled } = target;
 
-  const repoUrl = target.repoUrl ?? repoUrlFallback(release.input);
-  const blocks = renderChangelogSections(target.entries, 3, refs, repoUrl);
-  if (shared.length > 0) {
-    blocks.push(renderChangelogBlock(PROJECT_WIDE_HEADING, 3, shared, refs, repoUrl));
+  const repoUrl = changelog.repoUrl ?? repoUrlFallback(release.input);
+  const blocks = renderChangelogSections(changelog.entries, 3, refs, repoUrl);
+  if (projectWide.length > 0) {
+    blocks.push(renderChangelogBlock(PROJECT_WIDE_HEADING, 3, projectWide, refs, repoUrl));
   }
   blocks.push(...renderBundledBlocks(bundled, 3, refs, repoUrl));
   return blocks.join('\n\n');
