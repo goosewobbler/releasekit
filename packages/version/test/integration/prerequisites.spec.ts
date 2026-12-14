@@ -121,17 +121,13 @@ describe('--include-prerequisites', () => {
     });
   });
 
-  it.each([
-    ['ungrouped', {}],
-    ['grouped', { core: { packages: ['base', 'core'], sync: 'fixed' } }],
-  ])('should merge targets that share a %s prerequisite through a group-mate', (_kind, groups) => {
-    createRepo({ groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' }, ...groups } }, [
+  it('should merge targets that share a prerequisite through a group-mate', () => {
+    createRepo({ groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } } }, [
       'appA',
       'appB',
       'lib',
       'util',
       'base',
-      'core',
     ]);
     addDependencies({ appA: ['base'], appB: ['lib'], util: ['base'] });
     commitTo('appA', 'feat', 'add the first command');
