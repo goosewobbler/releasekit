@@ -160,6 +160,29 @@ describe('reverted commits', () => {
     expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
   });
 
+  it('should drop every change again when the revert of a squash of several reverts is itself reverted', () => {
+    tempDir = createWorkspaceRepo('rk-reverts-', {
+      packages: { core: '@test/core' },
+      version: '1.4.2',
+      config: { preset: 'conventionalcommits', sync: true, versionPrefix: 'v' },
+      tags: ['v1.4.2'],
+    });
+    commitChange('feat', 'drop Node 18', true);
+    const a = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    commitChange('fix', 'handle empty input');
+    const b = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    writeFileSync(join(tempDir, 'packages/core/index.js'), '// reverted\n');
+    execFileSync('git', ['add', 'packages/core'], { cwd: tempDir });
+    const message = `Revert "fix: handle empty input" (#20)\n\nThis reverts commit ${b}.\n\nThis reverts commit ${a}.`;
+    execFileSync('git', ['commit', '-q', '-m', message], { cwd: tempDir });
+    revertHead();
+    revertHead();
+
+    const output = runVersionJson(tempDir);
+    expect(output.updates).toEqual([]);
+    expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
+  });
+
   it('should restore every change when a squash of several reverts is reverted', () => {
     tempDir = createWorkspaceRepo('rk-reverts-', {
       packages: { core: '@test/core' },

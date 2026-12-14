@@ -66,9 +66,12 @@ export function createPreset(name: Preset): ReleasePreset {
  */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
   const resolved = [...commits].map((commit) => ({ commit, reverting: revertOf(commit) }));
-  const revertCounts = new Map(
-    resolved.map(({ commit, reverting }) => [commit.hash, reverting?.hashes.length ?? 1] as const),
-  );
+  // Oldest first, so a revert of a revert counts every record the commit it names expands to.
+  const revertCounts = new Map<C['hash'], number>();
+  for (const { commit, reverting } of [...resolved].reverse()) {
+    const count = reverting?.hashes.reduce((sum, hash) => sum + (revertCounts.get(hash) ?? 1), 0) ?? 1;
+    revertCounts.set(commit.hash, count);
+  }
   const keyed = resolved.flatMap(({ commit, reverting }) => {
     // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
     return (reverting?.hashes ?? [null]).flatMap((hash) => {
