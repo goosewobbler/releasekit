@@ -1,7 +1,6 @@
 import type { Preset } from '@releasekit/config';
 import createAngularPreset from 'conventional-changelog-angular';
 import createConventionalCommitsPreset from 'conventional-changelog-conventionalcommits';
-import { filterRevertedCommitsSync } from 'conventional-commits-filter';
 import type { Commit, CommitParser, ParserOptions } from 'conventional-commits-parser';
 
 const HEADER_PATTERN = /^(\w+)(?:\(([^)]+)\))?!?: (.+)$/;
@@ -60,35 +59,56 @@ export function createPreset(name: Preset): ReleasePreset {
   };
 }
 
-/**
- * Drops each commit that a revert in `commits` (newest first) undoes, along with the revert, and treats `Reapply "X"`
- * as `X` when its revert isn't in `commits`, so it bumps like the original change. Each commit needs its `hash`.
- */
+/** Removes reverted commits and their reverts from `commits`, which must be newest first and each have a `hash`. */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
-  const keyed = [...commits].map((commit) => {
+  const resolved = [...commits].map((commit) => {
     const reverting = revertOf(commit);
-    // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
-    const revert = reverting ? { hash: reverting.hash } : commit.revert;
-    return { commit, reverting, header: commit.header, hash: commit.hash, revert };
+    // `commit.revert` keeps only the first hash, and a squashed `revert:` commit can name several.
+    const targets = reverting?.hashes ?? (commit.revert ? revertedHashes(commit) : []);
+    return { commit, reverting, targets };
   });
-  return [...filterRevertedCommitsSync(keyed)].map(({ commit, reverting }) => {
-    if (!reverting?.reapply) {
-      return commit;
+  const inRange = new Set(resolved.map(({ commit }) => commit.hash));
+  // Newest first, a commit's reverts come before it, so any revert that has been reverted is ignored.
+  const undone = new Set<string>();
+  for (const { commit, targets } of resolved) {
+    if (!commit.hash || !undone.has(commit.hash)) {
+      for (const hash of targets) {
+        undone.add(hash);
+      }
     }
-    const message = [reverting.subject, commit.body, commit.footer].filter(Boolean).join('\n\n');
-    return { ...commit, ...parser.parse(message) } as C;
-  });
+  }
+  return resolved
+    .filter(
+      ({ commit, targets }) =>
+        !(commit.hash && undone.has(commit.hash)) &&
+        !(targets.length > 0 && targets.every((hash) => inRange.has(hash))),
+    )
+    .map(({ commit, reverting }) => {
+      if (!reverting) {
+        return commit;
+      }
+      const subject = reverting.reapply ? reverting.subject : `revert: ${commit.header}`;
+      const message = [subject, commit.body, commit.footer].filter(Boolean).join('\n\n');
+      return { ...commit, ...parser.parse(message) } as C;
+    });
 }
 
-/** A revert or reapply that names the commit it undoes, with the subject it wraps. */
-function revertOf({ header, body, footer }: RevertFields): { hash: string; subject: string; reapply: boolean } | null {
+/** A revert or reapply that names the commits it undoes, with the subject it wraps. */
+function revertOf({
+  header,
+  body,
+  footer,
+}: RevertFields): { hashes: string[]; subject: string; reapply: boolean } | null {
   const { subject, reverts } = unwrapReverts(header ?? '');
   if (reverts === 0) {
     return null;
   }
-  // A squash of several reverts names several commits, which one hash can't pair, so it keeps the preset's matching.
-  const hashes = [...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]);
-  return hashes.length === 1 ? { hash: hashes[0], subject, reapply: reverts % 2 === 0 } : null;
+  const hashes = revertedHashes({ body, footer });
+  return hashes.length > 0 ? { hashes, subject, reapply: reverts % 2 === 0 } : null;
+}
+
+function revertedHashes({ body, footer }: Pick<RevertFields, 'body' | 'footer'>): string[] {
+  return [...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]);
 }
 
 /** `Reapply` is git's title for a revert of a revert, so it counts as two: an even count means the change is back. */
