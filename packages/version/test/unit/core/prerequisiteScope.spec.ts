@@ -82,7 +82,7 @@ describe('resolveReleasedPrerequisites', () => {
       (name) => name === 'base',
     );
 
-    expect(result.targets).toEqual(['base']);
+    expect(result.added).toEqual(['base']);
     expect(result.prerequisiteOf).toEqual({ base: ['app'] });
   });
 
@@ -97,7 +97,7 @@ describe('resolveReleasedPrerequisites', () => {
       (name) => name === 'lib',
     );
 
-    expect(result.targets).toEqual(['lib']);
+    expect(result.added).toEqual(['lib']);
     expect(result.prerequisiteOf).toEqual({ lib: ['app'] });
   });
 
@@ -112,7 +112,7 @@ describe('resolveReleasedPrerequisites', () => {
       (name) => name === 'base',
     );
 
-    expect(result.targets).toEqual(['base']);
+    expect(result.added).toEqual(['base']);
     expect(result.prerequisiteOf).toEqual({ base: ['app'] });
   });
 
@@ -140,7 +140,7 @@ describe('resolveReleasedPrerequisites', () => {
       (name) => name === 'base',
     );
 
-    expect(result.targets).toEqual([]);
+    expect(result.added).toEqual([]);
     expect(result.prerequisiteOf).toEqual({ base: ['appA', 'appB'] });
   });
 
@@ -155,6 +155,6 @@ describe('resolveReleasedPrerequisites', () => {
       () => true,
     );
 
-    expect(result).toEqual({ targets: [], prerequisiteOf: {} });
+    expect(result).toEqual({ added: [], prerequisiteOf: {} });
   });
 });

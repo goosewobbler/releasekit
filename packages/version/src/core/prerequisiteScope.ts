@@ -52,12 +52,12 @@ export function resolveReleasedPrerequisites(
   graph: WorkspaceDependencyGraph,
   packages: Package[],
   config: Config,
-  targets: string[],
+  selected: string[],
   releasing: string[],
   prerequisiteOf: Record<string, string[]>,
   isChanged: (name: string) => boolean,
-): Pick<PrerequisiteTargets, 'targets' | 'prerequisiteOf'> {
-  const selected = new Set([...targets, ...releasing]);
+): { added: string[]; prerequisiteOf: Record<string, string[]> } {
+  const inRelease = new Set([...selected, ...releasing]);
   const resolution = resolveGroups(config, packages);
   const overrideSet = new Set(config.overrideScope ?? []);
   const originsOf = (name: string): string[] => {
@@ -67,7 +67,7 @@ export function resolveReleasedPrerequisites(
     if (prerequisiteOf[name]) {
       return prerequisiteOf[name];
     }
-    // An atomic group-mate has no direct dependency edge from the target; its releasing member carries the origin.
+    // Released only because its group is, so it takes its group's origins.
     return [
       ...new Set(
         (resolution.groupOf(name)?.members ?? []).flatMap((member) => {
@@ -91,7 +91,7 @@ export function resolveReleasedPrerequisites(
       if (!isChanged(dep)) {
         continue;
       }
-      if (!selected.has(dep)) {
+      if (!inRelease.has(dep)) {
         changed.add(dep);
       } else if (prerequisiteOf[dep]) {
         addOrigins(dep, originsOf(name));
@@ -103,5 +103,5 @@ export function resolveReleasedPrerequisites(
   for (const name of resolved.prerequisites) {
     addOrigins(name, (resolved.prerequisiteOf[name] ?? []).flatMap(originsOf));
   }
-  return { targets: resolved.prerequisites, prerequisiteOf: derived };
+  return { added: resolved.prerequisites, prerequisiteOf: derived };
 }

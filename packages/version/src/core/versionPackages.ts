@@ -543,7 +543,7 @@ async function planGroup(
   return { plans, computation: computeGroup(group, plans, config), currentOf };
 }
 
-/** The members the current targets make each declared group release, without writing any release output. */
+/** Names of the group members the targets would release, without writing anything. */
 export async function planGroupReleases(
   config: Config,
   packages: PackagesWithRoot,

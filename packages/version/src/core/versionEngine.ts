@@ -64,8 +64,7 @@ export class VersionEngine {
   private includePrerequisites = false;
   private excludePackages: string[] = [];
   private prerequisiteOf: Record<string, string[]> = {};
-  private prerequisiteGraph: WorkspaceDependencyGraph | null = null;
-  private changedPackages = new Set<string>();
+  private prerequisiteInputs?: { graph: WorkspaceDependencyGraph; changed: Set<string> };
   private targetsExpanded = false;
   /** Every discovered package, for the dependency graph bundling walks. */
   private discoveredPackages: Package[] = [];
@@ -569,8 +568,7 @@ export class VersionEngine {
       if (this.includePrerequisites && this.runtimeTargets.length > 0) {
         const graph = buildWorkspaceGraph(mergedPackages.packages);
         const changed = await this.detectChangedPackages(mergedPackages.packages, mergedPackages.root);
-        this.prerequisiteGraph = graph;
-        this.changedPackages = changed;
+        this.prerequisiteInputs = { graph, changed };
         const { targets, overrideScope, prerequisiteOf } = resolvePrerequisiteTargets(
           graph,
           mergedPackages.packages,
@@ -578,16 +576,14 @@ export class VersionEngine {
           this.runtimeTargets,
           (name) => changed.has(name),
         );
-        if (!isGroupMode(this.config)) {
-          log(
-            `Prerequisites: releasing ${targets.length} package(s); override scoped to [${overrideScope.join(', ')}].`,
-            'info',
-          );
-        }
         this.runtimeTargets = targets;
         this.targetsExpanded = true;
         this.config.overrideScope = overrideScope;
         this.prerequisiteOf = prerequisiteOf;
+        // Group mode logs once the group plan has added its members' prerequisites.
+        if (!isGroupMode(this.config)) {
+          this.logPrerequisiteScope(targets.length);
+        }
       }
 
       // Group versioning filters targets itself: it needs full membership to expand a `--target` on part
@@ -664,28 +660,32 @@ export class VersionEngine {
   }
 
   private async expandGroupPrerequisites(packages: PackagesWithRoot, record: VersionRecord): Promise<void> {
-    if (!this.prerequisiteGraph || !isGroupMode(this.config)) {
+    if (!this.prerequisiteInputs || !isGroupMode(this.config)) {
       return;
     }
+    const { graph, changed } = this.prerequisiteInputs;
     let releasing: string[] = [];
     while (true) {
       releasing = await planGroupReleases(this.config, packages, record, this.runtimeTargets);
       const resolved = resolveReleasedPrerequisites(
-        this.prerequisiteGraph,
+        graph,
         packages.packages,
         this.config,
         this.runtimeTargets,
         releasing,
         this.prerequisiteOf,
-        (name) => this.changedPackages.has(name),
+        (name) => changed.has(name),
       );
       Object.assign(this.prerequisiteOf, resolved.prerequisiteOf);
-      if (resolved.targets.length === 0) {
+      if (resolved.added.length === 0) {
         break;
       }
-      this.runtimeTargets.push(...resolved.targets);
+      this.runtimeTargets.push(...resolved.added);
     }
-    const releaseCount = new Set([...this.runtimeTargets, ...releasing]).size;
+    this.logPrerequisiteScope(new Set([...this.runtimeTargets, ...releasing]).size);
+  }
+
+  private logPrerequisiteScope(releaseCount: number): void {
     log(
       `Prerequisites: releasing ${releaseCount} package(s); ` +
         `override scoped to [${(this.config.overrideScope ?? []).join(', ')}].`,

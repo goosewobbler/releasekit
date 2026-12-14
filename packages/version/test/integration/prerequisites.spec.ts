@@ -143,7 +143,7 @@ describe('--include-prerequisites', () => {
     });
   });
 
-  it("should not walk an independent prerequisite's group-mate that does not release", () => {
+  it('should not release the changed dependencies of a group-mate that does not release', () => {
     createRepo(
       {
         groups: {
