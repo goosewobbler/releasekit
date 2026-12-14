@@ -30,7 +30,7 @@ runs:
       id: cache-restore
       uses: actions/cache/restore@v5
       with:
-        path: .artifacts/${{ inputs.name }}.zip
+        path: .artifacts/${{ inputs.name }}.tar.gz
         key: ${{ steps.cache-key.outputs.key }}
 
     - name: Download from artifacts
@@ -44,10 +44,10 @@ runs:
       shell: bash
       run: |
         mkdir -p ${{ inputs.path }}
-        if [ -f .artifacts/${{ inputs.name }}.zip ]; then
-          unzip -o .artifacts/${{ inputs.name }}.zip -d ${{ inputs.path }}
+        if [ -f .artifacts/${{ inputs.name }}.tar.gz ]; then
+          tar -xzf .artifacts/${{ inputs.name }}.tar.gz -C ${{ inputs.path }}
         elif [ -f .artifacts/${{ inputs.name }} ]; then
-          unzip -o .artifacts/${{ inputs.name }} -d ${{ inputs.path }}
+          tar -xzf .artifacts/${{ inputs.name }} -C ${{ inputs.path }}
         else
           echo "Artifact not found"
           ls -la .artifacts/ || true

@@ -32,18 +32,18 @@ runs:
       run: |
         mkdir -p .artifacts
         PATHS=$(echo "${{ inputs.paths }}" | tr '\n' ' ' | xargs)
-        zip -r .artifacts/${{ inputs.name }}.zip $PATHS -x "*/node_modules/*"
-        echo "Artifact size: $(du -h .artifacts/${{ inputs.name }}.zip | cut -f1)"
+        tar -czf .artifacts/${{ inputs.name }}.tar.gz --exclude=node_modules $PATHS
+        echo "Artifact size: $(du -h .artifacts/${{ inputs.name }}.tar.gz | cut -f1)"
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.name }}
-        path: .artifacts/${{ inputs.name }}.zip
+        path: .artifacts/${{ inputs.name }}.tar.gz
         retention-days: ${{ inputs.retention-days }}
 
     - name: Cache artifact
       uses: actions/cache/save@v4
       with:
-        path: .artifacts/${{ inputs.name }}.zip
+        path: .artifacts/${{ inputs.name }}.tar.gz
         key: ${{ steps.cache-key.outputs.key }}
