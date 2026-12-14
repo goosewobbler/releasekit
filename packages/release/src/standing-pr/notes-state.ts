@@ -52,10 +52,18 @@ export function releaseNotesInputHashes(
   const shared = versionOutput.sharedEntries ?? [];
   const releases = [...(versionOutput.bundledReleases ?? []), ...versionOutput.changelogs];
   return Object.fromEntries(
-    versionOutput.changelogs.map((cl) => [
-      cl.packageName,
-      changelogInputHash(cl, config, sharedPackageEntriesOf(cl, shared), resolveBundled(cl.bundled, releases)),
-    ]),
+    versionOutput.changelogs.map((cl) => {
+      const sharedPackageEntries = sharedPackageEntriesOf(cl, shared);
+      return [
+        cl.packageName,
+        changelogInputHash(
+          cl,
+          config,
+          sharedPackageEntries,
+          resolveBundled(cl.bundled, releases, sharedPackageEntries),
+        ),
+      ];
+    }),
   );
 }
 

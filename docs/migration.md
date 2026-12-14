@@ -337,7 +337,7 @@ with a `version` block); it used to fail.
 
 ### Project-wide changes reach the notes
 
-In async mode (`sync: false`, no `groups`, more than one package in the run):
+With `sync: false`:
 
 - Commits touching a `version.sharedPackages` package and no non-shared package are listed under
   `### Project-wide changes` in every released package's changelog, release notes and release body

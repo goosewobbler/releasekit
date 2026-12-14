@@ -11,6 +11,11 @@ export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
 interface SharedEntry {
   type: string;
   description: string;
+  scope?: string;
+  originalType?: string;
+  issueIds?: readonly string[];
+  prNumber?: string;
+  breaking?: boolean;
   sharedPackage?: boolean;
 }
 
@@ -19,6 +24,15 @@ const entryKey = (e: SharedEntry) => `${e.type}:${e.description}`;
 export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], listed: readonly SharedEntry[]): T[] {
   const keys = new Set(listed.map(entryKey));
   return entries.filter((e) => !keys.has(entryKey(e)));
+}
+
+// Distinct commits can share a type and description.
+const changeKey = (e: SharedEntry) =>
+  JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
+
+export function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
+  const keys = new Set(covered.map(changeKey));
+  return entries.filter((e) => !keys.has(changeKey(e)));
 }
 
 /** A shared package's own changelog already lists its commits. */
@@ -72,28 +86,42 @@ export interface BundledPackage<T> {
   entries: T[];
 }
 
-interface BundledEntry {
-  description: string;
+interface BundledEntry extends SharedEntry {
   synthetic?: boolean;
 }
 
-/** `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries are dropped. */
+/**
+ * `releases` holds the stored bundled releases and this run's changelog records. Placeholders, a shared package's
+ * entries in `covered`, and versions left empty are dropped.
+ */
 export function resolveBundled<T extends BundledEntry>(
-  bundled: readonly { packageName: string; versions: readonly string[] }[] | undefined,
+  bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
   releases: readonly { packageName: string; version: string; entries: readonly T[] }[],
+  covered: readonly SharedEntry[] = [],
 ): BundledPackage<T>[] {
-  return (bundled ?? []).flatMap(({ packageName, versions }) => {
-    const entries = versions.flatMap((version) =>
-      (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
-        (e) => !e.synthetic && e.description !== `Update version to ${version}`,
-      ),
-    );
-    const first = versions[0];
-    const last = versions.at(-1);
-    if (last === undefined || entries.length === 0) {
+  return (bundled ?? []).flatMap(({ packageName, versions, shared }) => {
+    const visible = versions.flatMap((version) => {
+      const entries = withoutCovered(
+        (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
+          (e) => !e.synthetic && e.description !== `Update version to ${version}`,
+        ),
+        shared ? covered : [],
+      );
+      return entries.length > 0 ? [{ version, entries }] : [];
+    });
+    const first = visible[0];
+    const last = visible.at(-1);
+    if (!first || !last) {
       return [];
     }
-    return [{ packageName, ...(versions.length > 1 ? { firstVersion: first } : {}), version: last, entries }];
+    return [
+      {
+        packageName,
+        ...(visible.length > 1 ? { firstVersion: first.version } : {}),
+        version: last.version,
+        entries: visible.flatMap((release) => release.entries),
+      },
+    ];
   });
 }
 

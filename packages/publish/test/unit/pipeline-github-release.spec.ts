@@ -466,6 +466,24 @@ describe('GitHub release bodies in the publish pipeline', () => {
     expect(releaseBodies()['pkg-a/1.2.3']).toBe('### pkg-b 1.2.3\n\n#### Fixed\n\n- Fix pkg-b');
   });
 
+  it('should give a fixed-group carry with shared entries its project-wide changelog when body is auto', async () => {
+    const input = placeholderInput(true);
+    input.strategy = 'group';
+    const shared = { type: 'fix', description: 'Fix the shared core', sharedPackage: true };
+    input.sharedEntries = [shared];
+    input.changelogs = input.changelogs.map((c) => ({
+      ...c,
+      sharedPackageEntries: c.packageName === 'pkg-b' ? [shared] : [],
+    }));
+
+    await runPipeline(input, getDefaultConfig(), options);
+
+    expect(releaseBodies()).toEqual({
+      'pkg-a/1.2.3': '### Fixed\n\n- Fix pkg-a',
+      'pkg-b/1.2.3': '### Project-wide changes\n\n#### Fixed\n\n- Fix the shared core',
+    });
+  });
+
   it('should not link refs to github.com for a workflow on another GitHub server', async () => {
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
     vi.stubEnv('GITHUB_SERVER_URL', 'https://github.example.com');

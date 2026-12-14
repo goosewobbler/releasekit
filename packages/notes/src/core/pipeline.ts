@@ -516,7 +516,9 @@ export async function runPipeline(
   };
   const releases = [...(input.bundledReleases ?? []), ...input.packages];
   const withBundled = (ctx: TemplateContext): TemplateContext => {
-    const bundled = resolveBundled(packages.get(ctx.packageName)?.bundled, releases);
+    const pkg = packages.get(ctx.packageName);
+    const shared = pkg ? sharedPackageEntriesOf(pkg, sharedEntries) : [];
+    const bundled = resolveBundled(pkg?.bundled, releases, shared);
     if (bundled.length === 0) {
       return ctx;
     }

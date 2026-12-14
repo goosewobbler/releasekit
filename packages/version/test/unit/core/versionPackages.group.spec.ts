@@ -63,7 +63,7 @@ function record(versions: Record<string, string> = {}): VersionRecord {
   });
   const groupCurrent = (members: Package[]): CurrentVersion =>
     members.map(current).reduce((max, c) => (semver.gt(c.version, max.version) ? c : max));
-  return { current, groupCurrent } as unknown as VersionRecord;
+  return { current, groupCurrent, newestAt: async () => undefined } as unknown as VersionRecord;
 }
 
 const baseConfig = (overrides: Partial<Config>): Config =>
@@ -93,6 +93,7 @@ describe('versionPackages with groups', () => {
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
     vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
+    vi.mocked(commitParser.extractRepoLevelChangelogEntries).mockResolvedValue([]);
     vi.mocked(gitTags.inHistory).mockResolvedValue(true);
     vi.mocked(commitParser.readCommitRange, { partial: true }).mockResolvedValue(
       rangeOf([{ type: 'added', description: 'New feature' }]),

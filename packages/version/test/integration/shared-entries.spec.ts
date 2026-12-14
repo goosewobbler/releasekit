@@ -20,7 +20,13 @@ describe('shared entries', () => {
     cleanupTempDir(tempDir);
   });
 
-  it('should mark an entry from a shared package, and leave a root-only one repo-level', () => {
+  it.each([
+    { mode: 'async', strategyConfig: {} },
+    {
+      mode: 'grouped',
+      strategyConfig: { groups: { app: { packages: ['pkg-a'], sync: 'fixed' } } },
+    },
+  ])('should mark shared-package and repo-level entries in $mode releases', ({ strategyConfig }) => {
     tempDir = createWorkspaceRepo('rk-shared-entries-', {
       packages: { 'pkg-a': 'pkg-a', core: 'core' },
       config: {
@@ -30,6 +36,7 @@ describe('shared entries', () => {
         packageSpecificTags: true,
         tagTemplate: '${packageName}/v${version}',
         sharedPackages: ['core'],
+        ...strategyConfig,
       },
       tags: ['pkg-a/v0.1.0', 'core/v0.1.0'],
     });
@@ -59,10 +66,21 @@ describe('shared entries', () => {
     expect(output.sharedEntries ?? []).toEqual([]);
   });
 
-  it('should floor project-wide entries at the newest recorded release under sinceLastRelease', () => {
+  it.each([
+    { mode: 'async', strategyConfig: {} },
+    {
+      mode: 'grouped',
+      strategyConfig: { groups: { app: { packages: ['pkg-a'], sync: 'fixed' } } },
+    },
+  ])('should floor $mode project-wide entries at the newest release under sinceLastRelease', ({ strategyConfig }) => {
     tempDir = createWorkspaceRepo('rk-shared-entries-', {
       packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
-      config: { sync: false, packageSpecificTags: true, sharedChangelogFloor: 'sinceLastRelease' },
+      config: {
+        sync: false,
+        packageSpecificTags: true,
+        sharedChangelogFloor: 'sinceLastRelease',
+        ...strategyConfig,
+      },
     });
     const git = (...args: string[]) => execFileSync('git', args, { cwd: tempDir, encoding: 'utf8' }).trim();
     const start = git('rev-parse', 'HEAD');
@@ -88,38 +106,61 @@ describe('shared entries', () => {
     expect((output.sharedEntries ?? []).map((e) => e.description)).toEqual(['a note after the newest release']);
   });
 
-  it("should record each package's shared-package entries from its own range, leaving out its own commits", () => {
-    tempDir = createWorkspaceRepo('rk-shared-entries-', {
-      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b', core: 'core' },
-      config: {
-        preset: 'angular',
-        versionPrefix: 'v',
-        sync: false,
-        packageSpecificTags: true,
-        tagTemplate: '${packageName}/v${version}',
-        sharedPackages: ['core'],
-      },
-      tags: ['pkg-a/v0.1.0', 'pkg-b/v0.1.0', 'core/v0.1.0'],
-    });
-    writeFileSync(join(tempDir, 'packages', 'core', 'index.js'), '// core\n');
-    createConventionalCommit(tempDir, 'fix', 'fix the shared core', undefined, false, ['packages/core']);
-    // pkg-b released after the core fix; pkg-a didn't.
-    createPackageJson(join(tempDir, 'packages', 'pkg-b'), 'pkg-b', '0.2.0');
-    execFileSync('git', ['commit', '-qam', 'chore: release pkg-b v0.2.0'], { cwd: tempDir });
-    // Dated after pkg-b/v0.1.0, which it would otherwise tie with on creation time.
-    execFileSync('git', ['tag', '-a', '-m', 'release', 'pkg-b/v0.2.0'], {
-      cwd: tempDir,
-      env: { ...process.env, GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
-    });
-    for (const name of ['pkg-a', 'pkg-b']) {
-      writeFileSync(join(tempDir, 'packages', name, 'index.js'), `// ${name}\n`);
-      createConventionalCommit(tempDir, 'feat', `add to ${name}`, undefined, false, [`packages/${name}`]);
-    }
+  it.each([
+    {
+      mode: 'async',
+      strategyConfig: {},
+      expected: { 'pkg-a': ['fix the shared core'], 'pkg-b': [], 'pkg-c': ['fix the shared core'], core: [] },
+    },
+    {
+      mode: 'grouped',
+      strategyConfig: { groups: { app: { packages: ['pkg-a', 'pkg-b'], sync: 'fixed' } } },
+      expected: { 'pkg-a': ['fix the shared core'], 'pkg-b': [], 'pkg-c': ['fix the shared core'], core: [] },
+    },
+    {
+      mode: 'single',
+      strategyConfig: { packages: ['pkg-a'] },
+      expected: { 'pkg-a': ['fix the shared core'] },
+    },
+  ])(
+    "should record each releasing package's own-range shared-package entries in $mode releases",
+    ({ strategyConfig, expected }) => {
+      tempDir = createWorkspaceRepo('rk-shared-entries-', {
+        packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b', 'pkg-c': 'pkg-c', core: 'core' },
+        config: {
+          preset: 'angular',
+          versionPrefix: 'v',
+          sync: false,
+          packageSpecificTags: true,
+          tagTemplate: '${packageName}/v${version}',
+          sharedPackages: ['core'],
+          ...strategyConfig,
+        },
+        tags: ['pkg-a/v0.1.0', 'pkg-b/v0.1.0', 'pkg-c/v0.1.0', 'core/v0.1.0'],
+      });
+      writeFileSync(join(tempDir, 'packages', 'core', 'index.js'), '// core\n');
+      createConventionalCommit(tempDir, 'fix', 'fix the shared core', undefined, false, ['packages/core']);
+      // pkg-b released after the core fix; pkg-a and pkg-c didn't.
+      createPackageJson(join(tempDir, 'packages', 'pkg-b'), 'pkg-b', '0.2.0');
+      execFileSync('git', ['commit', '-qam', 'chore: release pkg-b v0.2.0'], { cwd: tempDir });
+      // Dated after pkg-b/v0.1.0, which it would otherwise tie with on creation time.
+      execFileSync('git', ['tag', '-a', '-m', 'release', 'pkg-b/v0.2.0'], {
+        cwd: tempDir,
+        env: { ...process.env, GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
+      });
+      for (const name of ['pkg-a', 'pkg-b', 'pkg-c']) {
+        writeFileSync(join(tempDir, 'packages', name, 'index.js'), `// ${name}\n`);
+        createConventionalCommit(tempDir, 'feat', `add to ${name}`, undefined, false, [`packages/${name}`]);
+      }
 
-    const output = runVersionJson(tempDir);
-    const shared = Object.fromEntries(
-      output.changelogs.map((c) => [c.packageName, (c.sharedPackageEntries ?? []).map((e) => e.description)]),
-    );
-    expect(shared).toEqual({ 'pkg-a': ['fix the shared core'], 'pkg-b': [], core: [] });
-  });
+      const output = runVersionJson(tempDir);
+      const shared = Object.fromEntries(
+        output.changelogs.map((c) => [c.packageName, (c.sharedPackageEntries ?? []).map((e) => e.description)]),
+      );
+      expect(shared).toEqual(expected);
+      expect(output.sharedEntries).toEqual([
+        expect.objectContaining({ description: 'fix the shared core', sharedPackage: true }),
+      ]);
+    },
+  );
 });
