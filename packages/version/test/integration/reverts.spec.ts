@@ -160,6 +160,27 @@ describe('reverted commits', () => {
     expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
   });
 
+  it('should drop every commit a conventional revert squash names', () => {
+    tempDir = createWorkspaceRepo('rk-reverts-', {
+      packages: { core: '@test/core' },
+      version: '1.4.2',
+      config: { preset: 'conventionalcommits', sync: true, versionPrefix: 'v' },
+      tags: ['v1.4.2'],
+    });
+    commitChange('feat', 'add a flag');
+    const a = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    commitChange('fix', 'handle empty input');
+    const b = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim();
+    writeFileSync(join(tempDir, 'packages/core/index.js'), '// reverted\n');
+    execFileSync('git', ['add', 'packages/core'], { cwd: tempDir });
+    const message = `revert: undo the options work (#20)\n\nThis reverts commit ${a}.\n\nThis reverts commit ${b}.`;
+    execFileSync('git', ['commit', '-q', '-m', message], { cwd: tempDir });
+
+    const output = runVersionJson(tempDir);
+    expect(output.updates).toEqual([]);
+    expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
+  });
+
   it('should drop every change again when the revert of a squash of several reverts is itself reverted', () => {
     tempDir = createWorkspaceRepo('rk-reverts-', {
       packages: { core: '@test/core' },

@@ -67,7 +67,8 @@ export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, par
   // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
   const resolved = [...commits].map((commit) => {
     const reverting = revertOf(commit);
-    const targets = reverting?.hashes ?? (commit.revert?.hash ? [commit.revert.hash] : []);
+    // A conventional `revert:` commit's parse keeps only the first hash a squash of several reverts names.
+    const targets = reverting?.hashes ?? (commit.revert ? revertedHashes(commit) : []);
     return { commit, reverting, targets };
   });
   const inRange = new Set(resolved.map(({ commit }) => commit.hash));
@@ -106,10 +107,12 @@ function revertOf({
   if (reverts === 0) {
     return null;
   }
-  const hashes = [
-    ...new Set([...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1])),
-  ];
+  const hashes = revertedHashes({ body, footer });
   return hashes.length > 0 ? { hashes, subject, reapply: reverts % 2 === 0 } : null;
+}
+
+function revertedHashes({ body, footer }: Pick<RevertFields, 'body' | 'footer'>): string[] {
+  return [...new Set([...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]))];
 }
 
 /** `Reapply` is git's title for a revert of a revert, so it counts as two: an even count means the change is back. */
