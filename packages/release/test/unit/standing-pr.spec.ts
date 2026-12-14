@@ -111,8 +111,6 @@ let mergedVersions: Record<string, string> = {};
 const mockGetWorkspacePackageVersions = vi
   .fn<(...args: unknown[]) => Promise<Record<string, string>>>()
   .mockResolvedValue({});
-// The update builds its dependency graph from these with the real `buildWorkspaceGraph`; Cargo.toml contents come from
-// the mocked `node:fs`.
 let workspacePackages: Package[] = [];
 vi.mock('@releasekit/version', () => ({
   getWorkspaceDependencyGraph: async () => {
@@ -1239,6 +1237,8 @@ describe('runStandingPRUpdate', () => {
   describe('an unticked dependency of a releasing package', () => {
     const pkg = (dir: string, name: string, manifest: Record<string, unknown> = {}) =>
       ({ dir: `/test/packages/${dir}`, packageJson: { name, version: '1.0.0', ...manifest } }) as unknown as Package;
+    // Read by `buildWorkspaceGraph` through the mocked `node:fs`; a package.json only marks a package as npm, its deps
+    // come from `workspacePackages`.
     const manifests: Record<string, string> = {
       '/test/packages/tauri/package.json': '{}',
       '/test/packages/electron/package.json': '{}',
@@ -1338,7 +1338,7 @@ describe('runStandingPRUpdate', () => {
       const { exclude, body } = await run('@zubridge/types');
 
       expect(body).toContain(
-        '> ⚠️ `@zubridge/types` is a dependency of still-selected `@zubridge/tauri` — unticking it publishes it against an unreleased dependency.',
+        '> ⚠️ `@zubridge/types` is a dependency of `@zubridge/tauri`, which is still releasing — unticking it publishes `@zubridge/tauri` against an unreleased `@zubridge/types`.',
       );
       expect(exclude).toEqual(['@zubridge/types']);
     });
@@ -1346,7 +1346,9 @@ describe('runStandingPRUpdate', () => {
     it("should warn about a Cargo path dependency of a primary's group member", async () => {
       const { body } = await run('zubridge-core');
 
-      expect(body).toContain('> ⚠️ `zubridge-core` is a dependency of still-selected `tauri-plugin-zubridge`');
+      expect(body).toContain(
+        '> ⚠️ `zubridge-core` is a dependency of `tauri-plugin-zubridge`, which is still releasing',
+      );
     });
 
     it('should not warn about a dependency only a devDependencies entry names', async () => {
@@ -1362,14 +1364,14 @@ describe('runStandingPRUpdate', () => {
       ]);
 
       expect(body).toContain(
-        '> ⚠️ `@zubridge/types` is a dependency of still-selected `@zubridge/app`, `@zubridge/tauri`',
+        '> ⚠️ `@zubridge/types` is a dependency of `@zubridge/app`, `@zubridge/tauri`, which are still releasing — unticking it publishes them against an unreleased `@zubridge/types`.',
       );
     });
 
     it('should warn about a dependency that is itself a primary while its dependent unit releases', async () => {
       const { body } = await run('@zubridge/types', ['@zubridge/tauri', '@zubridge/electron', '@zubridge/types']);
 
-      expect(body).toContain('> ⚠️ `@zubridge/types` is a dependency of still-selected `@zubridge/tauri`');
+      expect(body).toContain('> ⚠️ `@zubridge/types` is a dependency of `@zubridge/tauri`, which is still releasing');
     });
   });
 

@@ -664,7 +664,7 @@ export function selectionWarnings(
       const role = prerequisiteOf.length === dependents.length ? 'prerequisite' : 'dependency';
       warnings.push({
         packageName: update.packageName,
-        reason: `\`${update.packageName}\` is a ${role} of still-selected ${list} — unticking it publishes ${dependents.length > 1 ? 'them' : 'it'} against an unreleased dependency.`,
+        reason: `\`${update.packageName}\` is a ${role} of ${list}, which ${dependents.length > 1 ? 'are' : 'is'} still releasing — unticking it publishes ${dependents.length > 1 ? 'them' : list} against an unreleased \`${update.packageName}\`.`,
       });
     }
   }

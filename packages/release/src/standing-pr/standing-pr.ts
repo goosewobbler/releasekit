@@ -1767,7 +1767,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
       const { getWorkspaceDependencyGraph } = await import('@releasekit/version');
       graph = await getWorkspaceDependencyGraph({ cwd, configPath: options.config });
     }
-    // The write output, not the dry rows, includes the ticked graduation rows.
+    // Ticked graduations appear only in the write output.
     const releasing = new Set(publishableUpdates(versionOutput).map((u) => u.packageName));
     const warnings = selectionWarnings(dryUpdates, effectiveDeselected, groups, graph && { graph, releasing });
     for (const w of warnings) {
