@@ -1,107 +1,134 @@
 import type { Package } from '@manypkg/get-packages';
 import { resolvePrerequisites, shouldMatchPackageTargets, type WorkspaceDependencyGraph } from '@releasekit/core';
 import type { Config } from '../types.js';
-import { resolveGroups } from './groupResolution.js';
+import { type GroupResolution, resolveGroups } from './groupResolution.js';
 
-export interface PrerequisiteTargets {
-  /** Every package that will release: group-expanded explicit targets ∪ derived prerequisites. */
-  targets: string[];
+export class PrerequisiteScope {
   /** The packages the bump/prerelease/stable override applies to (the group-expanded explicit set). */
-  overrideScope: string[];
-  /** For each derived prerequisite, the (group-expanded) target(s) that pulled it in. */
-  prerequisiteOf: Record<string, string[]>;
-}
+  readonly overrideScope: string[];
+  private readonly overrideSet: Set<string>;
+  private readonly targetList: string[];
+  private readonly origins: Record<string, string[]>;
+  private readonly graph: WorkspaceDependencyGraph;
+  private readonly groups: GroupResolution;
+  private readonly isChanged: (name: string) => boolean;
 
-export function resolvePrerequisiteTargets(
-  graph: WorkspaceDependencyGraph,
-  packages: Package[],
-  config: Config,
-  explicitTargets: string[],
-  isChanged: (name: string) => boolean,
-): PrerequisiteTargets {
-  const explicitNames = packages
-    .map((p) => p.packageJson.name)
-    .filter((name) => shouldMatchPackageTargets(name, explicitTargets));
+  private constructor(
+    graph: WorkspaceDependencyGraph,
+    groups: GroupResolution,
+    isChanged: (name: string) => boolean,
+    overrideSet: Set<string>,
+    targets: string[],
+    origins: Record<string, string[]>,
+  ) {
+    this.graph = graph;
+    this.groups = groups;
+    this.isChanged = isChanged;
+    this.overrideSet = overrideSet;
+    this.overrideScope = [...overrideSet];
+    this.targetList = targets;
+    this.origins = origins;
+  }
 
-  // Expand each explicit target to its whole group, regardless of sync mode - the override is
-  // meant for the declared coordination set, and prerequisite derivation starts from that set.
-  const resolution = resolveGroups(config, packages);
-  const overrideSet = new Set(explicitNames);
-  for (const name of explicitNames) {
-    const group = resolution.groupOf(name);
-    if (group) {
-      for (const member of group.members) {
+  static resolve(
+    graph: WorkspaceDependencyGraph,
+    packages: Package[],
+    config: Config,
+    explicitTargets: string[],
+    isChanged: (name: string) => boolean,
+  ): PrerequisiteScope {
+    const explicitNames = packages
+      .map((p) => p.packageJson.name)
+      .filter((name) => shouldMatchPackageTargets(name, explicitTargets));
+
+    // Expand each explicit target to its whole group, regardless of sync mode - the override is
+    // meant for the declared coordination set, and prerequisite derivation starts from that set.
+    const groups = resolveGroups(config, packages);
+    const overrideSet = new Set(explicitNames);
+    for (const name of explicitNames) {
+      for (const member of groups.groupOf(name)?.members ?? []) {
         overrideSet.add(member.packageJson.name);
       }
     }
-  }
 
-  const candidateDeps = new Set<string>();
-  for (const name of overrideSet) {
-    for (const dep of graph.transitiveDependencies(name)) {
-      candidateDeps.add(dep);
-    }
-  }
-  const changed = [...candidateDeps].filter((name) => isChanged(name));
-
-  const { targetSet, prerequisiteOf } = resolvePrerequisites(graph, [...overrideSet], changed);
-  return { targets: [...targetSet], overrideScope: [...overrideSet], prerequisiteOf };
-}
-
-export function resolveReleasedPrerequisites(
-  graph: WorkspaceDependencyGraph,
-  packages: Package[],
-  config: Config,
-  selected: string[],
-  releasing: string[],
-  prerequisiteOf: Record<string, string[]>,
-  isChanged: (name: string) => boolean,
-): { added: string[]; prerequisiteOf: Record<string, string[]> } {
-  const inRelease = new Set([...selected, ...releasing]);
-  const resolution = resolveGroups(config, packages);
-  const overrideSet = new Set(config.overrideScope ?? []);
-  const originsOf = (name: string): string[] => {
-    if (overrideSet.has(name)) {
-      return [name];
-    }
-    if (prerequisiteOf[name]) {
-      return prerequisiteOf[name];
-    }
-    // Released only because its group is, so it takes its group's origins.
-    return [
-      ...new Set(
-        (resolution.groupOf(name)?.members ?? []).flatMap((member) => {
-          const memberName = member.packageJson.name;
-          return overrideSet.has(memberName) ? [memberName] : (prerequisiteOf[memberName] ?? []);
-        }),
-      ),
-    ];
-  };
-  const derived: Record<string, string[]> = {};
-  const addOrigins = (name: string, origins: string[]): void => {
-    const merged = [...new Set([...(derived[name] ?? prerequisiteOf[name] ?? []), ...origins])];
-    if (merged.length > 0) {
-      derived[name] = merged;
-    }
-  };
-
-  const changed = new Set<string>();
-  for (const name of releasing) {
-    for (const dep of graph.transitiveDependencies(name)) {
-      if (!isChanged(dep)) {
-        continue;
-      }
-      if (!inRelease.has(dep)) {
-        changed.add(dep);
-      } else if (prerequisiteOf[dep]) {
-        addOrigins(dep, originsOf(name));
+    const candidateDeps = new Set<string>();
+    for (const name of overrideSet) {
+      for (const dep of graph.transitiveDependencies(name)) {
+        candidateDeps.add(dep);
       }
     }
+    const changed = [...candidateDeps].filter((name) => isChanged(name));
+
+    const { targetSet, prerequisiteOf } = resolvePrerequisites(graph, [...overrideSet], changed);
+    return new PrerequisiteScope(graph, groups, isChanged, overrideSet, [...targetSet], prerequisiteOf);
   }
 
-  const resolved = resolvePrerequisites(graph, releasing, changed);
-  for (const name of resolved.prerequisites) {
-    addOrigins(name, (resolved.prerequisiteOf[name] ?? []).flatMap(originsOf));
+  /** The group-expanded explicit targets and their derived prerequisites. */
+  get targets(): string[] {
+    return [...this.targetList];
   }
-  return { added: resolved.prerequisites, prerequisiteOf: derived };
+
+  /** For each derived prerequisite, the (group-expanded) target(s) that pulled it in. */
+  get prerequisiteOf(): Record<string, string[]> {
+    return { ...this.origins };
+  }
+
+  /** Adds the changed dependencies of what each plan releases, until a plan adds none. Returns the release count. */
+  async expandThrough(plan: (targets: string[]) => Promise<string[]>): Promise<number> {
+    while (true) {
+      const releasing = await plan(this.targets);
+      const added = this.addPrerequisitesOf(releasing);
+      if (added.length === 0) {
+        return new Set([...this.targetList, ...releasing]).size;
+      }
+      this.targetList.push(...added);
+    }
+  }
+
+  private addPrerequisitesOf(releasing: string[]): string[] {
+    const inRelease = new Set([...this.targetList, ...releasing]);
+    const originsOf = (name: string): string[] => {
+      if (this.overrideSet.has(name)) {
+        return [name];
+      }
+      if (this.origins[name]) {
+        return this.origins[name];
+      }
+      // Released only because its group is, so it takes its group's origins.
+      return [
+        ...new Set(
+          (this.groups.groupOf(name)?.members ?? []).flatMap((member) => {
+            const memberName = member.packageJson.name;
+            return this.overrideSet.has(memberName) ? [memberName] : (this.origins[memberName] ?? []);
+          }),
+        ),
+      ];
+    };
+    const addOrigins = (name: string, origins: string[]): void => {
+      const merged = [...new Set([...(this.origins[name] ?? []), ...origins])];
+      if (merged.length > 0) {
+        this.origins[name] = merged;
+      }
+    };
+
+    const changed = new Set<string>();
+    for (const name of releasing) {
+      for (const dep of this.graph.transitiveDependencies(name)) {
+        if (!this.isChanged(dep)) {
+          continue;
+        }
+        if (!inRelease.has(dep)) {
+          changed.add(dep);
+        } else if (this.origins[dep]) {
+          addOrigins(dep, originsOf(name));
+        }
+      }
+    }
+
+    const resolved = resolvePrerequisites(this.graph, releasing, changed);
+    for (const name of resolved.prerequisites) {
+      addOrigins(name, (resolved.prerequisiteOf[name] ?? []).flatMap(originsOf));
+    }
+    return resolved.prerequisites;
+  }
 }

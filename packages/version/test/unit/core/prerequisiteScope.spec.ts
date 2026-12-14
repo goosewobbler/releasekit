@@ -1,7 +1,7 @@
 import type { Package } from '@manypkg/get-packages';
 import { buildDependencyGraph, type GraphPackage } from '@releasekit/core';
-import { describe, expect, it } from 'vitest';
-import { resolvePrerequisiteTargets, resolveReleasedPrerequisites } from '../../../src/core/prerequisiteScope.js';
+import { describe, expect, it, vi } from 'vitest';
+import { PrerequisiteScope } from '../../../src/core/prerequisiteScope.js';
 import type { Config } from '../../../src/types.js';
 
 function pkg(name: string): Package {
@@ -28,133 +28,110 @@ const graph = buildDependencyGraph([
   gpkg('app', ['utils', 'types']),
 ]);
 
-describe('resolvePrerequisiteTargets', () => {
+describe('PrerequisiteScope.resolve', () => {
   it('should pull changed transitive deps in as targets while scoping the override to the explicit target', () => {
-    const result = resolvePrerequisiteTargets(graph, packages, baseConfig(), ['app'], () => true);
+    const result = PrerequisiteScope.resolve(graph, packages, baseConfig(), ['app'], () => true);
     expect(new Set(result.targets)).toEqual(new Set(['app', 'utils', 'types', 'core']));
     expect(result.overrideScope).toEqual(['app']);
     expect(result.prerequisiteOf).toEqual({ utils: ['app'], types: ['app'], core: ['app'] });
   });
 
   it('should not pull in unchanged dependencies', () => {
-    const result = resolvePrerequisiteTargets(graph, packages, baseConfig(), ['app'], (n) => n === 'utils');
+    const result = PrerequisiteScope.resolve(graph, packages, baseConfig(), ['app'], (n) => n === 'utils');
     expect(new Set(result.targets)).toEqual(new Set(['app', 'utils']));
     expect(result.overrideScope).toEqual(['app']);
   });
 
   it('should expand an explicit target to its whole group for the override scope', () => {
     const config = baseConfig({ groups: { g: { packages: ['app', 'utils'], sync: 'fixed' } } });
-    const result = resolvePrerequisiteTargets(graph, packages, config, ['app'], () => false);
+    const result = PrerequisiteScope.resolve(graph, packages, config, ['app'], () => false);
     expect(new Set(result.overrideScope)).toEqual(new Set(['app', 'utils']));
     expect(new Set(result.targets)).toEqual(new Set(['app', 'utils']));
   });
 
   it('should derive prerequisites from the group-expanded target set', () => {
     const config = baseConfig({ groups: { g: { packages: ['app', 'utils'], sync: 'fixed' } } });
-    const result = resolvePrerequisiteTargets(graph, packages, config, ['app'], (n) => n === 'core');
+    const result = PrerequisiteScope.resolve(graph, packages, config, ['app'], (n) => n === 'core');
     expect(new Set(result.targets)).toEqual(new Set(['app', 'utils', 'core']));
     expect(new Set(result.overrideScope)).toEqual(new Set(['app', 'utils']));
     expect(result.targets).not.toContain('types');
   });
 });
 
-describe('resolveReleasedPrerequisites', () => {
-  const releasePackages = [pkg('app'), pkg('lib'), pkg('util'), pkg('base')];
-  const releaseGraph = buildDependencyGraph([
-    gpkg('app', ['lib']),
-    gpkg('lib', []),
-    gpkg('util', ['base']),
-    gpkg('base', []),
-  ]);
-  const groupedConfig = baseConfig({
-    groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } },
-    overrideScope: ['app'],
-  });
+describe('PrerequisiteScope.expandThrough', () => {
+  const libsGroup = { libs: { packages: ['lib', 'util'], sync: 'fixed' as const } };
 
-  it("should derive changed dependencies from a prerequisite's releasing group-mate", () => {
-    const result = resolveReleasedPrerequisites(
-      releaseGraph,
-      releasePackages,
-      groupedConfig,
-      ['app', 'lib'],
-      ['lib', 'util'],
-      { lib: ['app'] },
-      (name) => name === 'base',
-    );
-
-    expect(result.added).toEqual(['base']);
-    expect(result.prerequisiteOf).toEqual({ base: ['app'] });
-  });
-
-  it('should preserve the explicit target as the origin of its direct dependency', () => {
-    const result = resolveReleasedPrerequisites(
-      releaseGraph,
-      releasePackages,
-      groupedConfig,
+  it("should add the changed dependencies of a prerequisite's releasing group-mate", async () => {
+    const scope = PrerequisiteScope.resolve(
+      buildDependencyGraph([gpkg('app', ['lib']), gpkg('lib', []), gpkg('util', ['base']), gpkg('base', [])]),
+      [pkg('app'), pkg('lib'), pkg('util'), pkg('base')],
+      baseConfig({ groups: libsGroup }),
       ['app'],
+      (name) => name === 'lib' || name === 'base',
+    );
+    const plan = vi.fn(async () => ['lib', 'util']);
+
+    const releaseCount = await scope.expandThrough(plan);
+
+    expect(new Set(scope.targets)).toEqual(new Set(['app', 'lib', 'base']));
+    expect(scope.prerequisiteOf).toEqual({ lib: ['app'], base: ['app'] });
+    expect(releaseCount).toBe(4);
+    expect(plan).toHaveBeenCalledTimes(2);
+    expect(plan.mock.lastCall?.[0]).toContain('base');
+  });
+
+  it('should keep expanding until a plan adds nothing, tracing each addition to the explicit target', async () => {
+    const scope = PrerequisiteScope.resolve(
+      buildDependencyGraph([
+        gpkg('app', ['lib']),
+        gpkg('lib', []),
+        gpkg('util', ['base']),
+        gpkg('base', []),
+        gpkg('extra', ['deep']),
+        gpkg('deep', []),
+      ]),
+      [pkg('app'), pkg('lib'), pkg('util'), pkg('base'), pkg('extra'), pkg('deep')],
+      baseConfig({ groups: { ...libsGroup, core: { packages: ['base', 'extra'], sync: 'fixed' } } }),
       ['app'],
-      {},
-      (name) => name === 'lib',
+      (name) => ['lib', 'base', 'deep'].includes(name),
     );
 
-    expect(result.added).toEqual(['lib']);
-    expect(result.prerequisiteOf).toEqual({ lib: ['app'] });
+    await scope.expandThrough(async (targets) =>
+      targets.includes('base') ? ['lib', 'util', 'base', 'extra'] : ['lib', 'util'],
+    );
+
+    expect(new Set(scope.targets)).toEqual(new Set(['app', 'lib', 'base', 'deep']));
+    expect(scope.prerequisiteOf).toEqual({ lib: ['app'], base: ['app'], deep: ['app'] });
   });
 
-  it('should carry an existing prerequisite origin through later expansion', () => {
-    const result = resolveReleasedPrerequisites(
-      releaseGraph,
-      releasePackages,
-      baseConfig(),
-      ['util'],
-      ['util'],
-      { util: ['app'] },
-      (name) => name === 'base',
+  it('should merge another origin into a prerequisite already in the release', async () => {
+    const scope = PrerequisiteScope.resolve(
+      buildDependencyGraph([
+        gpkg('appA', ['base']),
+        gpkg('appB', ['lib']),
+        gpkg('lib', []),
+        gpkg('util', ['base']),
+        gpkg('base', []),
+      ]),
+      [pkg('appA'), pkg('appB'), pkg('lib'), pkg('util'), pkg('base')],
+      baseConfig({ groups: libsGroup }),
+      ['appA', 'appB'],
+      (name) => name === 'lib' || name === 'base',
     );
 
-    expect(result.added).toEqual(['base']);
-    expect(result.prerequisiteOf).toEqual({ base: ['app'] });
+    await scope.expandThrough(async () => ['lib', 'util']);
+
+    expect(new Set(scope.targets)).toEqual(new Set(['appA', 'appB', 'lib', 'base']));
+    expect(scope.prerequisiteOf).toEqual({ base: ['appA', 'appB'], lib: ['appB'] });
   });
 
-  it('should merge another origin into an existing prerequisite without adding it again', () => {
-    const sharedPackages = [pkg('appA'), pkg('appB'), pkg('lib'), pkg('util'), pkg('base')];
-    const sharedGraph = buildDependencyGraph([
-      gpkg('appA', ['base']),
-      gpkg('appB', ['lib']),
-      gpkg('lib', []),
-      gpkg('util', ['base']),
-      gpkg('base', []),
-    ]);
-    const config = baseConfig({
-      groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } },
-      overrideScope: ['appA', 'appB'],
-    });
+  it('should leave the scope unchanged when the plan releases nothing new', async () => {
+    const scope = PrerequisiteScope.resolve(graph, packages, baseConfig(), ['app'], (n) => n === 'utils');
 
-    const result = resolveReleasedPrerequisites(
-      sharedGraph,
-      sharedPackages,
-      config,
-      ['appA', 'appB', 'base', 'lib'],
-      ['lib', 'util'],
-      { base: ['appA'], lib: ['appB'] },
-      (name) => name === 'base',
-    );
+    const releaseCount = await scope.expandThrough(async () => ['app', 'utils']);
 
-    expect(result.added).toEqual([]);
-    expect(result.prerequisiteOf).toEqual({ base: ['appA', 'appB'] });
-  });
-
-  it('should return no additions when the releasing packages have no new changed dependencies', () => {
-    const result = resolveReleasedPrerequisites(
-      releaseGraph,
-      releasePackages,
-      groupedConfig,
-      ['app', 'lib', 'util', 'base'],
-      ['lib', 'util'],
-      { lib: ['app'] },
-      () => true,
-    );
-
-    expect(result).toEqual({ added: [], prerequisiteOf: {} });
+    expect(new Set(scope.targets)).toEqual(new Set(['app', 'utils']));
+    expect(scope.prerequisiteOf).toEqual({ utils: ['app'] });
+    expect(releaseCount).toBe(2);
   });
 });
