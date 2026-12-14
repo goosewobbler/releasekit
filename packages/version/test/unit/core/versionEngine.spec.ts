@@ -5,7 +5,7 @@ import { cwd as mockCwd } from 'node:process';
 import { getPackagesSync } from '@manypkg/get-packages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VersionEngine } from '../../../src/core/versionEngine.js';
-import { versionPackages } from '../../../src/core/versionPackages.js';
+import { planGroupReleases, versionPackages } from '../../../src/core/versionPackages.js';
 import { VersionError } from '../../../src/errors/versionError.js';
 import type { Config, VersionRunOptions } from '../../../src/types.js';
 import { log } from '../../../src/utils/logging.js';
@@ -469,6 +469,72 @@ describe('Version Engine', () => {
       const result = await engine.getWorkspacePackages();
 
       expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual(['example-app', 'package-a']);
+    });
+  });
+
+  describe('--include-prerequisites', () => {
+    let root: string;
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'rk-engine-prerequisites-'));
+    });
+
+    afterEach(() => {
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    // On disk because the dependency graph only reads the manifests of packages that have one.
+    const workspace = (deps: Record<string, string[]>) => ({
+      root,
+      rootDir: root,
+      tool: 'pnpm' as any,
+      packages: Object.entries(deps).map(([name, names]) => {
+        const dir = path.join(root, name);
+        const packageJson = {
+          name,
+          version: '1.0.0',
+          dependencies: Object.fromEntries(names.map((dep) => [dep, 'workspace:*'])),
+        };
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(packageJson));
+        return { dir, relativeDir: name, packageJson };
+      }),
+    });
+
+    it('should release the changed dependencies of a target', async () => {
+      vi.mocked(getPackagesSync, { partial: true }).mockReturnValue(workspace({ app: ['lib'], lib: [], other: [] }));
+      const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config, {
+        targets: ['app'],
+        includePrerequisites: true,
+      });
+
+      await engine.run(await engine.getWorkspacePackages());
+
+      expect(vi.mocked(versionPackages).mock.calls[0]?.[3]).toEqual(['app', 'lib']);
+      expect(log).toHaveBeenCalledWith('Prerequisites: releasing 2 package(s); override scoped to [app].', 'info');
+    });
+
+    it("should release the changed dependencies of a prerequisite's group-mate", async () => {
+      vi.mocked(getPackagesSync, { partial: true }).mockReturnValue(
+        workspace({ app: ['lib'], lib: [], util: ['base'], base: [] }),
+      );
+      vi.mocked(planGroupReleases).mockResolvedValue(['lib', 'util']);
+      const engine = new VersionEngine(
+        {
+          ...defaultConfig,
+          sync: false,
+          groups: { libs: { packages: ['lib', 'util'], sync: 'fixed' } },
+        } as Config,
+        { targets: ['app'], includePrerequisites: true },
+      );
+
+      await engine.run(await engine.getWorkspacePackages());
+
+      expect(new Set(vi.mocked(versionPackages).mock.calls[0]?.[3])).toEqual(new Set(['app', 'lib', 'base']));
+      expect(log).toHaveBeenCalledWith('Prerequisites: releasing 4 package(s); override scoped to [app].', 'info');
+      expect(
+        vi.mocked(log).mock.calls.filter(([message]) => message.startsWith('Prerequisites: releasing')),
+      ).toHaveLength(1);
     });
   });
 

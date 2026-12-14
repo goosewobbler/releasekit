@@ -41,8 +41,8 @@ import {
 import { log } from '../utils/logging.js';
 import { recordBundledReleases } from './bundling.js';
 import { isGroupMode } from './groupResolution.js';
-import { resolvePrerequisiteTargets } from './prerequisiteScope.js';
-import { versionPackages } from './versionPackages.js';
+import { PrerequisiteScope } from './prerequisiteScope.js';
+import { planGroupReleases, versionPackages } from './versionPackages.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
 export interface PackagesWithRoot extends Packages {
@@ -63,8 +63,7 @@ export class VersionEngine {
   private runtimeTargets: string[] = [];
   private includePrerequisites = false;
   private excludePackages: string[] = [];
-  private prerequisiteOf: Record<string, string[]> = {};
-  private targetsExpanded = false;
+  private prerequisites?: PrerequisiteScope;
   /** Every discovered package, for the dependency graph bundling walks. */
   private discoveredPackages: Package[] = [];
   /** The packages a release could include before `version.packages` and targets narrow it. */
@@ -567,21 +566,19 @@ export class VersionEngine {
       if (this.includePrerequisites && this.runtimeTargets.length > 0) {
         const graph = buildWorkspaceGraph(mergedPackages.packages);
         const changed = await this.detectChangedPackages(mergedPackages.packages, mergedPackages.root);
-        const { targets, overrideScope, prerequisiteOf } = resolvePrerequisiteTargets(
+        this.prerequisites = PrerequisiteScope.resolve(
           graph,
           mergedPackages.packages,
           this.config,
           this.runtimeTargets,
           (name) => changed.has(name),
         );
-        log(
-          `Prerequisites: releasing ${targets.length} package(s); override scoped to [${overrideScope.join(', ')}].`,
-          'info',
-        );
-        this.runtimeTargets = targets;
-        this.targetsExpanded = true;
-        this.config.overrideScope = overrideScope;
-        this.prerequisiteOf = prerequisiteOf;
+        this.runtimeTargets = this.prerequisites.targets;
+        this.config.overrideScope = this.prerequisites.overrideScope;
+        // Group mode logs from expandGroupPrerequisites.
+        if (!isGroupMode(this.config)) {
+          logPrerequisiteScope(this.prerequisites, this.runtimeTargets.length);
+        }
       }
 
       // Group versioning filters targets itself: it needs full membership to expand a `--target` on part
@@ -629,7 +626,7 @@ export class VersionEngine {
       }
 
       // The targets matched nothing, and the filters above read an empty target list as every package.
-      if (this.targetsExpanded && this.runtimeTargets.length === 0) {
+      if (this.prerequisites && this.runtimeTargets.length === 0) {
         log('Prerequisites: the targets match no package, so nothing is released', 'warning');
         mergedPackages.packages = [];
       }
@@ -655,6 +652,17 @@ export class VersionEngine {
 
       throw createVersionError(VersionErrorCode.WORKSPACE_ERROR, errorMessage);
     }
+  }
+
+  private async expandGroupPrerequisites(packages: PackagesWithRoot, record: VersionRecord): Promise<void> {
+    if (!this.prerequisites || !isGroupMode(this.config)) {
+      return;
+    }
+    const releaseCount = await this.prerequisites.expandThrough((targets) =>
+      planGroupReleases(this.config, packages, record, targets),
+    );
+    this.runtimeTargets = this.prerequisites.targets;
+    logPrerequisiteScope(this.prerequisites, releaseCount);
   }
 
   private async openRecord(root: string, at: string): Promise<VersionRecord> {
@@ -695,6 +703,7 @@ export class VersionEngine {
         .headSha(root)
         .catch(() => undefined);
       const record = at ? await this.openRecord(root, at) : VersionRecord.empty(root);
+      await this.expandGroupPrerequisites(packages, record);
       clearCargoBumps();
       clearReleasedVersions();
       // Callers pass the targets they were given, which the prerequisite expansion has since widened.
@@ -702,13 +711,16 @@ export class VersionEngine {
         this.config,
         packages,
         record,
-        this.targetsExpanded ? this.runtimeTargets : targets,
+        this.prerequisites ? this.runtimeTargets : targets,
         this.candidatePackages,
       );
       await raiseCargoDependentRequirements(packages.root ?? cwd(), this.config.dryRun ?? false);
       await syncCargoLockfiles(packages.root ?? cwd(), this.config.dryRun ?? false);
-      if (Object.keys(this.prerequisiteOf).length > 0) {
-        tagPrerequisiteRoles(this.config.overrideScope ?? [], this.prerequisiteOf);
+      if (this.prerequisites) {
+        const { overrideScope, prerequisiteOf } = this.prerequisites;
+        if (Object.keys(prerequisiteOf).length > 0) {
+          tagPrerequisiteRoles(overrideScope, prerequisiteOf);
+        }
       }
       if (isJsonOutputMode()) {
         // Before saving this run's releases, so each primary's previous release is still its entry. Bundled sections
@@ -739,4 +751,11 @@ export class VersionEngine {
       throw error;
     }
   }
+}
+
+function logPrerequisiteScope(scope: PrerequisiteScope, releaseCount: number): void {
+  log(
+    `Prerequisites: releasing ${releaseCount} package(s); override scoped to [${scope.overrideScope.join(', ')}].`,
+    'info',
+  );
 }
