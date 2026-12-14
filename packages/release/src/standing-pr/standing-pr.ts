@@ -34,7 +34,7 @@ import {
 } from '@releasekit/publish';
 import { z } from 'zod';
 import { ATTRIBUTION_FOOTER } from '../attribution.js';
-import { formatDuration, parseDuration } from '../duration.js';
+import { formatDuration } from '../duration.js';
 import { renderSupersedeWarning } from '../failure-report/failure-report.js';
 import { detectUnresolvedFailure, postFailureReport, resolveFailureReportIfPresent } from '../failure-report/post.js';
 import { getHeadCommitMessage, matchesSkipPattern, requireGitHubContext } from '../git.js';
@@ -51,6 +51,7 @@ import { publishableUpdates, syncVersionDisplay } from '../version-display.js';
 import { isAuthorizedActor, type StandingPrAuthorization } from './authorization.js';
 import { makeRowChangelogRenderer, renderCombinedFooter } from './changelog-region.js';
 import { graduationOvershoot, lockstepGroupOf } from './graduation.js';
+import { mergeGate } from './merge-gate.js';
 import { extractNotesRegions, notesRegionKeys, renderNotesRegion } from './notes-region.js';
 import {
   type NotesRegionStates,
@@ -758,32 +759,24 @@ export async function fetchStandingPRSnapshot(
   // v1 manifests lack firstUpdatedAt and their createdAt is the latest update, so the age reads ~0 until the next
   // update rewrites the manifest as v2.
   const openedAt = manifest.firstUpdatedAt ?? manifest.createdAt;
-  const minAge = ciConfig?.standingPr?.minAge;
-  let gateState: 'success' | 'pending' = 'success';
-  let gateReason: string | undefined;
-
-  const overrides = resolveStandingPrLabelOverrides(pr.labels, ciConfig);
-  if (overrides.conflicts.length > 0) {
-    gateState = 'pending';
-    gateReason = overrides.conflicts.join('; ');
-  } else if (publishableUpdates(manifest.versionOutput).length === 0) {
-    gateState = 'pending';
-    gateReason = 'Nothing ticked to release';
-  } else if (manifest.graduationHolds?.length) {
-    gateState = 'pending';
-    gateReason = manifest.graduationHolds.join('; ');
-  } else if (minAge !== undefined && manifest.firstUpdatedAt) {
-    const minAgeMs = parseDuration(minAge);
-    if (minAgeMs !== null) {
-      const ageMs = Date.now() - new Date(manifest.firstUpdatedAt).getTime();
-      if (ageMs < minAgeMs) {
-        gateState = 'pending';
-        gateReason = `Waiting ${formatDuration(minAgeMs - ageMs)} for minAge`;
-      }
-    }
+  const gate = mergeGate({
+    conflicts: resolveStandingPrLabelOverrides(pr.labels, ciConfig).conflicts,
+    manifest,
+    minAge: ciConfig?.standingPr?.minAge,
+    now: Date.now(),
+  });
+  if (gate.warning) {
+    warn(gate.warning);
   }
 
-  return { number: pr.number, url: pr.url, manifest, openedAt, gateState, gateReason };
+  return {
+    number: pr.number,
+    url: pr.url,
+    manifest,
+    openedAt,
+    gateState: gate.state,
+    gateReason: gate.state === 'pending' ? gate.description : undefined,
+  };
 }
 
 /** The standing PR's labels are the canonical bump/scope/channel overrides; feeder PR labels are advisory. */
@@ -1889,48 +1882,18 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   await forge.upsertMarkerComment(prNumber, MANIFEST_MARKER, serializeManifest(manifest));
   success(`Manifest written to PR #${prNumber}`);
 
-  const holds = [...overrides.conflicts, ...graduationHolds];
-  if (count === 0) {
-    holds.push(nothingToReleaseHold(sync, allHeldBack));
+  const gate = mergeGate({
+    conflicts: overrides.conflicts,
+    manifest,
+    minAge: standingPrConfig?.minAge,
+    now: Date.now(),
+  });
+  if (gate.warning) {
+    warn(gate.warning);
   }
-
-  const minAge = standingPrConfig?.minAge;
-  let statusState: 'success' | 'pending' = 'success';
-  let statusDescription = 'Ready to merge';
-
-  if (holds.length > 0) {
-    statusState = 'pending';
-    statusDescription = holds.join('; ').slice(0, 140);
-  }
-
-  if (minAge !== undefined && holds.length === 0) {
-    const minAgeMs = parseDuration(minAge);
-    if (minAgeMs === null) {
-      warn(
-        `ci.standingPr.minAge value "${minAge}" is not a valid duration (e.g. "6h", "30m", "1d") — gate is inactive`,
-      );
-    } else if (manifest.firstUpdatedAt) {
-      const ageMs = Date.now() - new Date(manifest.firstUpdatedAt).getTime();
-      if (ageMs < minAgeMs) {
-        statusState = 'pending';
-        statusDescription = `Waiting ${formatDuration(minAgeMs - ageMs)} for minAge`;
-      }
-    }
-  }
-
-  await postStandingPRStatusSafe(forge, releaseBranchSha, statusState, statusDescription);
+  await postStandingPRStatusSafe(forge, releaseBranchSha, gate.state, gate.description);
 
   return { action, prNumber, prUrl, versionOutput };
-}
-
-function nothingToReleaseHold(sync: boolean, allHeldBack: boolean): string {
-  if (sync) {
-    return 'Nothing to release: tick "graduate to stable" to graduate the prerelease';
-  }
-  if (allHeldBack) {
-    return 'Nothing ticked to release: re-tick a package to release it';
-  }
-  return 'Nothing to release: tick a graduation row to ship its stable version';
 }
 
 /**

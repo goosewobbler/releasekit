@@ -3175,66 +3175,6 @@ describe('runStandingPRUpdate', () => {
     );
   });
 
-  it('should post pending status check when minAge has not elapsed', async () => {
-    const { loadConfig } = await import('@releasekit/config');
-    vi.mocked(loadConfig).mockReturnValue({
-      ...defaultConfig,
-      ci: { ...defaultConfig.ci, standingPr: { ...defaultConfig.ci.standingPr, minAge: '6h' } },
-    } as ReturnType<typeof loadConfig>);
-
-    const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '1.2.3' }]);
-    vi.mocked(runVersionStep)
-      .mockResolvedValueOnce(versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>)
-      .mockResolvedValueOnce(versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>);
-    vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-
-    const recentTimestamp = new Date(Date.now() - 5 * 60_000).toISOString();
-    const existingManifest = serializeManifest({ ...baseManifest, schemaVersion: 2, firstUpdatedAt: recentTimestamp });
-    const forge = await mockForge({
-      standingPR: openStandingPR(99),
-      comments: [{ id: 77, body: existingManifest }],
-    });
-
-    await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-
-    expect(forge.commitStatuses).toContainEqual(
-      expect.objectContaining({
-        state: 'pending',
-        context: 'releasekit/standing-pr',
-        description: expect.stringMatching(/Waiting .+ for minAge/),
-      }),
-    );
-  });
-
-  it('should post success status check when minAge has elapsed', async () => {
-    const { loadConfig } = await import('@releasekit/config');
-    vi.mocked(loadConfig).mockReturnValue({
-      ...defaultConfig,
-      ci: { ...defaultConfig.ci, standingPr: { ...defaultConfig.ci.standingPr, minAge: '1h' } },
-    } as ReturnType<typeof loadConfig>);
-
-    const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '1.2.3' }]);
-    vi.mocked(runVersionStep)
-      .mockResolvedValueOnce(versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>)
-      .mockResolvedValueOnce(versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>);
-    vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-
-    const oldTimestamp = new Date(Date.now() - 2 * 3_600_000).toISOString();
-    const existingManifest = serializeManifest({ ...baseManifest, schemaVersion: 2, firstUpdatedAt: oldTimestamp });
-    const forge = await mockForge({
-      standingPR: openStandingPR(99),
-      comments: [{ id: 77, body: existingManifest }],
-    });
-
-    await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-
-    expect(forge.commitStatuses).toContainEqual(
-      expect.objectContaining({ state: 'success', description: 'Ready to merge' }),
-    );
-  });
-
   it('should preserve firstUpdatedAt from existing manifest across updates', async () => {
     const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
     const versionOutput = createMockVersionOutput([{ packageName: '@scope/core', newVersion: '1.2.3' }]);
@@ -3420,23 +3360,6 @@ describe('runStandingPRUpdate', () => {
       const lastStatus = forge.commitStatuses.at(-1);
       expect(lastStatus?.state).toBe('pending');
       expect(lastStatus?.description).toMatch(/Conflicting bump labels/);
-    });
-
-    it('should show conflict description when both a label conflict and a pending minAge exist', async () => {
-      const { loadConfig } = await import('@releasekit/config');
-      vi.mocked(loadConfig).mockReturnValue({
-        ...defaultConfig,
-        ci: { ...defaultConfig.ci, standingPr: { ...defaultConfig.ci.standingPr, minAge: '6h' } },
-      } as ReturnType<typeof loadConfig>);
-
-      const { forge } = await setupWithStandingPRLabels(['release', 'bump:patch', 'bump:major']);
-
-      await runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
-
-      const lastStatus = forge.commitStatuses.at(-1);
-      expect(lastStatus?.state).toBe('pending');
-      expect(lastStatus?.description).toMatch(/Conflicting bump labels/);
-      expect(lastStatus?.description).not.toMatch(/minAge/);
     });
 
     it('should preserve maintainer-added labels in setLabels (union with configured labels)', async () => {
@@ -3992,8 +3915,8 @@ describe('runStandingPRUpdate', () => {
       expect(forge.upsertedComments.some((c) => c.marker === '<!-- releasekit-channel-denied -->')).toBe(true);
     });
 
-    it('should report a PR with nothing ticked as pending in the feeder previews’ snapshot', async () => {
-      const { manifest } = await setup({ versions: { c: '2.1.0-next.3' } });
+    it('should report a PR with nothing ticked as pending in the feeder previews’ snapshot, as its status does', async () => {
+      const { forge: updateForge, manifest } = await setup({ versions: { c: '2.1.0-next.3' } });
       await run();
 
       const forge = await mockForge({
@@ -4002,7 +3925,11 @@ describe('runStandingPRUpdate', () => {
       });
       const snapshot = await fetchStandingPRSnapshot(forge, defaultConfig.ci as unknown as CIConfig);
 
-      expect(snapshot).toMatchObject({ gateState: 'pending', gateReason: 'Nothing ticked to release' });
+      expect(snapshot).toMatchObject({
+        gateState: 'pending',
+        gateReason: 'Nothing to release: tick a graduation row to ship its stable version',
+      });
+      expect(updateForge.commitStatuses.at(-1)?.description).toBe(snapshot?.gateReason);
     });
 
     it('should start the minAge wait when changes arrive, not when the graduation-only PR opened', async () => {
