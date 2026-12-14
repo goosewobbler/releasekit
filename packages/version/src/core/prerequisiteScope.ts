@@ -40,8 +40,7 @@ export class PrerequisiteScope {
       .map((p) => p.packageJson.name)
       .filter((name) => shouldMatchPackageTargets(name, explicitTargets));
 
-    // Expand each explicit target to its whole group, regardless of sync mode - the override is
-    // meant for the declared coordination set, and prerequisite derivation starts from that set.
+    // Whole groups whatever their sync mode: the override is meant for the declared coordination set.
     const groups = resolveGroups(config, packages);
     const overrideSet = new Set(explicitNames);
     for (const name of explicitNames) {
@@ -67,7 +66,10 @@ export class PrerequisiteScope {
     return [...this.targetList];
   }
 
-  /** For each derived prerequisite, the (group-expanded) target(s) that pulled it in. */
+  /**
+   * For each derived prerequisite, the explicit targets that reach it. A package reaches the prerequisites it
+   * depends on, and a member of a fixed or independent group reaches the group-mates releasing with it.
+   */
   get prerequisiteOf(): Record<string, string[]> {
     return { ...this.origins };
   }
@@ -99,10 +101,6 @@ export class PrerequisiteScope {
     return resolvePrerequisites(this.graph, releasing, changed).prerequisites;
   }
 
-  /**
-   * Each prerequisite's origins are the explicit targets that reach it. A package reaches the prerequisites it
-   * depends on, and a member of a fixed or independent group reaches the group-mates releasing with it.
-   */
   private traceOrigins(inRelease: Set<string>): Record<string, string[]> {
     const prerequisites = new Set(this.targetList.filter((name) => !this.overrideSet.has(name)));
     const origins: Record<string, string[]> = {};
@@ -116,7 +114,7 @@ export class PrerequisiteScope {
           ...[...this.graph.transitiveDependencies(name)].filter((dep) => prerequisites.has(dep)),
           ...mates.filter((mate) => inRelease.has(mate)),
         ];
-        // An explicit target's group-mates are explicit targets too, and trace their own origins.
+        // Another explicit target, group-mate or not, claims its own prerequisites.
         for (const pkg of next) {
           if (!reached.has(pkg) && !this.overrideSet.has(pkg)) {
             reached.add(pkg);

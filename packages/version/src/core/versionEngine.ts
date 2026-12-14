@@ -575,7 +575,7 @@ export class VersionEngine {
         );
         this.runtimeTargets = this.prerequisites.targets;
         this.config.overrideScope = this.prerequisites.overrideScope;
-        // Group mode logs once the group plan has added its members' prerequisites.
+        // Group mode logs from expandGroupPrerequisites.
         if (!isGroupMode(this.config)) {
           logPrerequisiteScope(this.prerequisites, this.runtimeTargets.length);
         }
