@@ -1,7 +1,6 @@
 import type { Preset } from '@releasekit/config';
 import createAngularPreset from 'conventional-changelog-angular';
 import createConventionalCommitsPreset from 'conventional-changelog-conventionalcommits';
-import { filterRevertedCommitsSync } from 'conventional-commits-filter';
 import type { Commit, CommitParser, ParserOptions } from 'conventional-commits-parser';
 
 const HEADER_PATTERN = /^(\w+)(?:\(([^)]+)\))?!?: (.+)$/;
@@ -65,37 +64,28 @@ export function createPreset(name: Preset): ReleasePreset {
  * as `X` when its revert isn't in `commits`, so it bumps like the original change. Each commit needs its `hash`.
  */
 export function resolveReverts<C extends RevertFields>(commits: Iterable<C>, parser: CommitParser): C[] {
-  const resolved = [...commits].map((commit) => ({ commit, reverting: revertOf(commit) }));
-  // Oldest first, so a revert of a revert counts every record the commit it names expands to. Revert messages that
-  // each name several earlier reverts grow the sum exponentially, so it's capped at the range's commit count.
-  const revertCounts = new Map<C['hash'], number>();
-  for (const { commit, reverting } of [...resolved].reverse()) {
-    const count = reverting?.hashes.reduce((sum, hash) => sum + (revertCounts.get(hash) ?? 1), 0) ?? 1;
-    revertCounts.set(commit.hash, Math.min(count, resolved.length));
-  }
-  const keyed = resolved.flatMap(({ commit, reverting }) => {
-    // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
-    return (reverting?.hashes ?? [null]).flatMap((hash) => {
-      // A later revert names a multi-revert squash once, but must cancel every record that squash expands to.
-      const count = hash === null ? 1 : (revertCounts.get(hash) ?? 1);
-      return Array.from({ length: count }, () => ({
-        commit,
-        reverting,
-        header: commit.header,
-        hash: commit.hash,
-        revert: hash === null ? commit.revert : { hash },
-      }));
-    });
+  // Pairs by hash alone, since a squash merge's ` (#N)` suffix breaks the preset's title match.
+  const resolved = [...commits].map((commit) => {
+    const reverting = revertOf(commit);
+    const targets = reverting?.hashes ?? (commit.revert?.hash ? [commit.revert.hash] : []);
+    return { commit, reverting, targets };
   });
-  const seen = new Set<C>();
-  return [...filterRevertedCommitsSync(keyed)]
-    .filter(({ commit }) => {
-      if (seen.has(commit)) {
-        return false;
+  const inRange = new Set(resolved.map(({ commit }) => commit.hash));
+  // Newest first, every revert of a commit is seen before it: a commit is undone when a revert still in effect names it.
+  const undone = new Set<string>();
+  for (const { commit, targets } of resolved) {
+    if (!commit.hash || !undone.has(commit.hash)) {
+      for (const hash of targets) {
+        undone.add(hash);
       }
-      seen.add(commit);
-      return true;
-    })
+    }
+  }
+  return resolved
+    .filter(
+      ({ commit, targets }) =>
+        !(commit.hash && undone.has(commit.hash)) &&
+        !(targets.length > 0 && targets.every((hash) => inRange.has(hash))),
+    )
     .map(({ commit, reverting }) => {
       if (!reverting) {
         return commit;

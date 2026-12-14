@@ -183,7 +183,7 @@ describe('reverted commits', () => {
     expect(output.changelogs.flatMap((c) => c.entries)).toEqual([]);
   });
 
-  it('should resolve reverts that each name the two before them without running out of memory', () => {
+  it('should resolve a long chain of reverts that each name the two before them', { timeout: 30_000 }, () => {
     tempDir = createWorkspaceRepo('rk-reverts-', {
       packages: { core: '@test/core' },
       version: '1.4.2',
@@ -203,7 +203,12 @@ describe('reverted commits', () => {
       hashes.push(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf-8' }).trim());
     }
 
-    expect(() => runVersionJson(tempDir)).not.toThrow();
+    // The newest revert in effect is every third one, and the oldest of them, the third revert, restores both changes.
+    const output = runVersionJson(tempDir);
+    expect(output.changelogs.flatMap((c) => c.entries).map((e) => e.description)).toEqual([
+      'add an option',
+      'add a flag',
+    ]);
   });
 
   it('should restore every change when a squash of several reverts is reverted', () => {
