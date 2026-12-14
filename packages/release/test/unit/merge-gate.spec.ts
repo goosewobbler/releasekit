@@ -61,8 +61,8 @@ describe('mergeGate', () => {
   it.each([
     ['not elapsed', '6h', hoursAgo(1), { state: 'pending', description: 'Waiting 5h for minAge' }],
     ['elapsed', '1h', hoursAgo(2), { state: 'success', description: 'Ready to merge' }],
-    ['without a first update (a v1 manifest)', '6h', undefined, { state: 'success', description: 'Ready to merge' }],
-  ])('should apply minAge when %s', (_, minAge, firstUpdatedAt, expected) => {
+    ['a v1 manifest, without a first update', '6h', undefined, { state: 'success', description: 'Ready to merge' }],
+  ])('should apply minAge: %s', (_, minAge, firstUpdatedAt, expected) => {
     expect(gate({ minAge, manifest: { firstUpdatedAt } })).toEqual(expected);
   });
 

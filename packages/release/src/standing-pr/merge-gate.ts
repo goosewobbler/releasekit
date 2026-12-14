@@ -5,12 +5,12 @@ import type { StandingPRManifest } from './standing-pr.js';
 export interface MergeGate {
   state: 'success' | 'pending';
   description: string;
-  /** Set when `minAge` isn't a duration, which leaves that gate inactive. */
+  /** Set when `minAge` isn't a duration. */
   warning?: string;
 }
 
 export interface MergeGateInput {
-  /** The standing PR's conflicting release labels. */
+  /** Why the standing PR's release labels conflict. */
   conflicts: readonly string[];
   manifest: Pick<StandingPRManifest, 'versionOutput' | 'deselected' | 'graduationHolds' | 'firstUpdatedAt'>;
   minAge: string | undefined;
@@ -21,7 +21,7 @@ function nothingToReleaseHold(manifest: MergeGateInput['manifest']): string {
   if (manifest.versionOutput.strategy === 'sync') {
     return 'Nothing to release: tick "graduate to stable" to graduate the prerelease';
   }
-  // Only a queued change can be held back.
+  // With nothing to release, a held-back package means every queued change is held back.
   if (manifest.deselected?.length) {
     return 'Nothing ticked to release: re-tick a package to release it';
   }
@@ -48,7 +48,7 @@ export function mergeGate({ conflicts, manifest, minAge, now }: MergeGateInput):
       warning: `ci.standingPr.minAge value "${minAge}" is not a valid duration (e.g. "6h", "30m", "1d") — gate is inactive`,
     };
   }
-  // A v1 manifest has no firstUpdatedAt, and its createdAt is the latest update, not the first.
+  // A v1 manifest's createdAt is its latest update, so it can't stand in.
   if (!manifest.firstUpdatedAt) {
     return ready;
   }

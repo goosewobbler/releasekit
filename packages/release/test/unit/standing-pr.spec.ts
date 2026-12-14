@@ -3915,7 +3915,7 @@ describe('runStandingPRUpdate', () => {
       expect(forge.upsertedComments.some((c) => c.marker === '<!-- releasekit-channel-denied -->')).toBe(true);
     });
 
-    it('should report a PR with nothing ticked as pending in the feeder previews’ snapshot, as its status does', async () => {
+    it('should give the feeder previews’ snapshot the status’s reason for a PR with nothing ticked', async () => {
       const { forge: updateForge, manifest } = await setup({ versions: { c: '2.1.0-next.3' } });
       await run();
 
