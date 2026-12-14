@@ -26,24 +26,13 @@ export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], li
   return entries.filter((e) => !keys.has(entryKey(e)));
 }
 
-function sameEntry(a: SharedEntry, b: SharedEntry): boolean {
-  const aIssues = a.issueIds ?? [];
-  const bIssues = b.issueIds ?? [];
-  return (
-    a.type === b.type &&
-    a.description === b.description &&
-    a.scope === b.scope &&
-    a.originalType === b.originalType &&
-    a.prNumber === b.prNumber &&
-    !!a.breaking === !!b.breaking &&
-    aIssues.length === bIssues.length &&
-    aIssues.every((issue, i) => issue === bIssues[i])
-  );
-}
+// Distinct commits can share a type and description.
+const changeKey = (e: SharedEntry) =>
+  JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
-/** `entries` less those `covered` lists: the same change, not just the same type and description. */
 export function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
-  return entries.filter((entry) => !covered.some((coveredEntry) => sameEntry(entry, coveredEntry)));
+  const keys = new Set(covered.map(changeKey));
+  return entries.filter((e) => !keys.has(changeKey(e)));
 }
 
 /** A shared package's own changelog already lists its commits. */
@@ -102,8 +91,8 @@ interface BundledEntry extends SharedEntry {
 }
 
 /**
- * `releases` holds the stored bundled releases and this run's changelog records. Placeholder entries, entries already
- * covered by the primary's project-wide block, and versions left with neither are dropped.
+ * `releases` holds the stored bundled releases and this run's changelog records. Placeholders, a shared package's
+ * entries in `covered`, and versions left empty are dropped.
  */
 export function resolveBundled<T extends BundledEntry>(
   bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
