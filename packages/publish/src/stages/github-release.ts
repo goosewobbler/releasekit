@@ -227,7 +227,7 @@ function formatChangelogForTag(
   const releases = [...(release.input.bundledReleases ?? []), ...release.input.changelogs];
   const sharedFor = (c: VersionPackageChangelog) => sharedPackageEntriesOf(c, release.input.sharedEntries ?? []);
   const bundledFor = (c: VersionPackageChangelog) => resolveBundled(c.bundled, releases, sharedFor(c));
-  // A primary bumped only for a bundled package has just a placeholder of its own: the bundled sections are its notes.
+  // A package with only a placeholder of its own still gets a body from its project-wide or bundled sections.
   const key = resolveTagKey(
     release,
     changelogs.map((c) => c.packageName),

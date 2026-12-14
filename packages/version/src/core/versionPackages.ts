@@ -375,7 +375,7 @@ interface PackageEntries {
   sharedPackageEntries?: ChangelogEntry[];
 }
 
-/** A package's changelog entries since its last release and, in non-sync releases, the project-wide entries in its range. */
+/** A package's entries since its last release and, outside sync releases, its range's project-wide entries. */
 async function collectEntries(
   ctx: RunContext,
   plan: PackagePlan,

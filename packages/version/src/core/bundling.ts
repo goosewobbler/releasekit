@@ -182,7 +182,7 @@ export async function recordBundledReleases(
     const sharedPackageEntries = sharedPackageEntriesOf(primary, output.sharedEntries ?? []);
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      // A mixed-scope change isn't in the primary's project-wide block, so its shared package still needs a bundle.
+      // A shared package is bundled only for changes the project-wide block misses: those touching another package too.
       const shared = isShared(name);
       const covered = shared ? sharedPackageEntries : [];
       const versions = await releasesSince(name, since, covered);
