@@ -1879,13 +1879,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   const holds = [...overrides.conflicts, ...graduationHolds];
   if (count === 0) {
-    holds.push(
-      sync
-        ? 'Nothing to release: tick "graduate to stable" to graduate the prerelease'
-        : allHeldBack
-          ? 'Nothing ticked to release: re-tick a package to release it'
-          : 'Nothing to release: tick a graduation row to ship its stable version',
-    );
+    holds.push(nothingToReleaseHold(sync, allHeldBack));
   }
 
   const minAge = standingPrConfig?.minAge;
@@ -1915,6 +1909,16 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   await postStandingPRStatusSafe(forge, releaseBranchSha, statusState, statusDescription);
 
   return { action, prNumber, prUrl, versionOutput };
+}
+
+function nothingToReleaseHold(sync: boolean, allHeldBack: boolean): string {
+  if (sync) {
+    return 'Nothing to release: tick "graduate to stable" to graduate the prerelease';
+  }
+  if (allHeldBack) {
+    return 'Nothing ticked to release: re-tick a package to release it';
+  }
+  return 'Nothing to release: tick a graduation row to ship its stable version';
 }
 
 /**
