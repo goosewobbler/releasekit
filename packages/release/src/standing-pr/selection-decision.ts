@@ -19,29 +19,28 @@ export type DeniedChange = 'selection' | 'channel';
 
 export interface SelectionInput {
   sync: boolean;
-  /** The dry run's strategy. */
   strategy: VersionOutput['strategy'];
-  /** Whether the dry run queued any change, offered or not. */
+  /** Whether the dry run queued anything, even below `minPackages`. */
   queued: boolean;
-  /** The queued changes the selection rows offer. */
+  /** The queued changes, one selection row each. */
   updates: readonly Update[];
-  /** The unchanged prereleases offered a graduation row. */
+  /** The unchanged prereleases, one graduation row each. */
   graduationNames: readonly string[];
   syncGraduationOffered: boolean;
   groups: Record<string, { sync?: string; packages?: string[] }>;
   primaryConfig?: PrimaryConfig;
   channelToggle: boolean;
-  /** The ticks read from the live body, absent when it couldn't be read. */
+  /** The live body's ticks, absent when it couldn't be read. */
   body?: {
     deselected: readonly string[];
-    /** The rows with a toggle. */
+    /** The packages whose row has a toggle. */
     rows: readonly string[];
     channel: ChannelSelection;
     syncGraduation: boolean;
   };
   /** False when an authorization policy resets the body's ticks to the manifest's. */
   bodyAuthorized: boolean;
-  /** What the manifest recorded. */
+  /** The previous update's manifest. */
   prior: {
     deselected?: readonly string[];
     prereleased?: readonly string[];
@@ -98,8 +97,8 @@ export function decideSelection(input: SelectionInput): SelectionDecision {
   // A residual selection region (e.g. from before the repo switched to sync) must not narrow a sync release.
   if (input.strategy !== 'sync') {
     if (primaryConfig && primaryConfig.selection !== 'granular') {
-      // A held-back primary cascades to its whole closure (reference-counted: a shared child releases while any
-      // owner does), so groups are never split and the lockstep guard below doesn't apply.
+      // A held-back primary cascades to its whole closure, so groups are never split and the lockstep guard below
+      // doesn't apply.
       for (const name of cascadeDeselection(computeHierarchy([...updates], primaryConfig), priorDeselected)) {
         deselected.add(name);
       }

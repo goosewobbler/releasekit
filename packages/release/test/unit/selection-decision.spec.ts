@@ -52,7 +52,6 @@ describe('decideSelection', () => {
   describe('held-back packages', () => {
     it.each<[string, Parameters<typeof decide>[0], string[], boolean]>([
       ['an unticked row', { body: { deselected: ['b'] } }, ['b'], false],
-      // #1088: two rows unticked in turn.
       ['every row unticked', { body: { deselected: ['a', 'b'] } }, ['a', 'b'], true],
       [
         'every row unticked, with a label graduating one of them',
@@ -72,7 +71,7 @@ describe('decideSelection', () => {
         [],
         false,
       ],
-    ])('should decide %s', (_, input, deselected, allHeldBack) => {
+    ])('should hold back the right packages for %s', (_, input, deselected, allHeldBack) => {
       const decision = decide(input);
 
       expect([...decision.deselected].sort()).toEqual(deselected);
@@ -135,7 +134,7 @@ describe('decideSelection', () => {
       expect(decision.denied).toEqual(denied);
     });
 
-    it('should reset a graduation row tick and its channel', () => {
+    it('should reset a graduation row tick, with a notice', () => {
       const decision = decide({
         bodyAuthorized: false,
         graduationNames: ['c'],
@@ -188,7 +187,7 @@ describe('decideSelection', () => {
       ],
       ['a row a label graduates', { labels: { graduate: ['c'] } }, ['c']],
       ['every row, under the whole-batch graduate label', { labels: { stable: true } }, ['c', 'd']],
-    ])('should graduate %s', (_, input, ticked) => {
+    ])('should decide the graduation rows for %s', (_, input, ticked) => {
       const decision = decide({ graduationNames: ['c', 'd'], ...input });
 
       expect([...decision.graduationRowsTicked].sort()).toEqual(ticked);
@@ -250,7 +249,7 @@ describe('decideSelection', () => {
         false,
       ],
       ['the graduate label', { labels: { stable: true } }, true],
-    ])('should graduate the release for %s', (_, input, syncGraduated) => {
+    ])('should decide the sync graduation for %s', (_, input, syncGraduated) => {
       const decision = decide({
         sync: true,
         strategy: 'sync',

@@ -1214,8 +1214,6 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
   const bodySelection = liveBody === undefined ? undefined : extractSelection(liveBody);
-  // The channel ticks are fed to the version write step, not the dry run, so the projected-channel render keeps the
-  // marker that round-trips the tick.
   const bodyTicks =
     liveBody === undefined
       ? undefined
@@ -1445,7 +1443,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const effectiveDeselected = selection.deselected;
   const { allHeldBack, graduationRowsTicked, syncGraduated } = selection;
 
-  // Held-back packages are excluded, not just unticked, so no untagged orphan bump lands on base.
+  // Held-back packages are excluded, not just unticked, so no untagged orphan bump lands on base. Channel ticks apply
+  // only here, not to the dry run, so its projected-channel render keeps the marker that round-trips the tick.
   const writeOptions = buildBaseReleaseOptions(options, false, {
     ...buildExtras,
     stable: syncGraduated || undefined,
