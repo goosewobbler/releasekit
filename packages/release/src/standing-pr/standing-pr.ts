@@ -1575,7 +1575,6 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     graduate: writeGraduate.length > 0 ? writeGraduate : undefined,
     prereleaseScope: writePrereleaseScope.length > 0 ? writePrereleaseScope : undefined,
   });
-  // Excluding every held-back package can leave the version step no package, and it throws.
   const allHeldBack =
     dryUpdates.length > 0 &&
     dryUpdates.every((u) => effectiveDeselected.has(u.packageName)) &&
