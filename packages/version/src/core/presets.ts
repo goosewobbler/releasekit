@@ -112,7 +112,7 @@ function revertOf({
 }
 
 function revertedHashes({ body, footer }: Pick<RevertFields, 'body' | 'footer'>): string[] {
-  return [...new Set([...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]))];
+  return [...`${body ?? ''}\n${footer ?? ''}`.matchAll(REVERTED_HASH_PATTERN)].map((match) => match[1]);
 }
 
 /** `Reapply` is git's title for a revert of a revert, so it counts as two: an even count means the change is back. */
