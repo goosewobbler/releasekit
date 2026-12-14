@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderChangelogBlock, resolveBundled, sharedPackageEntriesOf } from '../../src/changelogBlock.js';
+import { renderChangelogBlock, resolvePackageNotes, sharedPackageEntriesOf } from '../../src/changelogBlock.js';
 
 describe('renderChangelogBlock', () => {
   it("should put the entries' sections one level under the heading, Breaking first", () => {
@@ -31,7 +31,18 @@ describe('sharedPackageEntriesOf', () => {
   });
 });
 
-describe('resolveBundled', () => {
+describe('resolvePackageNotes', () => {
+  type Entry = { type: string; description: string; sharedPackage?: boolean };
+  type Bundled = { packageName: string; versions: string[]; shared?: boolean };
+  const notesOf = (
+    releases: { packageName: string; version: string; entries: Entry[] }[],
+    bundled: Bundled[],
+    projectWide: Entry[] = [],
+  ) => {
+    const app = { packageName: 'app', version: '1.0.0', entries: [], sharedPackageEntries: projectWide, bundled };
+    return resolvePackageNotes({ changelogs: [app], bundledReleases: releases }, app);
+  };
+
   it('should drop covered entries and versions, keeping mixed-scope changes and their actual versions', () => {
     const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
@@ -41,7 +52,7 @@ describe('resolveBundled', () => {
       { packageName: 'core', version: '1.0.2', entries: [covered] },
     ];
 
-    expect(resolveBundled(bundled, releases)).toEqual([
+    expect(notesOf(releases, bundled).bundled).toEqual([
       {
         packageName: 'core',
         firstVersion: '1.0.1',
@@ -49,12 +60,30 @@ describe('resolveBundled', () => {
         entries: [covered, mixed, covered],
       },
     ]);
-    expect(resolveBundled(bundled, releases, [covered])).toEqual([
-      { packageName: 'core', version: '1.0.1', entries: [mixed] },
-    ]);
-    expect(resolveBundled([{ packageName: 'core', versions: ['1.0.2'], shared: true }], releases, [covered])).toEqual(
+    expect(notesOf(releases, bundled, [covered])).toEqual({
+      projectWide: [covered],
+      bundled: [{ packageName: 'core', version: '1.0.1', entries: [mixed] }],
+    });
+    expect(notesOf(releases, [{ packageName: 'core', versions: ['1.0.2'], shared: true }], [covered]).bundled).toEqual(
       [],
     );
+  });
+
+  it("should hide the project-wide entries an older manifest's run holds", () => {
+    const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
+    const mixed = { type: 'fix', description: 'Fix core and utils' };
+    const app = {
+      packageName: 'app',
+      version: '1.0.0',
+      entries: [],
+      bundled: [{ packageName: 'core', versions: ['1.0.1'], shared: true }],
+    };
+    const core = { packageName: 'core', version: '1.0.1', entries: [covered, mixed] };
+
+    expect(resolvePackageNotes({ changelogs: [app, core], sharedEntries: [covered] }, app)).toEqual({
+      projectWide: [covered],
+      bundled: [{ packageName: 'core', version: '1.0.1', entries: [mixed] }],
+    });
   });
 
   it('should drop a version that holds only a placeholder from the range', () => {
@@ -68,7 +97,7 @@ describe('resolveBundled', () => {
       },
     ];
 
-    expect(resolveBundled([{ packageName: 'utils', versions: ['2.0.0', '2.0.1'] }], releases)).toEqual([
+    expect(notesOf(releases, [{ packageName: 'utils', versions: ['2.0.0', '2.0.1'] }]).bundled).toEqual([
       { packageName: 'utils', version: '2.0.0', entries: [fix] },
     ]);
   });
@@ -100,7 +129,7 @@ describe('resolveBundled', () => {
       { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
     ];
 
-    expect(resolveBundled(bundled, releases, [covered])).toEqual([
+    expect(notesOf(releases, bundled, [covered]).bundled).toEqual([
       { packageName: 'core', version: '1.0.1', entries: [distinct] },
       { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
     ]);

@@ -30,7 +30,7 @@ export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], li
 const changeKey = (e: SharedEntry) =>
   JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
-export function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
+function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
   const keys = new Set(covered.map(changeKey));
   return entries.filter((e) => !keys.has(changeKey(e)));
 }
@@ -90,23 +90,37 @@ interface BundledEntry extends SharedEntry {
   synthetic?: boolean;
 }
 
+interface Release<T> {
+  packageName: string;
+  version: string;
+  entries: readonly T[];
+}
+
 /**
- * `releases` holds the stored bundled releases and this run's changelog records. Placeholders, a shared package's
- * entries in `covered`, and versions left empty are dropped.
+ * The entries of a bundled release that its primary shows: no placeholders, and for a shared package none that the
+ * primary's project-wide block lists.
  */
-export function resolveBundled<T extends BundledEntry>(
+export function shownBundledEntries<T extends BundledEntry>(
+  release: { version: string; entries: readonly T[] },
+  projectWide: readonly SharedEntry[],
+  shared: boolean,
+): T[] {
+  return withoutCovered(
+    release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
+    shared ? projectWide : [],
+  );
+}
+
+/** `releases` holds the stored bundled releases and this run's changelog records. Versions left empty are dropped. */
+function resolveBundled<T extends BundledEntry>(
   bundled: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[] | undefined,
-  releases: readonly { packageName: string; version: string; entries: readonly T[] }[],
-  covered: readonly SharedEntry[] = [],
+  releases: readonly Release<T>[],
+  projectWide: readonly SharedEntry[],
 ): BundledPackage<T>[] {
   return (bundled ?? []).flatMap(({ packageName, versions, shared }) => {
     const visible = versions.flatMap((version) => {
-      const entries = withoutCovered(
-        (releases.find((r) => r.packageName === packageName && r.version === version)?.entries ?? []).filter(
-          (e) => !e.synthetic && e.description !== `Update version to ${version}`,
-        ),
-        shared ? covered : [],
-      );
+      const release = releases.find((r) => r.packageName === packageName && r.version === version);
+      const entries = release ? shownBundledEntries(release, projectWide, !!shared) : [];
       return entries.length > 0 ? [{ version, entries }] : [];
     });
     const first = visible[0];
@@ -123,6 +137,30 @@ export function resolveBundled<T extends BundledEntry>(
       },
     ];
   });
+}
+
+interface NotesChangelog<T> extends Release<T> {
+  sharedPackageEntries?: readonly T[];
+  bundled?: readonly { packageName: string; versions: readonly string[]; shared?: boolean }[];
+}
+
+export interface PackageNotes<T> {
+  projectWide: T[];
+  bundled: BundledPackage<T>[];
+}
+
+/** What a changelog's notes show beyond its own entries: its project-wide entries and its bundled packages. */
+export function resolvePackageNotes<T extends BundledEntry>(
+  run: {
+    changelogs: readonly NotesChangelog<T>[];
+    sharedEntries?: readonly T[];
+    bundledReleases?: readonly Release<T>[];
+  },
+  changelog: NotesChangelog<T>,
+): PackageNotes<T> {
+  const projectWide = sharedPackageEntriesOf(changelog, run.sharedEntries ?? []);
+  const releases = [...(run.bundledReleases ?? []), ...run.changelogs];
+  return { projectWide, bundled: resolveBundled(changelog.bundled, releases, projectWide) };
 }
 
 export function renderBundledBlocks(

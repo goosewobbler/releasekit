@@ -2,12 +2,12 @@ import type { Package } from '@manypkg/get-packages';
 import {
   sharedPackageEntriesOf,
   shouldMatchPackageTargets,
+  shownBundledEntries,
   type VersionBundledPackage,
   type VersionBundledRelease,
   type VersionChangelogEntry,
   type VersionOutput,
   type WorkspaceDependencyGraph,
-  withoutCovered,
 } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
 import semver from 'semver';
@@ -126,7 +126,7 @@ export async function recordBundledReleases(
   const releasesSince = async (
     name: string,
     since: string,
-    covered: readonly VersionChangelogEntry[],
+    shows: (release: VersionBundledRelease) => boolean,
   ): Promise<string[]> => {
     const pkg = byName.get(name);
     if (!pkg) {
@@ -170,7 +170,8 @@ export async function recordBundledReleases(
         );
         releases.set(key, { packageName: name, version, entries });
       }
-      if (withoutCovered(releases.get(key)?.entries ?? [], covered).length > 0) {
+      const release = releases.get(key);
+      if (release && shows(release)) {
         versions.push(version);
       }
     }
@@ -184,16 +185,11 @@ export async function recordBundledReleases(
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
       // A shared package is bundled only for changes the project-wide block misses: those touching another package too.
       const shared = isShared(name);
-      const covered = shared ? sharedPackageEntries : [];
-      const versions = await releasesSince(name, since, covered);
+      const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
+        shownBundledEntries(release, sharedPackageEntries, shared).length > 0;
+      const versions = await releasesSince(name, since, shows);
       const own = thisRun.get(name);
-      if (
-        own &&
-        withoutCovered(
-          own.entries.filter((e) => !isPlaceholder(e, own.version)),
-          covered,
-        ).length > 0
-      ) {
+      if (own && shows(own)) {
         versions.push(own.version);
       }
       if (versions.length > 0) {
