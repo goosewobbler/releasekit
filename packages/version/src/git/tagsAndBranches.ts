@@ -7,7 +7,7 @@ import {
   VERSION_PATTERN,
 } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
-import { escapeRegExp, resolveTagTemplate } from '../utils/formatting.js';
+import { escapeRegExp, resolveTagTemplate, substitutePackageName } from '../utils/formatting.js';
 import { log } from '../utils/logging.js';
 
 export interface TagSearchOptions {
@@ -95,9 +95,6 @@ export async function listPackageTags(
   const packageSpecificTags = options?.packageSpecificTags ?? false;
   const tagTemplate = resolveTagTemplate(options?.tagTemplate, packageSpecificTags);
 
-  // @releasekit/version -> releasekit-version
-  const sanitizedPackageName = packageName.startsWith('@') ? packageName.slice(1).replace(/\//g, '-') : packageName;
-  const escapedPackageName = escapeRegExp(sanitizedPackageName);
   const escapedPrefix = versionPrefix ? escapeRegExp(versionPrefix) : '';
 
   log(
@@ -121,8 +118,7 @@ export async function listPackageTags(
 
   log(`Retrieved ${allTags.length} tags`, 'debug');
 
-  const packageTagPattern = escapeRegExp(tagTemplate)
-    .replace(/\\\$\\\{packageName\\\}/g, `(?:${escapedPackageName})`)
+  const packageTagPattern = escapeRegExp(substitutePackageName(tagTemplate, packageName))
     .replace(/\\\$\\\{prefix\\\}/g, `(?:${escapedPrefix})`)
     .replace(/\\\$\\\{version\\\}/g, `(?:${VERSION_PATTERN})`);
 

@@ -100,7 +100,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .optional()
     .describe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-      'Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. \'v\'), ${packageName} (sanitized package name, e.g. \'scope-pkg\'). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}".',
+      'Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. \'v\'), ${packageName} (sanitized package name, e.g. \'scope-pkg\'), ${fullPackageName} (e.g. \'@scope/pkg\'), ${unscopedPackageName} (e.g. \'pkg\'). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}".',
     ),
   baselineTagTemplate: z
     .string()
@@ -117,7 +117,7 @@ const VersionConfigBaseSchema = z.strictObject({
     ),
   packageSpecificTags: z.boolean().default(false).describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-    'Tag each package separately, e.g. "scope-pkg@v1.2.3". tagTemplate must then contain ${packageName}.',
+    'Tag each package separately, e.g. "scope-pkg@v1.2.3". tagTemplate must then contain ${packageName}, ${fullPackageName} or ${unscopedPackageName}.',
   ),
   preset: PresetSchema.default(DEFAULT_PRESET).describe('Commit convention preset'),
   sync: z
@@ -201,15 +201,21 @@ const VersionConfigBaseSchema = z.strictObject({
   pub: VersionPubConfigSchema.optional().describe('Dart/Flutter pub configuration'),
 });
 
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the literal placeholders
+const TAG_PACKAGE_NAME_VARIABLES = ['${packageName}', '${fullPackageName}', '${unscopedPackageName}'];
+
 export const VersionConfigSchema = VersionConfigBaseSchema.superRefine((cfg, ctx) => {
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: checking for the literal placeholder
-  if (cfg.packageSpecificTags && cfg.tagTemplate !== undefined && !cfg.tagTemplate.includes('${packageName}')) {
+  if (
+    cfg.packageSpecificTags &&
+    cfg.tagTemplate !== undefined &&
+    !TAG_PACKAGE_NAME_VARIABLES.some((variable) => cfg.tagTemplate?.includes(variable))
+  ) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['tagTemplate'],
       message:
         // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting the expected placeholder syntax to the user
-        'tagTemplate must contain ${packageName} when packageSpecificTags is true, or every package gets the same tag. Remove tagTemplate to use "${packageName}@${prefix}${version}".',
+        'tagTemplate must contain ${packageName}, ${fullPackageName} or ${unscopedPackageName} when packageSpecificTags is true, or every package gets the same tag. Remove tagTemplate to use "${packageName}@${prefix}${version}".',
     });
   }
   for (const key of ['tagTemplate', 'baselineTagTemplate'] as const) {

@@ -1,8 +1,25 @@
-import { sanitizePackageName } from '@releasekit/core';
+import { sanitizePackageName, unscopedPackageName } from '@releasekit/core';
 import { log } from './logging.js';
 
 export function escapeRegExp(string: string): string {
   return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const PACKAGE_NAME_VARIABLES = [
+  { variable: 'packageName', value: sanitizePackageName },
+  { variable: 'fullPackageName', value: (name: string) => name },
+  { variable: 'unscopedPackageName', value: unscopedPackageName },
+] as const;
+
+function hasPackageNameVariable(template: string): boolean {
+  return PACKAGE_NAME_VARIABLES.some(({ variable }) => template.includes(`\${${variable}}`));
+}
+
+export function substitutePackageName(template: string, packageName: string | null | undefined): string {
+  return PACKAGE_NAME_VARIABLES.reduce(
+    (out, { variable, value }) => out.replaceAll(`\${${variable}}`, () => (packageName ? value(packageName) : '')),
+    template,
+  );
 }
 
 export function resolveTagTemplate(tagTemplate: string | undefined, packageSpecificTags: boolean | undefined): string {
@@ -21,29 +38,27 @@ export function formatTag(
   template?: string,
   packageSpecificTags?: boolean,
 ): string {
-  const sanitizedPackageName = packageName ? sanitizePackageName(packageName) : packageName;
-
-  if (template?.includes('${' + 'packageName}') && !packageName) {
+  if (template && hasPackageNameVariable(template) && !packageName) {
     log(
-      `Warning: Your tagTemplate contains \${packageName} but no package name is available.\n` +
+      `Warning: Your tagTemplate contains a package-name variable but no package name is available.\n` +
         `This will result in an empty package name in the tag (e.g., "@v1.0.0" instead of "my-package@v1.0.0").\n\n` +
         `To fix this:\n` +
         `• If using sync mode: Set "packageSpecificTags": true in your config to enable package names in tags\n` +
-        `• If you want global tags: Remove \${packageName} from your tagTemplate (e.g., use "\${prefix}\${version}")\n` +
+        `• If you want global tags: Remove the package-name variable from your tagTemplate (e.g., use "\${prefix}\${version}")\n` +
         `• If versioning packages on their own (async mode): Ensure your package.json has a valid "name" field`,
       'warning',
     );
   }
 
   if (template) {
-    return template
-      .replace(/\$\{version\}/g, version)
-      .replace(/\$\{prefix\}/g, prefix)
-      .replace(/\$\{packageName\}/g, sanitizedPackageName || '');
+    return substitutePackageName(
+      template.replace(/\$\{version\}/g, version).replace(/\$\{prefix\}/g, prefix),
+      packageName,
+    );
   }
 
-  if (packageSpecificTags && sanitizedPackageName) {
-    return `${sanitizedPackageName}@${prefix}${version}`;
+  if (packageSpecificTags && packageName) {
+    return `${sanitizePackageName(packageName)}@${prefix}${version}`;
   }
 
   return `${prefix}${version}`;
@@ -53,24 +68,9 @@ export function buildTagStripPatternFromTemplate(template: string, packageName: 
   if (!template) {
     return '';
   }
-
-  const sanitizedPackageName = packageName ? sanitizePackageName(packageName) : packageName;
-
   /* biome-ignore lint/suspicious/noTemplateCurlyInString: searching for literal template placeholder */
-  const versionIndex = template.indexOf('${version}');
-  if (versionIndex === -1) {
-    const prefixPattern = template
-      .replace(/\$\{packageName\}/g, sanitizedPackageName || '')
-      .replace(/\$\{prefix\}/g, prefix);
-    return escapeRegExp(prefixPattern);
-  }
-
-  const prefixPart = template.substring(0, versionIndex);
-  const prefixPattern = prefixPart
-    .replace(/\$\{packageName\}/g, sanitizedPackageName || '')
-    .replace(/\$\{prefix\}/g, prefix);
-
-  return escapeRegExp(prefixPattern);
+  const prefixPart = template.split('${version}')[0] ?? '';
+  return escapeRegExp(substitutePackageName(prefixPart.replace(/\$\{prefix\}/g, prefix), packageName));
 }
 
 /** The text before `${version}` in a sync or single release's tags. */
@@ -87,8 +87,8 @@ export function deriveBaselineTagPrefix(
   if (!template) {
     return undefined;
   }
-  return template
-    .split('${' + 'version}')[0]
-    .replace(/\$\{prefix\}/g, formattedPrefix)
-    .replace(/\$\{packageName\}/g, packageName ? sanitizePackageName(packageName) : '');
+  return substitutePackageName(
+    (template.split('${' + 'version}')[0] ?? '').replace(/\$\{prefix\}/g, formattedPrefix),
+    packageName,
+  );
 }

@@ -74,7 +74,7 @@
         "tagTemplate": {
           "type": "string",
           "pattern": "\\$\\{version\\}$",
-          "description": "Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'). Example: \"${packageName}-${prefix}${version}\" produces \"scope-pkg-v1.2.3\". Defaults to \"${packageName}@${prefix}${version}\" with packageSpecificTags, otherwise \"${prefix}${version}\"."
+          "description": "Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'). Example: \"${packageName}-${prefix}${version}\" produces \"scope-pkg-v1.2.3\". Defaults to \"${packageName}@${prefix}${version}\" with packageSpecificTags, otherwise \"${prefix}${version}\"."
         },
         "baselineTagTemplate": {
           "type": "string",
@@ -84,7 +84,7 @@
         "packageSpecificTags": {
           "type": "boolean",
           "default": false,
-          "description": "Tag each package separately, e.g. \"scope-pkg@v1.2.3\". tagTemplate must then contain ${packageName}."
+          "description": "Tag each package separately, e.g. \"scope-pkg@v1.2.3\". tagTemplate must then contain ${packageName}, ${fullPackageName} or ${unscopedPackageName}."
         },
         "preset": {
           "type": "string",

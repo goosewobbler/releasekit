@@ -272,6 +272,32 @@ describe('github-release stage', () => {
     expect(args[args.indexOf('--title') + 1]).toBe('@releasekit/version: v0.4.1');
   });
 
+  it("should title a release by its package when the tag drops the package's scope", async () => {
+    const { execCommand } = await import('../../../src/utils/exec.js');
+
+    const ctx = createContext({
+      input: {
+        dryRun: false,
+        updates: [{ packageName: '@scope/pkg', newVersion: '1.2.4', filePath: '/pkg/package.json', tag: 'pkg-v1.2.4' }],
+        changelogs: [],
+        tags: ['pkg-v1.2.4'],
+      },
+      output: {
+        dryRun: false,
+        git: { committed: true, tags: ['pkg-v1.2.4'], pushed: true },
+        npm: [],
+        cargo: [],
+        verification: [],
+        githubReleases: [],
+      },
+    });
+
+    await runGithubReleaseStage(ctx);
+
+    const args = vi.mocked(execCommand).mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--title') + 1]).toBe('@scope/pkg: v1.2.4');
+  });
+
   it('should match sanitized tag to release notes keyed by scoped package name', async () => {
     const { execCommand } = await import('../../../src/utils/exec.js');
 

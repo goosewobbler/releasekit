@@ -13,6 +13,7 @@ import {
   sanitizePackageName,
   startsWithVersion,
   success,
+  unscopedPackageName,
   warn,
   writeReleaseNotesFile,
 } from '@releasekit/core';
@@ -128,7 +129,7 @@ function resolveTagPackage(tag: string, packageNames: string[]): TagResolution |
 }
 
 function startsWithPackageName(tag: string, packageName: string): boolean {
-  return [packageName, sanitizePackageName(packageName)].some(
+  return [packageName, sanitizePackageName(packageName), unscopedPackageName(packageName)].some(
     (name) => tag.startsWith(name) && /^[^a-z0-9]/i.test(tag.slice(name.length)),
   );
 }
