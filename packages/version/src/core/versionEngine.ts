@@ -241,7 +241,6 @@ export class VersionEngine {
       log(`Moving ${moved.join(', ')} to the new path in ${VERSION_RECORD_FILE}`, 'info');
     }
     await record.assertAncestors();
-    // Not just this run's targets: sync mode seeds every entry from mainPackage or the first of these.
     const { seeded, unseeded } = await record.seed(workspace.releasable, this.config);
     if (seeded.length > 0) {
       log(`Seeding ${VERSION_RECORD_FILE} from release tags: ${seeded.join(', ')}`, 'debug');

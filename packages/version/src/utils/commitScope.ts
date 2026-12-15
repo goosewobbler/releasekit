@@ -6,7 +6,6 @@ import { type NativeManifestOptions, nativeManifestsToBump } from './manifestUpd
 type ScopeConfig = Pick<Config, 'cargo' | 'pub'>;
 
 export interface CommitScopeOptions extends Pick<NativeManifestOptions, 'repoRoot' | 'ignorePaths'> {
-  /** Every package that releases on its own, whatever the run targets. */
   releasableDirs: string[];
 }
 
