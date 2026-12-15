@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { findConfigFile, loadConfig } from '@releasekit/config';
 import { EXIT_CODES, error, info, success, warn } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
 import { initVersionRecord, RELEASE_TOOLS, type ReleaseTool } from '@releasekit/version';
@@ -33,6 +35,58 @@ async function writeRecord(options: { from?: ReleaseTool; tagTemplate?: string }
   }
 }
 
+function loadError(configPath: string): string | undefined {
+  try {
+    loadConfig({ configPath });
+    return undefined;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+function writeDefaultConfig(configPath: string): void {
+  let changelogMode: 'root' | 'packages' | 'both';
+  try {
+    const detected = detectMonorepo(process.cwd());
+    changelogMode = detected.isMonorepo ? 'packages' : 'root';
+    info(
+      detected.isMonorepo
+        ? 'Monorepo detected — using mode: packages'
+        : 'Single-package repo detected — using mode: root',
+    );
+  } catch {
+    changelogMode = 'root';
+    info('Could not detect project type — using mode: root');
+  }
+
+  let packageName: string | undefined;
+  try {
+    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf-8')) as { name?: string };
+    packageName = pkg.name;
+  } catch {
+    // No package.json or unreadable: omit access.
+  }
+  const isScoped = packageName?.startsWith('@') ?? false;
+
+  const defaultConfig = {
+    $schema: 'https://goosewobbler.github.io/releasekit/schema.json',
+    notes: {
+      changelog: {
+        mode: changelogMode,
+      },
+    },
+    publish: {
+      npm: {
+        enabled: true,
+        ...(isScoped ? { access: 'public' } : {}),
+      },
+    },
+  };
+
+  fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2), 'utf-8');
+  success(`Created ${configPath}`);
+}
+
 export function createInitCommand(): Command {
   return new Command('init')
     .description(`Create a default releasekit.config.json, and ${RECORD_FILE} from the repo's release tags`)
@@ -45,60 +99,30 @@ export function createInitCommand(): Command {
     .option('--tag-template <template>', "The release tags' shape, in tagTemplate's syntax")
     .option('--labels', 'Also run `labels sync` to create the required GitHub labels (requires a GitHub token)', false)
     .action(async (options) => {
-      const configPath = 'releasekit.config.json';
-      const hadConfig = fs.existsSync(configPath);
+      const existing = findConfigFile(process.cwd());
+      const configPath = path.basename(existing ?? 'releasekit.config.json');
+      const unreadable = existing && options.force ? loadError(existing) : undefined;
 
-      // Before the config step, so the record reads the tag settings of a config --force replaces.
+      // A config that loads is replaced after the record step, so the record reads its tag settings.
+      if (unreadable) {
+        warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
+        writeDefaultConfig(configPath);
+      }
+
       try {
-        await writeRecord({ from: options.from, tagTemplate: options.tagTemplate }, hadConfig);
+        await writeRecord(
+          { from: options.from, tagTemplate: options.tagTemplate },
+          existing !== undefined && !unreadable,
+        );
       } catch (err) {
         error(`Could not write ${RECORD_FILE}: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(EXIT_CODES.GENERAL_ERROR);
       }
 
-      if (hadConfig && !options.force) {
+      if (existing && !options.force) {
         info(`Keeping the config at ${configPath}. Use --force to overwrite it.`);
-      } else {
-        let changelogMode: 'root' | 'packages' | 'both';
-        try {
-          const detected = detectMonorepo(process.cwd());
-          changelogMode = detected.isMonorepo ? 'packages' : 'root';
-          info(
-            detected.isMonorepo
-              ? 'Monorepo detected — using mode: packages'
-              : 'Single-package repo detected — using mode: root',
-          );
-        } catch {
-          changelogMode = 'root';
-          info('Could not detect project type — using mode: root');
-        }
-
-        let packageName: string | undefined;
-        try {
-          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf-8')) as { name?: string };
-          packageName = pkg.name;
-        } catch {
-          // No package.json or unreadable: omit access.
-        }
-        const isScoped = packageName?.startsWith('@') ?? false;
-
-        const defaultConfig = {
-          $schema: 'https://goosewobbler.github.io/releasekit/schema.json',
-          notes: {
-            changelog: {
-              mode: changelogMode,
-            },
-          },
-          publish: {
-            npm: {
-              enabled: true,
-              ...(isScoped ? { access: 'public' } : {}),
-            },
-          },
-        };
-
-        fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2), 'utf-8');
-        success(`Created ${configPath}`);
+      } else if (!unreadable) {
+        writeDefaultConfig(configPath);
       }
 
       // Opt-in so init stays a local generator unless the user asks for the remote label setup.

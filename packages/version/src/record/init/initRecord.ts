@@ -204,7 +204,7 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   const releasePlease = readReleasePleaseManifest(root);
   const reader = await TagReader.open(root);
   const context = { root, config };
-  const shape = await chooseShape(reader, packages, context, options);
+  const shape = missing.length > 0 ? await chooseShape(reader, packages, context, options) : undefined;
   const noShape =
     reader.tags.length > 0
       ? "none of the repo's tags has a shape init knows, so pass --tag-template to name it"

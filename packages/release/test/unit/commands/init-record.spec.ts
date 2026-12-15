@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -219,6 +219,32 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     });
   });
 
+  it("should read a JSONC ReleaseKit config's tag template and keep that config", async () => {
+    write(
+      'releasekit.config.jsonc',
+      `{\n  // Tags from before the migration\n  "version": { "tagTemplate": "releases/\${version}" }\n}`,
+    );
+    write('package.json', { name: 'solo', version: '1.4.0' });
+    const at = commit('chore: release', 'releases/1.4.0');
+
+    await init();
+
+    expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0', at } });
+    expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(false);
+  });
+
+  it('should replace a config that no longer loads with --force', async () => {
+    write('releasekit.config.json', { version: { removedOption: true } });
+    write('package.json', { name: 'solo', version: '1.4.0' });
+    const at = commit('chore: release', 'v1.4.0');
+
+    await init('--force');
+
+    expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0', at } });
+    expect(JSON.parse(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8')).version).toBeUndefined();
+    expect(printed()).toContain("Replacing releasekit.config.json, which doesn't load");
+  });
+
   it('should find tags in a known shape with no tool config, and a custom shape with --tag-template', async () => {
     monorepo(scoped);
     const at = commit('chore: release', '@scope/a@1.2.0', 'release/b/v2.0.0');
@@ -293,6 +319,9 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
 
     await init('--from', 'lerna');
     expect(record()).toEqual({ 'packages/a': { name: 'a', version: '1.2.0', at } });
+
+    await init();
+    expect(printed()).toContain('already has an entry for every package');
   });
 
   it("should compute the next release from init's entries", async () => {

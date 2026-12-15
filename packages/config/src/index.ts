@@ -3,6 +3,7 @@ export { ConfigError } from './errors.js';
 export { runFormatCommand } from './formatCommand.js';
 export {
   configuredRefsMode,
+  findConfigFile,
   type LoadOptions,
   loadCIConfig,
   loadConfig,

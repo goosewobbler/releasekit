@@ -147,13 +147,14 @@ function changesets(root: string): TagShape {
 }
 
 function lerna(root: string): TagShape {
-  const config = readJson(path.join(root, 'lerna.json')) ?? {};
+  const read = readJson(path.join(root, 'lerna.json'));
+  const config = read ?? {};
   const options = { ...config, ...asRecord(asRecord(config.command).version) };
   if (config.version === 'independent') {
     const separator = stringOr(options.tagVersionSeparator, '@');
     return templateShape('lerna', `\${fullPackageName}${separator}\${version}`, '');
   }
-  return fixedShape('lerna', [`${stringOr(options.tagVersionPrefix, 'v')}\${version}`]);
+  return fixedShape('lerna', [`${stringOr(options.tagVersionPrefix, 'v')}\${version}`], read !== undefined);
 }
 
 const RELEASE_IT_FILES = ['json', 'jsonc', 'json5', 'yaml', 'yml', 'toml', 'js', 'ts', 'mjs', 'cjs'].map(
@@ -195,11 +196,12 @@ function releasePlease(root: string): TagShape {
     // The CLI's --release-type runs without a config file.
     return fixedShape('release-please', [`v\${version}`]);
   }
-  const config = readJson(file) ?? {};
+  const read = readJson(file);
+  const config = read ?? {};
   const packages = asRecord(config.packages);
   return {
     label: 'release-please',
-    confirmed: true,
+    confirmed: read !== undefined,
     tags: (pkg) => {
       const key = versionRecordKey(root, pkg.dir);
       if (!(key in packages)) {
