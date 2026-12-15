@@ -50,8 +50,8 @@ export async function runGitCommitStage(ctx: PipelineContext): Promise<void> {
   const skipCommit = cliOptions.skipGitCommit ?? false;
   const git = createGitCli();
 
-  // Standing-PR publish skips the commit: the squash merge already put it on the remote. `committed` stays false so
-  // the push stage pushes only tags, since a branch push could race a concurrent one and strand the tags behind it.
+  // Standing-PR publish skips the commit, which the squash merge already put on the remote. `committed` stays false so
+  // only tags are pushed: a branch push could race a concurrent one and strand the tags behind it.
   if (!skipCommit) {
     if (!input.commitMessage) {
       info('No commit message provided, skipping git commit');

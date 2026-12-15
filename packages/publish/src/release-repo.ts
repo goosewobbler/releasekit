@@ -58,7 +58,6 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli() }: ReleaseRepoOptions): ReleaseRepo {
   const { remote } = gitConfig;
 
-  // The authed URL serves reads of the remote too, so they authenticate as the push does.
   const pushTarget = once(async (): Promise<PushTarget> => {
     let pushMethod = gitConfig.pushMethod;
     if (pushMethod === 'auto') {
@@ -103,6 +102,7 @@ export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli()
 
   async function readRemoteTags(): Promise<Record<string, string>> {
     try {
+      // The push URL, so the read authenticates as the push does.
       return await git.remoteTags((await pushTarget()).url, cwd);
     } catch (error) {
       throw createPublishError(
@@ -114,7 +114,7 @@ export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli()
 
   async function createTags(tags: readonly string[], onTagged: (tag: string) => void): Promise<void> {
     const headSha = dryRun || tags.length === 0 ? undefined : await head();
-    // Without pushes there's no remote to collide with, and nothing tells a local tag apart from a released one.
+    // Without pushes there's no remote tag to collide with.
     const remoteTags = headSha && gitConfig.push ? await readRemoteTags() : undefined;
     const taken = tags.filter((tag) => remoteTags?.[tag] !== undefined && remoteTags[tag] !== headSha);
     if (taken.length > 0) {
@@ -132,7 +132,7 @@ export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli()
     for (const tag of tags) {
       let replace = false;
       if (headSha && (await git.refExists(`refs/tags/${tag}`, cwd))) {
-        // A log failure resolves to '', so the tag is replaced, or with no remote tags read, fails as GIT_TAG_ERROR.
+        // A log failure falls through to the checks below rather than throwing a raw GitError.
         const tagSha = await git
           .log({ range: tag, format: '%H', extraArgs: ['-1'], cwd })
           .then((out) => out.trim())
@@ -142,6 +142,7 @@ export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli()
           onTagged(tag);
           continue;
         }
+        // Without the remote's tags, a local tag can't be told apart from a released one.
         if (!remoteTags) {
           throw createPublishError(
             PublishErrorCode.GIT_TAG_ERROR,
@@ -186,7 +187,7 @@ export function createReleaseRepo({ gitConfig, cwd, dryRun, git = createGitCli()
   };
 }
 
-/** The run's repo, made on first use; the pipeline makes it up front so per-package contexts share it. */
+/** The pipeline creates the repo up front so per-package contexts share it; a stage run on its own creates it here. */
 export function releaseRepoOf(ctx: PipelineContext): ReleaseRepo {
   ctx.repo ??= createReleaseRepo({ gitConfig: ctx.config.git, cwd: ctx.cwd, dryRun: ctx.cliOptions.dryRun });
   return ctx.repo;

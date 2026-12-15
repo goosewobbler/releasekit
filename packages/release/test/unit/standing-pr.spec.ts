@@ -28,8 +28,6 @@ import type { ReleaseOptions } from '../../src/types.js';
 class ControllableGit extends FakeGit {
   /** The last value sticks once drained, so a test can vary the HEAD subject across the two guard calls. */
   subjects: string[] = [];
-  tagCommitSha?: string;
-  tagResolveThrows = false;
 
   override async log(opts: GitLogOptions): Promise<string> {
     if (opts.format === '%s') {
@@ -37,11 +35,8 @@ class ControllableGit extends FakeGit {
       return this.subjects.length > 1 ? (this.subjects.shift() ?? '') : (this.subjects[0] ?? '');
     }
     if (opts.format === '%H') {
-      // Resolving an existing tag's commit.
-      if (this.tagResolveThrows) {
-        throw new Error('cannot resolve tag');
-      }
-      return `${this.tagCommitSha ?? (await this.headSha(opts.cwd))}\n`;
+      // getUpstreamSha: origin's tip is HEAD.
+      return `${await this.headSha(opts.cwd)}\n`;
     }
     return super.log(opts);
   }

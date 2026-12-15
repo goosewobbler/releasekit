@@ -51,9 +51,8 @@ export async function runGitPushStage(ctx: PipelineContext): Promise<void> {
     return;
   }
 
-  // Branch before tags, so a tag never points at a commit absent from the branch and a branch rejected by a
-  // concurrent push or ruleset aborts before any tag lands (orphan tags with `git.pushed` false get no GitHub
-  // release). Standing-PR mode pushes tags only, so it never resolves the branch or trips the detached-HEAD check.
+  // Branch before tags, so a tag never points at a commit absent from the branch, and a branch push rejected by a
+  // concurrent push or ruleset aborts before any tag lands: orphan tags get no GitHub release.
   const branch = pushesBranch(ctx) ? await pushBranch(ctx) : undefined;
   for (const tag of new Set(output.git.tags)) {
     await releaseRepoOf(ctx).pushTag(tag);
