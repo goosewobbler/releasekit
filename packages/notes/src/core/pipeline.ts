@@ -261,6 +261,9 @@ async function enhanceBundledEntries(
   withContext: (entry: ChangelogEntry) => ChangelogEntry,
 ): Promise<Map<ChangelogEntry, ChangelogEntry>> {
   const raw = [...new Set(entries)];
+  if (raw.length === 0) {
+    return new Map();
+  }
   try {
     info(`Enhancing ${raw.length} bundled entries with LLM...`);
     const enhanced = await enhanceEntries(
@@ -274,6 +277,18 @@ async function enhanceBundledEntries(
     warn(`LLM enhance of bundled entries failed: ${error instanceof Error ? error.message : String(error)}.`);
     return new Map();
   }
+}
+
+/** Description only: categorize's scope and leadIn don't belong in a section grouped by type. */
+function ownWording(raw: readonly TemplateContext[], processed: readonly TemplateContext[]) {
+  const rawByPackage = new Map(raw.map((ctx) => [ctx.packageName, ctx.entries]));
+  return new Map(
+    processed.flatMap((ctx) =>
+      (rawByPackage.get(ctx.packageName) ?? []).map(
+        (entry, i) => [entry, { ...entry, description: ctx.entries[i]?.description ?? entry.description }] as const,
+      ),
+    ),
+  );
 }
 
 async function processWithLLM(
@@ -546,7 +561,10 @@ export async function runPipeline(
     );
 
     if (bundledEntries.length > 0) {
-      enhancedBundled = await enhanceBundledEntries(bundledEntries, llmConfig, withPrContext);
+      // A bundled package releasing in this run reads as in its own notes.
+      const own = ownWording(changelogContexts, releaseNotesContexts);
+      const rest = bundledEntries.filter((e) => !own.has(e));
+      enhancedBundled = new Map([...own, ...(await enhanceBundledEntries(rest, llmConfig, withPrContext))]);
     }
   }
 

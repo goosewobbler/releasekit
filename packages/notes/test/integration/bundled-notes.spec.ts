@@ -82,6 +82,16 @@ beforeEach(async () => {
         return { content: 'LLM prose' };
       }
       const entry = messages[1]?.content ?? '';
+      if (messages[0]?.content.startsWith('You are generating release notes')) {
+        const entries = [...entry.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
+          index: Number(index),
+          description: `Categorized ${description}`,
+          category: 'General',
+          scope: 'internal',
+          leadIn: null,
+        }));
+        return { content: JSON.stringify({ entries }) };
+      }
       if (messages[0]?.content.startsWith('You are improving changelog entries') && !enhanceFails) {
         enhancePrompts.push(entry);
         return { content: `Enhanced ${entry.split('\n')[1]}` };
@@ -214,8 +224,9 @@ describe('Bundled release notes', () => {
 
     expect(out.body).toContain(
       '### lib 1.0.1 → 1.0.2\n\n#### Added\n\n- Enhanced add lib option\n\n#### Fixed\n\n- Enhanced fix lib once\n\n' +
-        '### plugin 1.1.0\n\n#### Fixed\n\n- Enhanced fix plugin\n',
+        '### plugin 1.1.0\n\n#### Fixed\n\n- Categorized fix plugin\n',
     );
+    expect(enhancePrompts.some((p) => p.includes('fix plugin'))).toBe(false);
   });
 
   it('should enhance a package bundled by several primaries once', async () => {
