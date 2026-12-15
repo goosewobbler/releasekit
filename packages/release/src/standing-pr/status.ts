@@ -11,7 +11,8 @@ export async function postStandingPRStatus(
   state: CommitStatusState,
   description: string,
 ): Promise<void> {
-  await forge.setCommitStatus({ sha, state, description, context: STATUS_CONTEXT });
+  // GitHub caps a status description at 140 characters.
+  await forge.setCommitStatus({ sha, state, description: description.slice(0, 140), context: STATUS_CONTEXT });
 }
 
 export async function postStandingPRStatusSafe(
