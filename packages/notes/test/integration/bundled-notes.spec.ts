@@ -226,6 +226,7 @@ describe('Bundled release notes', () => {
       '### lib 1.0.1 → 1.0.2\n\n#### Added\n\n- Enhanced add lib option\n\n#### Fixed\n\n- Enhanced fix lib once\n\n' +
         '### plugin 1.1.0\n\n#### Fixed\n\n- Categorized fix plugin\n',
     );
+    expect(out.body).toMatch(/^### General\n\n.*Categorized add streaming/m);
     expect(enhancePrompts.some((p) => p.includes('fix plugin'))).toBe(false);
   });
 
