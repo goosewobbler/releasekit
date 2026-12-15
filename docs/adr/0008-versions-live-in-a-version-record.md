@@ -4,8 +4,7 @@ Date: 2026-11-20
 
 ## Status
 
-Accepted. Implementation tracked in [#1066](https://github.com/goosewobbler/releasekit/issues/1066) and [#958](https://github.com/goosewobbler/releasekit/issues/958). Amended 2026-11-23, while #958 was in progress: seeding is temporary, and records on different branches aren't reconciled automatically. Amended 2026-12-15, while #1097 was in progress: `releasekit init` writes an adopting project's record from its release tags.
-
+Accepted. Implementation tracked in [#1066](https://github.com/goosewobbler/releasekit/issues/1066) and [#958](https://github.com/goosewobbler/releasekit/issues/958).
 ## Context
 
 ReleaseKit finds each package's current version and last release by searching git tags, falling back to the manifest. Tag names come from configurable templates, and tags get moved, sanitized or left behind by earlier tooling, so the search has many edge cases that each strategy handles differently. `mismatchStrategy`, `baselineTagTemplate` and `strictReachable` exist to work around it.
