@@ -1,22 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getDistTag, isPrerelease } from '../../../src/utils/semver.js';
+import { getDistTag } from '../../../src/utils/dist-tag.js';
 
-describe('semver utils', () => {
-  describe('isPrerelease', () => {
-    it('should return false for stable versions', () => {
-      expect(isPrerelease('1.0.0')).toBe(false);
-      expect(isPrerelease('0.1.0')).toBe(false);
-      expect(isPrerelease('10.20.30')).toBe(false);
-    });
-
-    it('should return true for pre-release versions', () => {
-      expect(isPrerelease('1.0.0-next.1')).toBe(true);
-      expect(isPrerelease('1.0.0-beta.2')).toBe(true);
-      expect(isPrerelease('1.0.0-rc.1')).toBe(true);
-      expect(isPrerelease('1.0.0-alpha.0')).toBe(true);
-    });
-  });
-
+describe('dist-tag utils', () => {
   describe('getDistTag', () => {
     it('should return "latest" for stable versions', () => {
       expect(getDistTag('1.0.0')).toBe('latest');

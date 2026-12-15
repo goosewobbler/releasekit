@@ -5,9 +5,17 @@
  */
 
 import type { Package } from '@manypkg/get-packages';
-import { shouldMatchPackageTargets } from '@releasekit/core';
-import type { ReleaseType } from 'semver';
-import semver from 'semver';
+import {
+  compareVersions,
+  incrementVersion,
+  isPrerelease,
+  isValidVersion,
+  type ReleaseType,
+  shouldMatchPackageTargets,
+  stableBase,
+  versionDiff,
+  versionGt,
+} from '@releasekit/core';
 import type { CommitRange } from '../changelog/commitParser.js';
 import type { Config, CurrentVersion } from '../types.js';
 import type { ResolvedGroup } from './groupResolution.js';
@@ -22,7 +30,7 @@ const BUMP_RANK: Record<string, number> = {
   prerelease: 0,
 };
 
-/** Rank 0 is special-cased in computeGroup: `semver.inc` with a stable type would graduate the group. */
+/** Rank 0 is special-cased in computeGroup: `incrementVersion` with a stable type would graduate the group. */
 const RANK_TO_TYPE: Record<number, 'patch' | 'minor' | 'major' | 'prerelease'> = {
   0: 'prerelease',
   1: 'patch',
@@ -49,7 +57,7 @@ function memberBumpRank(plan: PackagePlan): number {
   if (!plan.changed) {
     return -1;
   }
-  const diff = semver.diff(plan.baseline, plan.ownNext);
+  const diff = versionDiff(plan.baseline, plan.ownNext);
   if (!diff) {
     // Treat as a patch so the group still advances.
     return BUMP_RANK.patch;
@@ -105,14 +113,13 @@ export function computeGroup(group: ResolvedGroup, plans: PackagePlan[], config:
     return { groupVersion: '', releasing: changedPlans, hasChange: true };
   }
 
-  const maxBaseline = plans.map((p) => p.baseline).sort(semver.rcompare)[0];
+  const maxBaseline = plans.map((p) => p.baseline).sort((a, b) => compareVersions(b, a))[0];
 
   // Graduation is bump-less: the group lands on the highest baseline's stable base (1.2.0-next.3 → 1.2.0).
-  if (isGroupGraduating(group, config) && semver.prerelease(maxBaseline)) {
-    const parsed = semver.parse(maxBaseline);
-    let groupVersion = parsed ? `${parsed.major}.${parsed.minor}.${parsed.patch}` : maxBaseline;
+  if (isGroupGraduating(group, config) && isPrerelease(maxBaseline)) {
+    let groupVersion = stableBase(maxBaseline) ?? maxBaseline;
     for (const plan of changedPlans) {
-      if (semver.valid(plan.ownNext) && semver.gt(plan.ownNext, groupVersion)) {
+      if (isValidVersion(plan.ownNext) && versionGt(plan.ownNext, groupVersion)) {
         groupVersion = plan.ownNext;
       }
     }
@@ -127,39 +134,35 @@ export function computeGroup(group: ResolvedGroup, plans: PackagePlan[], config:
   // per-package prerelease forcing groups with no scoped member onto a prerelease line.
   const wantsPrerelease =
     isGroupPrereleasing(group, config) ||
-    changedPlans.some((p) => semver.valid(p.ownNext) && semver.prerelease(p.ownNext) !== null);
+    changedPlans.some((p) => isValidVersion(p.ownNext) && isPrerelease(p.ownNext));
 
   // Creating a prerelease from a stable baseline (e.g. 0.0.1 -> 1.0.0-next.0): RANK_TO_TYPE collapses
   // premajor/preminor/prepatch to a stable magnitude, so applying it directly would graduate the group,
   // and never-regress can't recover that (1.0.0-next.0 < 1.0.0).
-  const creatingPrerelease = bumpType !== 'prerelease' && !semver.prerelease(maxBaseline) && wantsPrerelease;
+  const creatingPrerelease = bumpType !== 'prerelease' && !isPrerelease(maxBaseline) && wantsPrerelease;
 
   // Advance within an existing prerelease line (1.0.0-next.0 -> 1.0.0-next.1) - graduation requires
   // stable=true. Otherwise a prerelease rank re-emits the published baseline unchanged, which never-regress
   // can't recover when a member's ownNext sits below it.
-  const stayOnPrereleaseLine = !!semver.prerelease(maxBaseline) && wantsPrerelease;
+  const stayOnPrereleaseLine = isPrerelease(maxBaseline) && wantsPrerelease;
 
   let groupVersion: string;
   if (stayOnPrereleaseLine) {
-    groupVersion = config.prereleaseIdentifier
-      ? (semver.inc(maxBaseline, 'prerelease', config.prereleaseIdentifier) ?? maxBaseline)
-      : (semver.inc(maxBaseline, 'prerelease') ?? maxBaseline);
+    groupVersion = incrementVersion(maxBaseline, 'prerelease', config.prereleaseIdentifier) ?? maxBaseline;
   } else if (bumpType === 'prerelease') {
     // Rank 0 with a *stable* max baseline (a lower member is on a prerelease line). Don't regress
     // the stable baseline; never-regress pulls the group up to the member's own prerelease next.
     groupVersion = maxBaseline;
   } else if (creatingPrerelease) {
     const preBump = `pre${bumpType}` as ReleaseType;
-    groupVersion = config.prereleaseIdentifier
-      ? (semver.inc(maxBaseline, preBump, config.prereleaseIdentifier) ?? maxBaseline)
-      : (semver.inc(maxBaseline, preBump) ?? maxBaseline);
+    groupVersion = incrementVersion(maxBaseline, preBump, config.prereleaseIdentifier) ?? maxBaseline;
   } else {
-    groupVersion = semver.inc(maxBaseline, bumpType) ?? maxBaseline;
+    groupVersion = incrementVersion(maxBaseline, bumpType) ?? maxBaseline;
   }
 
   // Never-regress: no member releases below its own independently-computed next version.
   for (const plan of changedPlans) {
-    if (semver.valid(plan.ownNext) && semver.gt(plan.ownNext, groupVersion)) {
+    if (isValidVersion(plan.ownNext) && versionGt(plan.ownNext, groupVersion)) {
       groupVersion = plan.ownNext;
     }
   }

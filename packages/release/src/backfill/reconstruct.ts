@@ -1,5 +1,5 @@
 import type { Preset } from '@releasekit/config';
-import type { VersionPackageChangelog } from '@releasekit/core';
+import { compareVersions, type VersionPackageChangelog, versionFromTag, versionGt, versionLt } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
 import {
   extractChangelogEntriesFromCommits,
@@ -7,14 +7,6 @@ import {
   listGlobalTags,
   listPackageTags,
 } from '@releasekit/version';
-import semver from 'semver';
-
-const VERSION_RE = /\d{1,16}\.\d{1,16}\.\d{1,16}(?:-[0-9A-Za-z.-]{1,256})?/;
-
-export function versionFromTag(tag: string): string | null {
-  const match = tag.match(VERSION_RE);
-  return match && semver.valid(match[0]) ? match[0] : null;
-}
 
 /** `--date=short` because it's universal, unlike `%cs`. */
 async function tagDate(tag: string, cwd: string): Promise<string | undefined> {
@@ -63,7 +55,7 @@ export async function reconstructChangelogs(opts: ReconstructOptions): Promise<R
   const versioned = tags
     .map((tag) => ({ tag, version: versionFromTag(tag) }))
     .filter((t): t is { tag: string; version: string } => t.version !== null)
-    .sort((a, b) => semver.compare(a.version, b.version));
+    .sort((a, b) => compareVersions(a.version, b.version));
 
   const reconstructed: ReconstructedVersion[] = [];
   for (let i = 0; i < versioned.length; i++) {
@@ -72,10 +64,10 @@ export async function reconstructChangelogs(opts: ReconstructOptions): Promise<R
       continue;
     }
     const { tag, version } = current;
-    if (opts.from && semver.lt(version, opts.from)) {
+    if (opts.from && versionLt(version, opts.from)) {
       continue;
     }
-    if (opts.to && semver.gt(version, opts.to)) {
+    if (opts.to && versionGt(version, opts.to)) {
       continue;
     }
 

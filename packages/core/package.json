@@ -33,12 +33,14 @@
   "dependencies": {
     "chalk": "catalog:",
     "minimatch": "catalog:",
+    "semver": "catalog:",
     "smol-toml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@types/node": "catalog:",
+    "@types/semver": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "tsup": "catalog:",
     "typescript": "catalog:",

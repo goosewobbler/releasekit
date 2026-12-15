@@ -1,3 +1,4 @@
+import { containsVersion } from '@releasekit/core';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------
@@ -213,7 +214,7 @@ export const VersionConfigSchema = VersionConfigBaseSchema.superRefine((cfg, ctx
   }
   for (const key of ['tagTemplate', 'baselineTagTemplate'] as const) {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: checking for the literal placeholder
-    if (/\d+\.\d+\.\d+/.test(cfg[key]?.split('${version}')[0] ?? '')) {
+    if (containsVersion(cfg[key]?.split('${version}')[0] ?? '')) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [key],

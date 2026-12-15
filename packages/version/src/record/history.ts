@@ -1,5 +1,5 @@
+import { compareVersions, versionGt } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
-import semver from 'semver';
 import { parseVersionRecord, VERSION_RECORD_FILE, type VersionRecordEntries } from './versionRecord.js';
 
 const READ_BATCH = 16;
@@ -51,7 +51,7 @@ export async function recordedReleases(
       if (before.some((release) => release.version === entry.version && release.at === entry.at)) {
         releases.set(
           key,
-          before.filter((release) => !semver.gt(release.version, entry.version)),
+          before.filter((release) => !versionGt(release.version, entry.version)),
         );
       }
       for (const { version, at } of entry.lastStable ? [entry.lastStable, entry] : [entry]) {
@@ -67,5 +67,5 @@ export async function recordedReleases(
       }
     }
   }
-  return new Map([...releases].map(([key, list]) => [key, list.sort((a, b) => semver.compare(a.version, b.version))]));
+  return new Map([...releases].map(([key, list]) => [key, list.sort((a, b) => compareVersions(a.version, b.version))]));
 }

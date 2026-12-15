@@ -1,14 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import semver from 'semver';
+import { isBareVersion, isPrerelease } from '@releasekit/core';
 import { z } from 'zod';
 
 export const VERSION_RECORD_FILE = 'releasekit.versions.json';
 
-const SemverSchema = z
-  .string()
-  // semver.valid accepts a `v` prefix and drops build metadata, so compare the start instead of the whole string.
-  .refine((version) => semver.valid(version) !== null && /^\d/.test(version), 'not a semver version, such as 1.2.3');
+const SemverSchema = z.string().refine(isBareVersion, 'not a semver version, such as 1.2.3');
 
 const VersionRecordEntrySchema = z.looseObject({
   name: z.string(),
@@ -79,8 +76,8 @@ export function recordRelease(
   at: string,
 ): VersionRecordEntry {
   const entry: VersionRecordEntry = { name, version, at };
-  if (semver.prerelease(version) && previous) {
-    const lastStable = semver.prerelease(previous.version)
+  if (isPrerelease(version) && previous) {
+    const lastStable = isPrerelease(previous.version)
       ? previous.lastStable
       : { version: previous.version, at: previous.at };
     if (lastStable) {

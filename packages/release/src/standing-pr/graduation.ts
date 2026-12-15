@@ -1,6 +1,5 @@
 import type { VersionChangelogEntry } from '@releasekit/core';
-import { shouldMatchPackageTargets } from '@releasekit/core';
-import semver from 'semver';
+import { parseVersion, shouldMatchPackageTargets } from '@releasekit/core';
 
 type Groups = Record<string, { sync?: string; packages?: string[] }>;
 
@@ -26,7 +25,7 @@ export function graduationOvershoot(
   prereleaseVersion: string,
   zeroMajor: 'spec' | 'strict' = 'spec',
 ): Magnitude | undefined {
-  const base = semver.parse(prereleaseVersion);
+  const base = parseVersion(prereleaseVersion);
   if (!base) {
     return undefined;
   }

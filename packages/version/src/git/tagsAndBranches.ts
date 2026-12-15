@@ -1,8 +1,14 @@
+import {
+  compareVersions,
+  isPrerelease,
+  isStableTag,
+  isValidVersion,
+  normalizeVersion,
+  VERSION_PATTERN,
+} from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
-import semver from 'semver';
 import { escapeRegExp, resolveTagTemplate } from '../utils/formatting.js';
 import { log } from '../utils/logging.js';
-import { isStableTag } from '../utils/versionUtils.js';
 
 export interface TagSearchOptions {
   versionPrefix?: string;
@@ -14,9 +20,9 @@ async function listSemverTags(versionPrefix: string | undefined, git: Git, merge
   const tags = await git.listTags({ sort: '-creatordate', merged, cwd: process.cwd() });
   return tags.filter((tag) => {
     if (!versionPrefix) {
-      return semver.valid(tag) !== null;
+      return isValidVersion(tag);
     }
-    return tag.startsWith(versionPrefix) && semver.valid(tag.slice(versionPrefix.length)) !== null;
+    return tag.startsWith(versionPrefix) && isValidVersion(tag.slice(versionPrefix.length));
   });
 }
 
@@ -31,15 +37,15 @@ export async function getLatestTag(versionPrefix?: string, git: Git = createGitC
 
     const chronologicalLatest = tags[0];
 
-    // semver.clean only strips a leading `v`/`=`; a multi-segment prefix like `release/v` would make every
+    // normalizeVersion only strips a leading `v`; a multi-segment prefix like `release/v` would make every
     // tag '0.0.0' and the sort a no-op.
     const stripPrefix = (tag: string) =>
       versionPrefix && tag.startsWith(versionPrefix) ? tag.slice(versionPrefix.length) : tag;
 
     const sortedTags = [...tags].sort((a, b) => {
-      const versionA = semver.clean(stripPrefix(a)) || '0.0.0';
-      const versionB = semver.clean(stripPrefix(b)) || '0.0.0';
-      return semver.rcompare(versionA, versionB);
+      const versionA = normalizeVersion(stripPrefix(a)) || '0.0.0';
+      const versionB = normalizeVersion(stripPrefix(b)) || '0.0.0';
+      return compareVersions(versionB, versionA);
     });
 
     const semanticLatest = sortedTags[0];
@@ -70,7 +76,7 @@ export async function listGlobalTags(versionPrefix?: string, git: Git = createGi
   }
 
   const escapedPrefix = versionPrefix ? escapeRegExp(versionPrefix) : '';
-  const pattern = `^${escapedPrefix}(?:[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)$`;
+  const pattern = `^${escapedPrefix}(?:${VERSION_PATTERN})$`;
   const regex = new RegExp(pattern);
   return allTags.filter((tag) => regex.test(tag));
 }
@@ -118,7 +124,7 @@ export async function listPackageTags(
   const packageTagPattern = escapeRegExp(tagTemplate)
     .replace(/\\\$\\\{packageName\\\}/g, `(?:${escapedPackageName})`)
     .replace(/\\\$\\\{prefix\\\}/g, `(?:${escapedPrefix})`)
-    .replace(/\\\$\\\{version\\\}/g, '(?:[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)');
+    .replace(/\\\$\\\{version\\\}/g, `(?:${VERSION_PATTERN})`);
 
   log(`Using package tag pattern: ${packageTagPattern}`, 'debug');
 
@@ -190,8 +196,8 @@ export async function getLatestStableTag(versionPrefix?: string, git: Git = crea
       versionPrefix && tag.startsWith(versionPrefix) ? tag.slice(versionPrefix.length) : tag;
 
     const stableTags = tags.filter((tag) => {
-      const cleaned = semver.clean(stripPrefix(tag));
-      return cleaned ? semver.prerelease(cleaned) === null : false;
+      const cleaned = normalizeVersion(stripPrefix(tag));
+      return cleaned ? !isPrerelease(cleaned) : false;
     });
 
     if (stableTags.length === 0) {
@@ -199,9 +205,9 @@ export async function getLatestStableTag(versionPrefix?: string, git: Git = crea
     }
 
     const sorted = [...stableTags].sort((a, b) => {
-      const va = semver.clean(stripPrefix(a)) || '0.0.0';
-      const vb = semver.clean(stripPrefix(b)) || '0.0.0';
-      return semver.rcompare(va, vb);
+      const va = normalizeVersion(stripPrefix(a)) || '0.0.0';
+      const vb = normalizeVersion(stripPrefix(b)) || '0.0.0';
+      return compareVersions(vb, va);
     });
     return sorted[0] ?? '';
   } catch (error) {

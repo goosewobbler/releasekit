@@ -1,22 +1,18 @@
+import {
+  incrementVersion,
+  isPrerelease,
+  parseVersion,
+  type ReleaseType,
+  stableBase,
+  versionDiff,
+  versionGt,
+} from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
-import type { ReleaseType } from 'semver';
-import semver from 'semver';
 
 import { verifyTag } from '../git/tagVerification.js';
 import { log } from './logging.js';
 
 export const STANDARD_BUMP_TYPES = ['major', 'minor', 'patch'] as const;
-
-export function isStableVersion(version: string): boolean {
-  return semver.valid(version) !== null && semver.prerelease(version) === null;
-}
-
-export function isStableTag(tag: string): boolean {
-  // Bounded quantifiers (not `\d+`) so a long digit run in this uncontrolled input can't trigger
-  // polynomial backtracking (CodeQL js/polynomial-redos); real versions never approach the bounds.
-  const match = tag.match(/\d{1,16}\.\d{1,16}\.\d{1,16}(?:-[0-9A-Za-z.-]{1,256})?/);
-  return match ? semver.prerelease(match[0]) === null : false;
-}
 
 export function normalizePrereleaseIdentifier(
   prereleaseIdentifier?: string | boolean,
@@ -38,34 +34,30 @@ export function bumpVersion(currentVersion: string, bumpType: ReleaseType, prere
   if (
     prereleaseIdentifier &&
     STANDARD_BUMP_TYPES.includes(bumpType as 'major' | 'minor' | 'patch') &&
-    !semver.prerelease(currentVersion)
+    !isPrerelease(currentVersion)
   ) {
     const preBumpType = `pre${bumpType}` as ReleaseType;
     log(`Creating prerelease version with identifier '${prereleaseIdentifier}' using ${preBumpType}`, 'debug');
-    return semver.inc(currentVersion, preBumpType, prereleaseIdentifier) || '';
+    return incrementVersion(currentVersion, preBumpType, prereleaseIdentifier) || '';
   }
 
-  if (semver.prerelease(currentVersion) && STANDARD_BUMP_TYPES.includes(bumpType as 'major' | 'minor' | 'patch')) {
-    const parsed = semver.parse(currentVersion);
-    if (!parsed) {
-      return semver.inc(currentVersion, bumpType) || '';
+  if (isPrerelease(currentVersion) && STANDARD_BUMP_TYPES.includes(bumpType as 'major' | 'minor' | 'patch')) {
+    const base = stableBase(currentVersion);
+    if (!base) {
+      return incrementVersion(currentVersion, bumpType) || '';
     }
 
     // An explicit prerelease increments the counter (x.y.z-next.n -> x.y.z-next.n+1) rather than graduating.
     if (prereleaseIdentifier) {
       log(`Incrementing prerelease for ${currentVersion} using 'prerelease'`, 'debug');
-      return semver.inc(currentVersion, 'prerelease', prereleaseIdentifier) || '';
+      return incrementVersion(currentVersion, 'prerelease', prereleaseIdentifier) || '';
     }
 
-    const stableBase = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
-    log(`Stripping prerelease base ${currentVersion} -> ${stableBase} before applying ${bumpType} bump`, 'debug');
-    return semver.inc(stableBase, bumpType) || '';
+    log(`Stripping prerelease base ${currentVersion} -> ${base} before applying ${bumpType} bump`, 'debug');
+    return incrementVersion(base, bumpType) || '';
   }
 
-  if (prereleaseIdentifier) {
-    return semver.inc(currentVersion, bumpType, prereleaseIdentifier) || '';
-  }
-  return semver.inc(currentVersion, bumpType) || '';
+  return incrementVersion(currentVersion, bumpType, prereleaseIdentifier) || '';
 }
 
 function detectVersionMismatch(
@@ -76,10 +68,10 @@ function detectVersionMismatch(
   severity: 'minor' | 'major';
   message: string;
 } {
-  const tagIsPrerelease = semver.prerelease(tagVersion) !== null;
-  const packageIsPrerelease = semver.prerelease(packageVersion) !== null;
-  const tagParsed = semver.parse(tagVersion);
-  const packageParsed = semver.parse(packageVersion);
+  const tagIsPrerelease = isPrerelease(tagVersion);
+  const packageIsPrerelease = isPrerelease(packageVersion);
+  const tagParsed = parseVersion(tagVersion);
+  const packageParsed = parseVersion(packageVersion);
 
   if (!tagParsed || !packageParsed) {
     return { isMismatch: false, severity: 'minor', message: '' };
@@ -95,9 +87,9 @@ function detectVersionMismatch(
     };
   }
 
-  const tagHigher = semver.gt(tagVersion, packageVersion);
+  const tagHigher = versionGt(tagVersion, packageVersion);
   if (tagHigher) {
-    const diff = semver.diff(packageVersion, tagVersion);
+    const diff = versionDiff(packageVersion, tagVersion);
     if (diff === 'major' || diff === 'minor') {
       return {
         isMismatch: true,
@@ -238,7 +230,7 @@ export async function getBestVersionSource(
       }
     }
 
-    if (semver.gt(cleanPackageVersion, cleanTagVersion)) {
+    if (versionGt(cleanPackageVersion, cleanTagVersion)) {
       log(`Package version ${packageVersion} is newer than git tag ${tagName}, using package version`, 'info');
       return {
         source: 'package',
@@ -248,7 +240,7 @@ export async function getBestVersionSource(
       };
     }
 
-    if (semver.gt(cleanTagVersion, cleanPackageVersion)) {
+    if (versionGt(cleanTagVersion, cleanPackageVersion)) {
       log(`Git tag ${tagName} is newer than package version ${packageVersion}, using git tag`, 'info');
       return {
         source: 'git',

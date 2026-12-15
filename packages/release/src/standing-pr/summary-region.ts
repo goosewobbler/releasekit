@@ -1,7 +1,6 @@
-import type { ReleaseChannel, VersionOutput } from '@releasekit/core';
-import { deriveReleaseChannel } from '@releasekit/core';
+import type { ReleaseChannel, ReleaseType, VersionOutput } from '@releasekit/core';
+import { deriveReleaseChannel, isValidVersion, versionDiff } from '@releasekit/core';
 import { getDistTag } from '@releasekit/publish';
-import semver from 'semver';
 import { publishableUpdates, toDisplayVersion } from '../version-display.js';
 import { countCombinedChanges } from './changelog-region.js';
 
@@ -20,15 +19,15 @@ function baselineOf(update: Update): string | undefined {
     return undefined;
   }
   const bare = toDisplayVersion(update.previousVersion);
-  return semver.valid(bare) ? bare : undefined;
+  return isValidVersion(bare) ? bare : undefined;
 }
 
-function bumpDiff(update: Update): ReturnType<typeof semver.diff> {
+function bumpDiff(update: Update): ReleaseType | null {
   const prev = baselineOf(update);
-  if (!prev || !semver.valid(update.newVersion)) {
+  if (!prev || !isValidVersion(update.newVersion)) {
     return null;
   }
-  return semver.diff(prev, update.newVersion);
+  return versionDiff(prev, update.newVersion);
 }
 
 function isMajorBump(update: Update): boolean {

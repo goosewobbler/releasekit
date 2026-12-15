@@ -10,7 +10,7 @@ import type {
   VersionPackageUpdate,
   WorkspaceDependencyGraph,
 } from '@releasekit/core';
-import { deriveReleaseChannel, info, markerData, success, warn } from '@releasekit/core';
+import { deriveReleaseChannel, info, markerData, stableBase, success, warn } from '@releasekit/core';
 import {
   VersionChangelogEntrySchema,
   VersionOutputSchema,
@@ -756,7 +756,7 @@ function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Re
       (u.action === 'first-release' &&
         current !== undefined &&
         deriveReleaseChannel(current) === 'prerelease' &&
-        current.split('-')[0] === u.newVersion)
+        stableBase(current) === u.newVersion)
     );
   };
   const graduatedGroups = new Set(updates.filter((u) => graduates(u) && u.group).map((u) => u.group as string));

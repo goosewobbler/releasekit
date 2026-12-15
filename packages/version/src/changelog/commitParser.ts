@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Preset } from '@releasekit/config';
-import type { VersionChangelogEntry } from '@releasekit/core';
+import { startsWithVersion, type VersionChangelogEntry } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
 import { type Commit, CommitParser } from 'conventional-commits-parser';
 import { createPreset, resolveReverts } from '../core/presets.js';
@@ -340,7 +340,7 @@ function toChangelogEntry(trimmedMessage: string, commit: ParsedCommit): Changel
 
   if (
     !trimmedMessage.startsWith('Merge') &&
-    !trimmedMessage.match(/^v?\d+\.\d+\.\d+/) &&
+    !startsWithVersion(trimmedMessage) &&
     !VERSION_BUMP_SUBJECT_REGEX.test(trimmedMessage)
   ) {
     const firstLine = trimmedMessage.split('\n')[0].trim();

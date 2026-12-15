@@ -1,5 +1,5 @@
 import { type Preset, type VersionConfig, VersionConfigSchema, type VersionGroup } from '@releasekit/config';
-import type { ReleaseType } from 'semver';
+import type { ReleaseType } from '@releasekit/core';
 import type { CommitRange } from './changelog/commitParser.js';
 import { resolveTagTemplate } from './utils/formatting.js';
 

@@ -1,7 +1,6 @@
 import type { Package } from '@manypkg/get-packages';
-import { shouldProcessPackage } from '@releasekit/core';
+import { isPrerelease, shouldProcessPackage, versionFromTag } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
-import semver from 'semver';
 import { fallsBackToRepoTag, isGroupMode } from '../core/groupResolution.js';
 import {
   getLatestStableTag,
@@ -13,7 +12,6 @@ import type { Config } from '../types.js';
 import { deriveBaselineTagPrefix, formatVersionPrefix } from '../utils/formatting.js';
 import { getVersionFromManifests } from '../utils/manifestHelpers.js';
 import { hasManifestToBump } from '../utils/manifestUpdates.js';
-import { versionFromTag } from '../utils/versionAction.js';
 import { getBestVersionSource, VersionMismatchError } from '../utils/versionUtils.js';
 import { type VersionRecordEntries, type VersionRecordEntry, versionRecordKey } from './versionRecord.js';
 
@@ -105,7 +103,7 @@ async function seedFrom(lookup: ReleaseLookup, config: Config, root: string): Pr
   }
 
   const entry: Omit<VersionRecordEntry, 'name'> = { version, at: await tagCommit(lookup.tag, root) };
-  if (semver.prerelease(version)) {
+  if (isPrerelease(version)) {
     const stableTag =
       lookup.packageTag && lookup.sourceName
         ? await getLatestStableTagForPackage(lookup.sourceName, formatVersionPrefix(config.versionPrefix), {

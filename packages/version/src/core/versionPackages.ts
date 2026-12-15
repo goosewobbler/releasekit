@@ -2,8 +2,16 @@ import fs from 'node:fs';
 import * as path from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import type { VersionChangelogEntry } from '@releasekit/core';
-import { shouldMatchPackageTargets, shouldProcessPackage, unlistedEntries } from '@releasekit/core';
-import semver from 'semver';
+import {
+  incrementVersion,
+  isPrerelease,
+  isValidVersion,
+  shouldMatchPackageTargets,
+  shouldProcessPackage,
+  unlistedEntries,
+  versionGt,
+  versionLt,
+} from '@releasekit/core';
 import {
   type CommitRange,
   changelogEntriesOf,
@@ -208,7 +216,7 @@ function shouldProcess(pkg: Package, config: Config): boolean {
 
 /** A package's range: after the commit its last release was computed at, or its last stable one on a graduation. */
 function rangeOf(config: Config, current: CurrentVersion, nextVersion?: string): string {
-  const graduating = !!nextVersion && !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
+  const graduating = !!nextVersion && isPrerelease(current.version) && !isPrerelease(nextVersion);
   const from = config.baseRef ?? (graduating ? current.lastStable?.at : current.at);
   return from ? `${from}..HEAD` : 'HEAD';
 }
@@ -222,7 +230,7 @@ function previousTagOf(
   if (!current.recorded || current.inherited) {
     return null;
   }
-  const graduating = !!semver.prerelease(current.version) && !semver.prerelease(nextVersion);
+  const graduating = isPrerelease(current.version) && !isPrerelease(nextVersion);
   return tagOf(graduating && current.lastStable ? current.lastStable.version : current.version);
 }
 
@@ -622,9 +630,9 @@ async function versionGroup(
     const name = plan.pkg.packageJson.name;
     const version = versionOf(plan);
 
-    if (group.sync !== 'independent' && semver.valid(plan.baseline) && semver.lt(plan.baseline, version)) {
-      const singleMajorBump = semver.inc(plan.baseline, 'major') ?? plan.baseline;
-      if (semver.gt(version, singleMajorBump)) {
+    if (group.sync !== 'independent' && isValidVersion(plan.baseline) && versionLt(plan.baseline, version)) {
+      const singleMajorBump = incrementVersion(plan.baseline, 'major') ?? plan.baseline;
+      if (versionGt(version, singleMajorBump)) {
         log(
           `Group "${group.name}": ${name} adopts group version ${version} (was ${plan.baseline}). ` +
             'This skips intermediate versions with no semver event behind the jump — time group ' +
