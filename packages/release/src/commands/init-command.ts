@@ -103,9 +103,13 @@ export function createInitCommand(): Command {
       const configPath = path.basename(existing ?? 'releasekit.config.json');
       const unreadable = existing && options.force ? loadError(existing) : undefined;
 
-      // A config that loads is replaced after the record step, so the record reads its tag settings.
+      // A config that loads is replaced after the record step, so the record reads its tag settings. Any other
+      // config is written first, so a record step that fails still leaves one.
+      const writeFirst = !existing || unreadable !== undefined;
       if (unreadable) {
         warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
+      }
+      if (writeFirst) {
         writeDefaultConfig(configPath);
       }
 
@@ -121,7 +125,7 @@ export function createInitCommand(): Command {
 
       if (existing && !options.force) {
         info(`Keeping the config at ${configPath}. Use --force to overwrite it.`);
-      } else if (!unreadable) {
+      } else if (!writeFirst) {
         writeDefaultConfig(configPath);
       }
 

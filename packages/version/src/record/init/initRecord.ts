@@ -46,6 +46,8 @@ type Found = { entry: VersionRecordEntry; tag: string } | { reason: string };
 
 const RELEASE_PLEASE_MANIFEST = '.release-please-manifest.json';
 
+const READ_BATCH = 16;
+
 /** `0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`. */
 function isPlaceholder(version: string): boolean {
   return version === '0.0.0' || version.startsWith('0.0.0-');
@@ -136,17 +138,26 @@ async function chooseShape(
     return toolShape(options.from, context);
   }
   // A config that couldn't be read, or a ReleaseKit config, gives a shape only the repo's tags can confirm.
-  const detected = detectShapes(context, options.hadReleaseKitConfig).filter(
-    (shape) => shape.confirmed || reader.matches(shape, packages),
-  );
+  const { shapes, unusable } = detectShapes(context, options.hadReleaseKitConfig);
+  const detected = shapes.filter((shape) => shape.confirmed || reader.matches(shape, packages));
+  // A tool config whose tags init can't read matters only where no other config settles them.
+  if (detected.length === 0 && unusable) {
+    throw unusable;
+  }
   const candidates = detected.length > 0 ? detected : searchShapes().filter((shape) => reader.matches(shape, packages));
   if (candidates.length <= 1) {
     return candidates[0];
   }
   // Tools that read the same tags, such as semantic-release and lerna's fixed mode, don't conflict.
-  const results = await Promise.all(
-    candidates.map(async (shape) => JSON.stringify(await Promise.all(packages.map((pkg) => reader.find(shape, pkg))))),
-  );
+  const results: string[] = [];
+  for (const shape of candidates) {
+    const found: Found[] = [];
+    // Each find can spawn git, so a big monorepo reads in batches.
+    for (let i = 0; i < packages.length; i += READ_BATCH) {
+      found.push(...(await Promise.all(packages.slice(i, i + READ_BATCH).map((pkg) => reader.find(shape, pkg)))));
+    }
+    results.push(JSON.stringify(found));
+  }
   if (results.every((result) => result === results[0])) {
     return candidates[0];
   }
@@ -165,8 +176,9 @@ function readReleasePleaseManifest(root: string): Record<string, unknown> | unde
   }
   try {
     return JSON.parse(fs.readFileSync(file, 'utf-8'));
-  } catch (error) {
-    throw new Error(`${RELEASE_PLEASE_MANIFEST} isn't valid JSON: ${error instanceof Error ? error.message : error}`);
+  } catch {
+    // release-please can't run from a manifest that doesn't parse, so there's nothing to check the tags against.
+    return undefined;
   }
 }
 

@@ -316,12 +316,34 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
 
     await expect(init()).rejects.toThrow('process.exit(1)');
     expect(printed()).toContain('Pass --from');
+    expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(true);
 
     await init('--from', 'lerna');
     expect(record()).toEqual({ 'packages/a': { name: 'a', version: '1.2.0', at } });
 
     await init();
     expect(printed()).toContain('already has an entry for every package');
+  });
+
+  it("should read the tags past a tool config init can't use", async () => {
+    write('.changeset/config.json', {});
+    write('.release-it.json', { git: { tagName: `\${repo.project}-v\${version}` } });
+    write('.release-please-manifest.json', '{ "packages/a": "1.2.0", }');
+    monorepo([scoped[0]]);
+    const at = commit('chore: release', '@scope/a@1.2.0');
+
+    await init();
+
+    expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
+  });
+
+  it("should name the tool config init can't use where no other settles the tags", async () => {
+    write('.release-it.json', { git: { tagName: `\${repo.project}-v\${version}` } });
+    monorepo([scoped[0]]);
+    commit('chore: release', 'a-v1.2.0');
+
+    await expect(init()).rejects.toThrow('process.exit(1)');
+    expect(printed()).toContain("uses ${repo.project}, which init can't fill in");
   });
 
   it("should compute the next release from init's entries", async () => {

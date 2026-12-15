@@ -247,13 +247,31 @@ const HAS_CONFIG: Record<Exclude<Tool, 'releasekit'>, (root: string) => boolean>
   'release-please': (root) => fs.existsSync(path.join(root, RELEASE_PLEASE_CONFIG)),
 };
 
-/** The shapes of the tools whose configs the repo has. ReleaseKit's own counts only where the repo had a config. */
-export function detectShapes(context: ShapeContext, hasReleaseKitConfig: boolean): TagShape[] {
+/**
+ * The shapes of the tools whose configs the repo has, and the first error from a config whose tags init can't read.
+ * ReleaseKit's own counts only where the repo had a config.
+ */
+export function detectShapes(
+  context: ShapeContext,
+  hasReleaseKitConfig: boolean,
+): { shapes: TagShape[]; unusable?: Error } {
   const tools = (Object.keys(HAS_CONFIG) as Array<keyof typeof HAS_CONFIG>).filter((tool) =>
     HAS_CONFIG[tool](context.root),
   );
-  const shapes = tools.map((tool) => TOOL_SHAPES[tool](context.root));
-  return hasReleaseKitConfig ? [...shapes, { ...releasekit(context), confirmed: false }] : shapes;
+  const builders = tools.map((tool) => () => TOOL_SHAPES[tool](context.root));
+  if (hasReleaseKitConfig) {
+    builders.push(() => ({ ...releasekit(context), confirmed: false }));
+  }
+  const shapes: TagShape[] = [];
+  let unusable: Error | undefined;
+  for (const build of builders) {
+    try {
+      shapes.push(build());
+    } catch (error) {
+      unusable ??= error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  return { shapes, unusable };
 }
 
 /** Each tool's default shape, for a repo with no tool config to read. */
