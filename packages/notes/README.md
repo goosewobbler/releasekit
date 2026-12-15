@@ -14,11 +14,11 @@ Generates CHANGELOG.md and release notes from `@releasekit/version` output, with
 ## Features
 
 - 📝 **Conventional changelog** — Keep a Changelog, Angular, or custom format
-- 🤖 **LLM-enhanced release notes** (optional) — enhance descriptions, summarize, categorize, or generate prose; `CHANGELOG.md` stays commit-derived
+- 🤖 **LLM-enhanced release notes** — enhance descriptions, summarize, categorize, or generate prose; `CHANGELOG.md` stays commit-derived
 - 🎨 **Flexible templating** — Liquid, Handlebars, or EJS; single-file or composable layout
 - 📦 **Monorepo support** — root aggregation, per-package changelogs, or both
 - 🔀 **Changelog + release notes** — a cumulative `CHANGELOG.md` and per-release notes (GitHub release body, or opt-in per-version files), configured independently
-- 🙌 **Contributor credits** (optional) — thank PR authors on their entries and list a release's contributors
+- 🙌 **Contributor credits** — thank PR authors on their entries and list a release's contributors
 - 🔍 **Dry-run mode** — preview without writing files
 
 ## Installation
@@ -111,7 +111,7 @@ Set `notes.releaseNotes.contributors` to credit the authors of the PRs that chan
 }
 ```
 
-The default thanks text is `, thank you ${author}` and the default list title is `Contributors`; the example shows both explicitly. Set `thanks: false` or `list: false` to disable only that output. `${author}` expands to the PR author's `@login`.
+The default thanks text is `, thank you ${author}` and the default list title is `Contributors`; the example shows both explicitly. Set `thanks: false` or `list: false` to disable only that output. `${author}` expands to the PR author's `@username`.
 
 Credits apply to GitHub release bodies and release-notes files. Thanks go after an entry's description and before its refs, and skip maintainers whose GitHub `author_association` is `OWNER`, `MEMBER`, or `COLLABORATOR`. The list comes after the release entries and before its links section, includes maintainers, and deduplicates authors in order of first appearance. LLM-generated release prose gets only the list appended, with no inline thanks, including in the project-wide and bundled sections beside it. Bots, excluded logins or globs, and entries without a PR are not credited. In a standing PR or release draft body the notes show the author's `\@username`, so writing the body pings nobody; the published release shows the same text.
 
