@@ -245,6 +245,28 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain("Replacing releasekit.config.json, which doesn't load");
   });
 
+  it('should put back a config that no longer loads when --force fails to write the record', async () => {
+    const broken = JSON.stringify({ version: { removedOption: true } });
+    write('releasekit.config.json', broken);
+    write('.changeset/config.json', {});
+    write('lerna.json', { version: '1.2.0' });
+    monorepo([{ dir: 'packages/a', name: 'a', version: '1.2.0' }]);
+    commit('chore: release', 'v1.2.0');
+
+    await expect(init('--force')).rejects.toThrow('process.exit(1)');
+
+    expect(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8')).toBe(broken);
+  });
+
+  it('should match a tag and manifest whose version has build metadata', async () => {
+    write('package.json', { name: 'solo', version: '1.4.0+build.5' });
+    const at = commit('chore: release', 'v1.4.0+build.5');
+
+    await init();
+
+    expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0+build.5', at } });
+  });
+
   it('should find tags in a known shape with no tool config, and a custom shape with --tag-template', async () => {
     monorepo(scoped);
     const at = commit('chore: release', '@scope/a@1.2.0', 'release/b/v2.0.0');
@@ -316,7 +338,7 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
 
     await expect(init()).rejects.toThrow('process.exit(1)');
     expect(printed()).toContain('Pass --from');
-    expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(true);
+    expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(false);
 
     await init('--from', 'lerna');
     expect(record()).toEqual({ 'packages/a': { name: 'a', version: '1.2.0', at } });

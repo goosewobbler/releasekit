@@ -184,13 +184,15 @@ function readReleasePleaseManifest(root: string): Record<string, unknown> | unde
 
 /** Where a package's committed version disagrees with `version`, which file has which version. */
 function disagreement(pkg: Package, version: string, config: Config, releasePlease: unknown): string | undefined {
-  const manifest = getVersionFromManifests(pkg.dir, config).version;
   const checks: Array<[string, unknown]> = [
-    ['its manifest', manifest ? (normalizeVersion(manifest) ?? manifest) : undefined],
+    ['its manifest', getVersionFromManifests(pkg.dir, config).version],
     [RELEASE_PLEASE_MANIFEST, releasePlease],
   ];
+  // Normalizing drops build metadata, so both sides are normalized.
+  const tagged = normalizeVersion(version) ?? version;
   for (const [source, committed] of checks) {
-    if (typeof committed === 'string' && !isPlaceholder(committed) && committed !== version) {
+    const normalized = typeof committed === 'string' ? (normalizeVersion(committed) ?? committed) : undefined;
+    if (normalized !== undefined && !isPlaceholder(normalized) && normalized !== tagged) {
       return `${source} has ${committed}`;
     }
   }

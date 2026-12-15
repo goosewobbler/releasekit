@@ -103,13 +103,12 @@ export function createInitCommand(): Command {
       const configPath = path.basename(existing ?? 'releasekit.config.json');
       const unreadable = existing && options.force ? loadError(existing) : undefined;
 
-      // A config that loads is replaced after the record step, so the record reads its tag settings. Any other
-      // config is written first, so a record step that fails still leaves one.
-      const writeFirst = !existing || unreadable !== undefined;
+      // A config that loads is replaced after the record step, so the record reads its tag settings. One that
+      // doesn't is replaced first, so the record step can load the config, and put back if that step fails: a
+      // config init leaves behind would count as the user's on the next run.
+      const original = existing && unreadable ? fs.readFileSync(existing, 'utf-8') : undefined;
       if (unreadable) {
         warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
-      }
-      if (writeFirst) {
         writeDefaultConfig(configPath);
       }
 
@@ -119,13 +118,16 @@ export function createInitCommand(): Command {
           existing !== undefined && !unreadable,
         );
       } catch (err) {
+        if (original !== undefined) {
+          fs.writeFileSync(configPath, original, 'utf-8');
+        }
         error(`Could not write ${RECORD_FILE}: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(EXIT_CODES.GENERAL_ERROR);
       }
 
       if (existing && !options.force) {
         info(`Keeping the config at ${configPath}. Use --force to overwrite it.`);
-      } else if (!writeFirst) {
+      } else if (!unreadable) {
         writeDefaultConfig(configPath);
       }
 
