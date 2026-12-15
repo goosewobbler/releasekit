@@ -138,6 +138,34 @@ describe('Bundled release notes', () => {
     expect(body).not.toContain('### plugin 1.1.0');
   });
 
+  it("should hide a bundled entry by the id of one of the primary's own, showing one that only matches its content", async () => {
+    const output = JSON.parse(versionOutput);
+    const own = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'handle empty input' };
+    output.changelogs[0].entries = [own];
+    output.changelogs[0].bundled = [
+      { packageName: 'lib', versions: ['1.0.1'] },
+      { packageName: 'plugin', versions: ['1.1.0'] },
+    ];
+    output.bundledReleases[0].entries = [{ ...own, id: 'bbbbbbbbbbbb' }];
+    output.changelogs[1].entries = [{ ...own, description: 'Handle empty parser input' }];
+
+    const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
+    const body = result.releaseNotes?.app;
+
+    expect(body?.match(/handle empty input/g)).toHaveLength(2);
+    expect(body).toContain('### lib 1.0.1');
+    expect(body).not.toContain('### plugin 1.1.0');
+  });
+
+  it("should show a bundled entry matching the primary's own when the manifest has no ids", async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[1].entries = output.changelogs[0].entries;
+
+    const result = await processInput(JSON.stringify(output), { changelog: false, releaseNotes: {} }, false);
+
+    expect(result.releaseNotes?.app).toContain('### plugin 1.1.0\n\n#### Added\n\n- add streaming\n');
+  });
+
   it('should follow the LLM prose', async () => {
     const out = await render({
       changelog: false,

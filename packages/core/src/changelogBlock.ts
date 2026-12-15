@@ -130,26 +130,29 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/** A bundled package leaves out changes already in the primary's project-wide block. */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
-  projectWide: readonly Change[],
+  primary: { entries: readonly Change[]; projectWide: readonly Change[] },
 ): T[] {
+  // By id only: a bundled entry with the same content may be a different change.
+  const ownIds = new Set(primary.entries.flatMap((e) => (e.id ? [e.id] : [])));
   return unlistedEntries(
-    release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
-    projectWide,
+    release.entries.filter(
+      (e) => !e.synthetic && e.description !== `Update version to ${release.version}` && !(e.id && ownIds.has(e.id)),
+    ),
+    primary.projectWide,
   );
 }
 
 function resolveBundled<T extends BundledEntry>(
   bundled: readonly VersionBundledPackage[] | undefined,
   releases: readonly Release<T>[],
-  projectWide: readonly SharedEntry[],
+  primary: { entries: readonly Change[]; projectWide: readonly Change[] },
 ): BundledPackage<T>[] {
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
     const visible = versions.flatMap((version) => {
       const release = releases.find((r) => r.packageName === packageName && r.version === version);
-      const entries = release ? shownBundledEntries(release, projectWide) : [];
+      const entries = release ? shownBundledEntries(release, primary) : [];
       return entries.length > 0 ? [{ version, entries }] : [];
     });
     const first = visible[0];
@@ -188,7 +191,10 @@ export function resolvePackageNotes<T extends BundledEntry>(
 ): PackageNotes<T> {
   const projectWide = sharedPackageEntriesOf(changelog, run.sharedEntries ?? []);
   const releases = [...(run.bundledReleases ?? []), ...run.changelogs];
-  return { projectWide, bundled: resolveBundled(changelog.bundled, releases, projectWide) };
+  return {
+    projectWide,
+    bundled: resolveBundled(changelog.bundled, releases, { entries: changelog.entries, projectWide }),
+  };
 }
 
 export function renderBundledBlocks(
