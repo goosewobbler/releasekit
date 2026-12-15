@@ -125,6 +125,39 @@ describe('resolvePackageNotes', () => {
   });
 });
 
+describe("resolvePackageNotes with the primary's own entries", () => {
+  const fix = { type: 'fix', description: 'handle empty input' };
+  const notesOf = (own: Change[], bundledEntries: Change[]) => {
+    const app = {
+      packageName: 'app',
+      version: '2.0.0',
+      entries: own,
+      bundled: [{ packageName: 'plugin', versions: ['1.1.0'] }],
+    };
+    const plugin = { packageName: 'plugin', version: '1.1.0', entries: bundledEntries };
+    return resolvePackageNotes({ changelogs: [app, plugin] }, app).bundled;
+  };
+
+  it('should hide an entry with the id of one of its own and drop a version left with none', () => {
+    const extra = { id: 'cccccccccccc', type: 'feat', description: 'add plugin option' };
+    const own = { ...fix, id: 'aaaaaaaaaaaa' };
+
+    expect(notesOf([own], [{ ...own, description: 'Handle empty parser input' }, extra])).toEqual([
+      { packageName: 'plugin', version: '1.1.0', entries: [extra] },
+    ]);
+    expect(notesOf([own], [own])).toEqual([]);
+  });
+
+  it('should show an entry that only matches one of its own by content', () => {
+    const lookalike = { ...fix, id: 'bbbbbbbbbbbb' };
+
+    expect(notesOf([{ ...fix, id: 'aaaaaaaaaaaa' }], [lookalike])).toEqual([
+      { packageName: 'plugin', version: '1.1.0', entries: [lookalike] },
+    ]);
+    expect(notesOf([fix], [fix])).toEqual([{ packageName: 'plugin', version: '1.1.0', entries: [fix] }]);
+  });
+});
+
 describe('unlistedEntries', () => {
   const fix = { type: 'fixed', description: 'handle empty input', scope: 'core' };
   const unlisted = (entry: Change, listed: Change[]) => unlistedEntries([entry], listed).length === 1;

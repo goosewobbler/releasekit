@@ -5,8 +5,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { VersionOutput } from '@releasekit/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { resolvePackageNotes, type VersionOutput } from '@releasekit/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
@@ -123,6 +123,49 @@ describe('bundled releases', { timeout: 15_000 }, () => {
 
     expect(bundled(output)).toEqual({ app: [{ packageName: 'plugin', versions: ['1.1.0'] }] });
     expect(output.bundledReleases).toBeUndefined();
+  });
+
+  describe("with a commit in the primary's own changelog and a group-mate's", () => {
+    const changeBoth = () => {
+      for (const name of ['app', 'plugin']) {
+        writeFileSync(join(tempDir, 'packages', name, 'index.js'), '// handle empty input\n');
+      }
+      createConventionalCommit(tempDir, 'fix', 'handle empty input', undefined, false, [
+        'packages/app',
+        'packages/plugin',
+      ]);
+    };
+
+    beforeEach(() => {
+      createRepo(
+        { app: {}, plugin: {} },
+        { primaryPackages: ['app'], groups: { svc: { packages: ['app', 'plugin'], sync: 'fixed' } } },
+      );
+      tag('app', '1.0.0');
+      tag('plugin', '1.0.0');
+    });
+
+    it("should leave it out of the group-mate's bundled section", () => {
+      changeBoth();
+      change('plugin', 'feat', 'add plugin option');
+
+      const output = runVersionJson(tempDir);
+      const app = output.changelogs.find((c) => c.packageName === 'app');
+      const plugin = output.changelogs.find((c) => c.packageName === 'plugin');
+
+      expect(app?.entries.map((e) => e.description)).toEqual(['handle empty input']);
+      expect(plugin?.entries.map((e) => e.id)).toContain(app?.entries[0]?.id);
+      expect(bundled(output)).toEqual({ app: [{ packageName: 'plugin', versions: ['1.1.0'] }] });
+      expect(
+        app && resolvePackageNotes(output, app).bundled.flatMap((p) => p.entries.map((e) => e.description)),
+      ).toEqual(['add plugin option']);
+    });
+
+    it('should not bundle a group-mate release that holds only the shared commit', () => {
+      changeBoth();
+
+      expect(bundled(runVersionJson(tempDir))).toEqual({});
+    });
   });
 
   it("should bundle a dependency's previous release when the dependency releases again in this run", () => {

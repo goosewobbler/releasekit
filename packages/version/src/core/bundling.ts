@@ -179,11 +179,14 @@ export async function recordBundledReleases(
 
   for (const { primary, since } of primaries) {
     const groupMates = groups.groupOf(primary.packageName)?.members.map((p) => p.packageJson.name) ?? [];
-    const sharedPackageEntries = sharedPackageEntriesOf(primary, output.sharedEntries ?? []);
+    const primaryNotes = {
+      entries: primary.entries,
+      projectWide: sharedPackageEntriesOf(primary, output.sharedEntries ?? []),
+    };
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
       const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
-        shownBundledEntries(release, sharedPackageEntries).length > 0;
+        shownBundledEntries(release, primaryNotes).length > 0;
       const versions = await releasesSince(name, since, shows);
       const own = thisRun.get(name);
       if (own && shows(own)) {
