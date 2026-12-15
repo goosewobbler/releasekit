@@ -1102,7 +1102,7 @@
                       "description": "PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded."
                     }
                   },
-                  "description": "Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits."
+                  "description": "Credit PR authors in release notes and release-notes files. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits."
                 }
               },
               "description": "Release notes configuration"
