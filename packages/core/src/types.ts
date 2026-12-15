@@ -1,8 +1,5 @@
 export interface VersionChangelogEntry {
-  /**
-   * Identifies the change across surfaces: the first 12 characters of the commit's full SHA. Opaque to consumers,
-   * which compare it only for equality. Absent in older manifests.
-   */
+  /** The first 12 characters of the commit's SHA, compared only for equality. Absent in older manifests. */
   id?: string;
   type: string;
   description: string;

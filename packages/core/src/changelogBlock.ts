@@ -28,9 +28,8 @@ const contentKey = (e: Change) =>
   JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
 /**
- * Two changes are the same when their ids match, or, when either has no id, their content does: manifests written
- * before entries carried an `id` are compared by content. Lookups are indexed, as a full-history preview holds
- * thousands of entries.
+ * Two changes are the same when their ids match, or their content does when either has no id, as in manifests written
+ * before entries carried one. Indexed because a full-history preview holds thousands of entries.
  */
 export class ChangeIndex<V> {
   private readonly byId = new Map<string, V>();
@@ -48,7 +47,7 @@ export class ChangeIndex<V> {
     return this.get(change) !== undefined;
   }
 
-  /** The first change added under a key keeps it. */
+  /** Unlike `Map.set`, the first value set for a change wins. */
   set(change: Change, value: V): void {
     const key = contentKey(change);
     setFirst(this.byContent, key, value);
@@ -131,7 +130,7 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/** A bundled package shows only changes the primary's project-wide block misses. */
+/** A bundled package leaves out changes already in the primary's project-wide block. */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
   projectWide: readonly Change[],
