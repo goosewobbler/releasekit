@@ -3567,8 +3567,11 @@ describe('runStandingPRUpdate', () => {
       expect(forge.createdLabels.some((l) => l.name === 'graduate:c')).toBe(true);
     });
 
-    it('should run both dry runs on one workspace, and the write after the reset on its own', async () => {
+    it('should run both dry runs on one workspace, and the write on the tree the reset brings in', async () => {
       await setup({ versions: { a: '1.0.0', c: '2.1.0-next.3' }, queued: [{ packageName: 'a', newVersion: '1.1.0' }] });
+      vi.spyOn(fakeGit, 'resetHard').mockImplementation(async () => {
+        workspacePackages = [...workspacePackages, workspacePackage('b')];
+      });
 
       await run();
 
@@ -3576,7 +3579,7 @@ describe('runStandingPRUpdate', () => {
       const [queue, rows, write] = vi.mocked(runVersionStep).mock.calls.map(([, workspace]) => workspace);
       expect(queue?.releasable.map((p) => p.packageJson.name)).toEqual(['a', 'c']);
       expect(rows).toBe(queue);
-      expect(write).toBeUndefined();
+      expect(write?.releasable.map((p) => p.packageJson.name)).toEqual(['a', 'c', 'b']);
     });
 
     it('should graduate a ticked row and publish its stable version from the manifest', async () => {

@@ -1203,9 +1203,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   }
 
   const { loadWorkspace } = await import('@releasekit/version');
-  // Shared by the dry runs and the package lists that follow them. The write run comes after the release branch is
-  // reset, so it discovers its own.
-  const workspace = loadWorkspace({ cwd, configPath: options.config });
+  let workspace = loadWorkspace({ cwd, configPath: options.config });
   const workspaceVersions = Object.fromEntries(
     workspace.releasable.map((p) => [p.packageJson.name, p.packageJson.version] as const).filter(([, v]) => v),
   );
@@ -1287,6 +1285,9 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     if (waiting) {
       return waiting;
     }
+    // The reset can bring in packages or dependencies the checkout didn't have, which the write run and the
+    // selection checks against its output must see.
+    workspace = loadWorkspace({ cwd, configPath: options.config });
   }
   const baseSha = await getHeadSha(cwd);
 
@@ -1360,7 +1361,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     };
   } else {
     info('Writing version bumps...');
-    versionOutput = await runVersionStep(writeOptions);
+    versionOutput = await runVersionStep(writeOptions, workspace);
   }
 
   // The write can come back empty when a release landed on `base` and tagged after the dry run, which would render a
