@@ -102,7 +102,7 @@ Entries are processed in parallel. Control the batch size with `concurrency` (de
 { "concurrency": 3 }
 ```
 
-It also rewrites the entries in [bundled release notes](./monorepo.md#bundled-release-notes), which stay grouped by type even with `categorize` on.
+It also rewrites [bundled release notes](./monorepo.md#bundled-release-notes), which stay grouped by type even with `categorize` on.
 
 > **Note:** Running `enhance` alone rewrites descriptions only. `leadIn` phrases and scope assignments need `categorize` too - see [Combined enhance + categorize](#combined-enhance--categorize).
 

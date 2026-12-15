@@ -356,8 +356,7 @@ With `sync: false`:
   [Monorepo Support](../packages/notes/docs/monorepo.md#bundled-release-notes).
 - Templates get `bundled` on each version, and a root changelog's document gets the run's project-wide entries as
   `shared`. The bundled templates render both.
-- With the LLM `enhance` task on, bundled sections are rewritten too. A package whose own notes the same run writes
-  keeps their wording; the rest add an LLM call per entry.
+- With the LLM `enhance` task on, bundled sections are rewritten too, which can add LLM calls.
 
 ### Standing PRs don't write release-notes files
 

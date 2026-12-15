@@ -254,7 +254,7 @@ function createLlmProvider(llmConfig: LLMConfig & { model: string }): LLMProvide
   };
 }
 
-/** Keyed by the raw entry, so a package bundled by several primaries is enhanced once. */
+/** Once per entry, however many primaries bundle its package. */
 async function enhanceBundledEntries(
   entries: readonly ChangelogEntry[],
   llmConfig: LLMConfig & { model: string },
@@ -561,7 +561,7 @@ export async function runPipeline(
     );
 
     if (bundledEntries.length > 0) {
-      // A bundled package whose own notes this run writes reads as in them.
+      // So a package's own notes and its bundled sections read the same.
       const own = ownWording(changelogContexts, releaseNotesContexts);
       const rest = bundledEntries.filter((e) => !own.has(e));
       enhancedBundled = new Map([...own, ...(await enhanceBundledEntries(rest, llmConfig, withPrContext))]);
