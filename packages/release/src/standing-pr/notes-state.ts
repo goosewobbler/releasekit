@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import type { NotesConfig } from '@releasekit/config';
 import {
   type BundledPackage,
-  resolveBundled,
-  sharedPackageEntriesOf,
+  resolvePackageNotes,
   type VersionChangelogEntry,
   type VersionOutput,
   type VersionPackageChangelog,
@@ -49,20 +48,10 @@ export function releaseNotesInputHashes(
   const config = releaseNotes
     ? { ...releaseNotes, llm: releaseNotes.llm && { ...releaseNotes.llm, apiKey: undefined } }
     : releaseNotes;
-  const shared = versionOutput.sharedEntries ?? [];
-  const releases = [...(versionOutput.bundledReleases ?? []), ...versionOutput.changelogs];
   return Object.fromEntries(
     versionOutput.changelogs.map((cl) => {
-      const sharedPackageEntries = sharedPackageEntriesOf(cl, shared);
-      return [
-        cl.packageName,
-        changelogInputHash(
-          cl,
-          config,
-          sharedPackageEntries,
-          resolveBundled(cl.bundled, releases, sharedPackageEntries),
-        ),
-      ];
+      const { projectWide, bundled } = resolvePackageNotes(versionOutput, cl);
+      return [cl.packageName, changelogInputHash(cl, config, projectWide, bundled)];
     }),
   );
 }

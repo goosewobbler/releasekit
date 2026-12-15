@@ -14,10 +14,10 @@ export {
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
-  resolveBundled,
+  resolvePackageNotes,
   sharedPackageEntriesOf,
+  shownBundledEntries,
   unlistedEntries,
-  withoutCovered,
 } from './changelogBlock.js';
 export {
   type ChangelogEntryLineInput,

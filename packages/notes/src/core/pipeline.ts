@@ -8,8 +8,7 @@ import {
   parseGitHubOwnerRepo,
   renderBundledBlocks,
   renderChangelogEntryLine,
-  resolveBundled,
-  sharedPackageEntriesOf,
+  resolvePackageNotes,
   unlistedEntries,
   warn,
 } from '@releasekit/core';
@@ -508,17 +507,14 @@ export async function runPipeline(
   }
 
   const sharedEntries = input.sharedEntries ?? [];
-  const packages = new Map(input.packages.map((pkg) => [pkg.packageName, pkg]));
+  const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
+  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
   const withShared = (ctx: TemplateContext): TemplateContext => {
-    const pkg = packages.get(ctx.packageName);
-    const shared = pkg ? sharedPackageEntriesOf(pkg, sharedEntries) : [];
-    return shared.length > 0 ? { ...ctx, sharedEntries: shared } : ctx;
+    const projectWide = notesByPackage.get(ctx.packageName)?.projectWide ?? [];
+    return projectWide.length > 0 ? { ...ctx, sharedEntries: projectWide } : ctx;
   };
-  const releases = [...(input.bundledReleases ?? []), ...input.packages];
   const withBundled = (ctx: TemplateContext): TemplateContext => {
-    const pkg = packages.get(ctx.packageName);
-    const shared = pkg ? sharedPackageEntriesOf(pkg, sharedEntries) : [];
-    const bundled = resolveBundled(pkg?.bundled, releases, shared);
+    const bundled = notesByPackage.get(ctx.packageName)?.bundled ?? [];
     if (bundled.length === 0) {
       return ctx;
     }
