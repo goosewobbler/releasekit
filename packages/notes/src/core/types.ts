@@ -13,6 +13,7 @@ export interface PRContext {
 }
 
 export interface ChangelogEntry {
+  id?: string;
   type: ChangelogType;
   description: string;
   issueIds?: string[];

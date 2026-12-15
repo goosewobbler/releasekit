@@ -52,6 +52,33 @@ describe('shared entries', () => {
     expect(shared).toEqual({ 'fix the shared core': true, 'document the repo': undefined });
   });
 
+  it('should record each of two shared-package commits that differ only by scope', () => {
+    tempDir = createWorkspaceRepo('rk-shared-entries-', {
+      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b', core: 'core', utils: 'utils' },
+      config: {
+        preset: 'angular',
+        sync: false,
+        packageSpecificTags: true,
+        tagTemplate: '${packageName}/v${version}',
+        sharedPackages: ['core', 'utils'],
+      },
+      tags: ['pkg-a/v0.1.0', 'pkg-b/v0.1.0', 'core/v0.1.0', 'utils/v0.1.0'],
+    });
+    for (const name of ['core', 'utils']) {
+      writeFileSync(join(tempDir, 'packages', name, 'index.js'), `// ${name}\n`);
+      createConventionalCommit(tempDir, 'fix', 'handle empty input', name, false, [`packages/${name}`]);
+    }
+    for (const name of ['pkg-a', 'pkg-b']) {
+      writeFileSync(join(tempDir, 'packages', name, 'index.js'), `// ${name}\n`);
+      createConventionalCommit(tempDir, 'feat', `add to ${name}`, undefined, false, [`packages/${name}`]);
+    }
+
+    const output = runVersionJson(tempDir);
+
+    expect(output.sharedEntries?.map((e) => e.scope).sort()).toEqual(['core', 'utils']);
+    expect(output.sharedEntries?.every((e) => /^[0-9a-f]{12}$/.test(e.id ?? ''))).toBe(true);
+  });
+
   it('should record no project-wide entries for a lone package at the repo root', () => {
     tempDir = realpathSync(mkdtempSync(join(tmpdir(), 'rk-shared-entries-')));
     createPackageJson(tempDir, 'my-app');

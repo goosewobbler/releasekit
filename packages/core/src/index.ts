@@ -9,12 +9,14 @@ export {
 } from './cargo.js';
 export {
   type BundledPackage,
+  type Change,
   type ChangelogBlockEntry,
   PROJECT_WIDE_HEADING,
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
   resolvePackageNotes,
+  sameChange,
   sharedPackageEntriesOf,
   shownBundledEntries,
   unlistedEntries,

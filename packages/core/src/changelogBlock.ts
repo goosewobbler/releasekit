@@ -9,7 +9,8 @@ export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
   breaking?: boolean;
 }
 
-interface SharedEntry {
+export interface Change {
+  id?: string;
   type: string;
   description: string;
   scope?: string;
@@ -17,23 +18,22 @@ interface SharedEntry {
   issueIds?: readonly string[];
   prNumber?: string;
   breaking?: boolean;
+}
+
+interface SharedEntry extends Change {
   sharedPackage?: boolean;
 }
 
-const entryKey = (e: SharedEntry) => `${e.type}:${e.description}`;
-
-export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], listed: readonly SharedEntry[]): T[] {
-  const keys = new Set(listed.map(entryKey));
-  return entries.filter((e) => !keys.has(entryKey(e)));
-}
-
-// Distinct commits can share a type and description.
-const changeKey = (e: SharedEntry) =>
+const contentKey = (e: Change) =>
   JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
-function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
-  const keys = new Set(covered.map(changeKey));
-  return entries.filter((e) => !keys.has(changeKey(e)));
+/** Manifests written before entries carried an `id` are compared by content. */
+export function sameChange(a: Change, b: Change): boolean {
+  return a.id && b.id ? a.id === b.id : contentKey(a) === contentKey(b);
+}
+
+export function unlistedEntries<T extends Change>(entries: readonly T[], listed: readonly Change[]): T[] {
+  return entries.filter((e) => !listed.some((l) => sameChange(e, l)));
 }
 
 /** A shared package's own changelog already lists its commits. */
@@ -97,15 +97,14 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/** A shared package shows only changes the project-wide block misses: those touching another package too. */
+/** A bundled package shows only changes the primary's project-wide block misses. */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
-  projectWide: readonly SharedEntry[],
-  shared: boolean,
+  projectWide: readonly Change[],
 ): T[] {
-  return withoutCovered(
+  return unlistedEntries(
     release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
-    shared ? projectWide : [],
+    projectWide,
   );
 }
 
@@ -114,10 +113,10 @@ function resolveBundled<T extends BundledEntry>(
   releases: readonly Release<T>[],
   projectWide: readonly SharedEntry[],
 ): BundledPackage<T>[] {
-  return (bundled ?? []).flatMap(({ packageName, versions, shared }) => {
+  return (bundled ?? []).flatMap(({ packageName, versions }) => {
     const visible = versions.flatMap((version) => {
       const release = releases.find((r) => r.packageName === packageName && r.version === version);
-      const entries = release ? shownBundledEntries(release, projectWide, !!shared) : [];
+      const entries = release ? shownBundledEntries(release, projectWide) : [];
       return entries.length > 0 ? [{ version, entries }] : [];
     });
     const first = visible[0];

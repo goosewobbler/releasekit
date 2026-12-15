@@ -2,6 +2,7 @@ import {
   type ChangelogRefsMode,
   groupChangelogSections,
   renderChangelogEntryLine,
+  sameChange,
   type VersionChangelogEntry,
   type VersionOutput,
 } from '@releasekit/core';
@@ -24,25 +25,16 @@ interface DedupedEntry {
   pkgs: Set<string>;
 }
 
-/** One commit yields identical entries in every package it touched; this key collapses them. Scope and the breaking
- *  flag are part of the identity: `fix(cli)` and `fix(router)` with one description are distinct changes. */
-function dedupeKey(e: VersionChangelogEntry): string {
-  return JSON.stringify([e.type, e.description, e.scope ?? null, e.issueIds ?? [], e.breaking === true]);
-}
-
 /** Drops synthetic lockstep-carry placeholders (`Update version to X`), which aren't real changes. */
 function dedupe(attributed: AttributedEntry[]): DedupedEntry[] {
-  const byKey = new Map<string, DedupedEntry>();
   const order: DedupedEntry[] = [];
   for (const { entry, pkg } of attributed) {
     if (entry.synthetic) {
       continue;
     }
-    const key = dedupeKey(entry);
-    let agg = byKey.get(key);
+    let agg = order.find((d) => sameChange(d.entry, entry));
     if (!agg) {
       agg = { entry, pkgs: new Set() };
-      byKey.set(key, agg);
       order.push(agg);
     }
     if (pkg) {

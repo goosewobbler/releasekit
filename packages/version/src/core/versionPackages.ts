@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import * as path from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import type { VersionChangelogEntry } from '@releasekit/core';
-import { shouldMatchPackageTargets, shouldProcessPackage } from '@releasekit/core';
+import { sameChange, shouldMatchPackageTargets, shouldProcessPackage } from '@releasekit/core';
 import semver from 'semver';
 import {
   type CommitRange,
@@ -64,7 +64,7 @@ interface SharedEntryScopes {
   workspaceRoot: string;
   packageOwnedDirs: string[];
   sharedPackageDirs: string[];
-  entries: Map<string, ChangelogEntry>;
+  entries: ChangelogEntry[];
 }
 
 interface RunContext {
@@ -137,7 +137,7 @@ export async function versionPackages(
   }
 
   if (ctx.shared) {
-    setSharedEntries([...ctx.shared.entries.values()]);
+    setSharedEntries(ctx.shared.entries);
   }
 
   if (released.length === 0 && !sharedVersion) {
@@ -198,7 +198,7 @@ function sharedEntryScopes(config: Config, packages: Package[], repoRoot: string
     workspaceRoot,
     packageOwnedDirs: ownedDirs(false),
     sharedPackageDirs: ownedDirs(true),
-    entries: new Map(),
+    entries: [],
   };
 }
 
@@ -417,7 +417,9 @@ async function collectEntries(
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
     for (const entry of repoLevelEntries) {
-      shared.entries.set(`${entry.type}${entry.breaking ? '!' : ''}:${entry.description}`, entry);
+      if (!shared.entries.some((e) => sameChange(e, entry))) {
+        shared.entries.push(entry);
+      }
     }
 
     // The package's own range, so a shared-package change its previous release listed doesn't come back. A shared

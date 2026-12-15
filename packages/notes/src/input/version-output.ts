@@ -36,6 +36,7 @@ function normalizeEntryType(type: string): ChangelogEntry['type'] {
 
 function toChangelogEntry(entry: VersionChangelogEntry): ChangelogEntry {
   return {
+    ...(entry.id ? { id: entry.id } : {}),
     type: normalizeEntryType(entry.type),
     description: entry.description,
     issueIds: entry.issueIds,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { renderChangelogBlock, resolvePackageNotes, sharedPackageEntriesOf } from '../../src/changelogBlock.js';
+import {
+  renderChangelogBlock,
+  resolvePackageNotes,
+  sameChange,
+  sharedPackageEntriesOf,
+} from '../../src/changelogBlock.js';
 
 describe('renderChangelogBlock', () => {
   it("should put the entries' sections one level under the heading, Breaking first", () => {
@@ -32,8 +37,8 @@ describe('sharedPackageEntriesOf', () => {
 });
 
 describe('resolvePackageNotes', () => {
-  type Entry = { type: string; description: string; sharedPackage?: boolean };
-  type Bundled = { packageName: string; versions: string[]; shared?: boolean };
+  type Entry = { id?: string; type: string; description: string; sharedPackage?: boolean };
+  type Bundled = { packageName: string; versions: string[] };
   const notesOf = (
     releases: { packageName: string; version: string; entries: Entry[] }[],
     bundled: Bundled[],
@@ -46,7 +51,7 @@ describe('resolvePackageNotes', () => {
   it('should drop covered entries and versions, keeping mixed-scope changes and their actual versions', () => {
     const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
-    const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'], shared: true }];
+    const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'] }];
     const releases = [
       { packageName: 'core', version: '1.0.1', entries: [covered, mixed] },
       { packageName: 'core', version: '1.0.2', entries: [covered] },
@@ -64,9 +69,7 @@ describe('resolvePackageNotes', () => {
       projectWide: [covered],
       bundled: [{ packageName: 'core', version: '1.0.1', entries: [mixed] }],
     });
-    expect(notesOf(releases, [{ packageName: 'core', versions: ['1.0.2'], shared: true }], [covered]).bundled).toEqual(
-      [],
-    );
+    expect(notesOf(releases, [{ packageName: 'core', versions: ['1.0.2'] }], [covered]).bundled).toEqual([]);
   });
 
   it("should take an older manifest's project-wide entries from its run", () => {
@@ -76,7 +79,7 @@ describe('resolvePackageNotes', () => {
       packageName: 'app',
       version: '1.0.0',
       entries: [],
-      bundled: [{ packageName: 'core', versions: ['1.0.1'], shared: true }],
+      bundled: [{ packageName: 'core', versions: ['1.0.1'] }],
     };
     const core = { packageName: 'core', version: '1.0.1', entries: [covered, mixed] };
 
@@ -102,36 +105,36 @@ describe('resolvePackageNotes', () => {
     ]);
   });
 
-  it('should keep distinct entries and never apply shared exclusions to a non-shared bundle', () => {
-    const covered = {
-      type: 'fix',
-      description: 'handle empty input',
-      scope: 'core',
-      prNumber: '10',
-      issueIds: ['#10'],
-      sharedPackage: true,
-    };
-    const distinct = {
-      type: 'fix',
-      description: 'handle empty input',
-      scope: 'utils',
-      prNumber: '11',
-      issueIds: ['#11'],
-      breaking: true,
-    };
-    const { sharedPackage: _, ...nonShared } = covered;
+  it('should hide a bundled entry with a project-wide id in any bundle and show one that only matches its content', () => {
+    const projectWide = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'handle empty input', sharedPackage: true };
+    const enhanced = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Handle empty input in the parser' };
+    const lookalike = { id: 'bbbbbbbbbbbb', type: 'fix', description: 'handle empty input', sharedPackage: true };
     const bundled = [
-      { packageName: 'core', versions: ['1.0.1'], shared: true },
+      { packageName: 'core', versions: ['1.0.1'] },
       { packageName: 'utils', versions: ['2.0.0'] },
     ];
     const releases = [
-      { packageName: 'core', version: '1.0.1', entries: [covered, distinct] },
-      { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
+      { packageName: 'core', version: '1.0.1', entries: [enhanced, lookalike] },
+      { packageName: 'utils', version: '2.0.0', entries: [enhanced] },
     ];
 
-    expect(notesOf(releases, bundled, [covered]).bundled).toEqual([
-      { packageName: 'core', version: '1.0.1', entries: [distinct] },
-      { packageName: 'utils', version: '2.0.0', entries: [nonShared] },
+    expect(notesOf(releases, bundled, [projectWide]).bundled).toEqual([
+      { packageName: 'core', version: '1.0.1', entries: [lookalike] },
     ]);
+  });
+});
+
+describe('sameChange', () => {
+  const fix = { type: 'fixed', description: 'handle empty input', scope: 'core' };
+
+  it('should compare by id when both entries have one', () => {
+    expect(sameChange({ ...fix, id: 'a' }, { ...fix, id: 'b' })).toBe(false);
+    expect(sameChange({ ...fix, id: 'a' }, { ...fix, description: 'Reworded', id: 'a' })).toBe(true);
+  });
+
+  it('should compare by content when either entry has no id', () => {
+    expect(sameChange({ ...fix, id: 'a' }, fix)).toBe(true);
+    expect(sameChange(fix, { ...fix, scope: 'utils' })).toBe(false);
+    expect(sameChange(fix, { ...fix, originalType: 'perf' })).toBe(false);
   });
 });
