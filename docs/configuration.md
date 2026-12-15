@@ -328,7 +328,7 @@ First-release placeholder intro, shown when a package has no prior version (prev
 
 #### `notes.releaseNotes.contributors`
 
-Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.
+Credit PR authors in release notes and release-notes files. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
