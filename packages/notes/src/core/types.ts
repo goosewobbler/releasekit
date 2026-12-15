@@ -10,6 +10,11 @@ export interface PRContext {
   number: number;
   title: string;
   body: string;
+  author?: {
+    login?: string;
+    type?: string;
+  };
+  authorAssociation?: string;
 }
 
 export interface ChangelogEntry {
@@ -26,6 +31,10 @@ export interface ChangelogEntry {
   leadIn?: string;
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
+  /** The credited PR author's @username in release notes and their templates. */
+  author?: string;
+  /** Trusted Markdown rendered after the description and before refs; never set on changelog entries. */
+  descriptionSuffix?: string;
   /** Populated upstream of LLM tasks; never serialised to disk. */
   context?: { prs: PRContext[] };
 }
@@ -84,6 +93,8 @@ export interface TemplateContext {
   sharedEntries?: ChangelogEntry[];
   /** A primary's bundled packages. Release notes only: the changelog never lists them. */
   bundled?: BundledPackage<ChangelogEntry>[];
+  /** Credited authors' @usernames, in order of first appearance. Release notes only. */
+  contributors?: string[];
 }
 
 export interface TemplateEntry extends ChangelogEntry {
@@ -249,10 +260,17 @@ export interface FirstReleaseConfig {
   text?: string;
 }
 
+export interface ContributorsConfig {
+  thanks?: false | { text?: string };
+  list?: false | { title?: string };
+  exclude?: string[];
+}
+
 export interface ReleaseNotesConfig {
   file?: ReleaseNotesFileConfig;
   templates?: TemplateConfig;
   llm?: LLMConfig;
   links?: LinksConfig;
   firstRelease?: false | FirstReleaseConfig;
+  contributors?: ContributorsConfig;
 }

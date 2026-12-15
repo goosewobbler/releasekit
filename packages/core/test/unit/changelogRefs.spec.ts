@@ -267,6 +267,48 @@ describe('renderChangelogEntryLine', () => {
     expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **\\@scope/pkg**: Thanks \\@octocat');
   });
 
+  it('should place a trusted description suffix before refs without escaping its author mention', () => {
+    expect(
+      line({
+        description: 'Fix parser for @octocat',
+        issueIds: ['#12'],
+        descriptionSuffix: ', thank you @hubot',
+      }),
+    ).toBe('- Fix parser for \\@octocat, thank you @hubot (\\#12)');
+  });
+
+  it('should escape a comment opener formed across the description suffix boundary', () => {
+    expect(line({ description: 'Fix <!-', issueIds: ['#12'], descriptionSuffix: '- thank you @hubot' })).toBe(
+      '- Fix &lt;!-- thank you @hubot (\\#12)',
+    );
+  });
+
+  it('should escape a credited entry exactly as it escapes the same entry without the suffix', () => {
+    const entry = { description: 'use `foo and @octocat', scope: 'a`b', issueIds: ['#12'] };
+    const suffix = ', thank you @hubot';
+
+    expect(line({ ...entry, descriptionSuffix: suffix })).toBe(line(entry).replace(' (\\#12)', `${suffix} (\\#12)`));
+  });
+
+  it('should put a description suffix after the description without its closing full stop', () => {
+    expect(line({ description: 'Fixed the parser.', issueIds: ['#12'], descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Fixed the parser, thank you @hubot (\\#12)',
+    );
+  });
+
+  it('should keep other closing punctuation before a description suffix', () => {
+    expect(line({ description: 'Add Node 22!', descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Add Node 22!, thank you @hubot',
+    );
+    expect(line({ description: 'Handle foo...', descriptionSuffix: ', thank you @hubot' })).toBe(
+      '- Handle foo..., thank you @hubot',
+    );
+  });
+
+  it('should keep a private-use character in an entry with no suffix', () => {
+    expect(line({ description: 'icon \uE000 glyph' })).toBe('- icon \uE000 glyph');
+  });
+
   describe('comment openers', () => {
     it('should escape one in the description, scope and lead-in', () => {
       expect(line({ description: 'handle <!-- in templates', scope: 'a<!--' })).toBe(

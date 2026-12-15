@@ -22,6 +22,7 @@ export {
   type ChangelogConfig,
   type CIConfig,
   type CILabelsConfig,
+  type ContributorsConfig,
   DEFAULT_PRESET,
   type GitConfig,
   type GitHubReleaseConfig,

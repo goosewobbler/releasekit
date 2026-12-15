@@ -1,4 +1,5 @@
 import {
+  escapeChangelogMentions,
   extractNotesRegion,
   hasUnterminatedNotesRegion,
   type VersionOutput,
@@ -29,6 +30,11 @@ export function truncatePackageNotes(notes: string): string {
   return `${kept}${NOTES_TRUNCATION_MARKER}`;
 }
 
+/** What a region holds for `notes`: mentions escaped, so writing the body pings nobody, then capped. */
+export function regionNotesText(notes: string): string {
+  return truncatePackageNotes(escapeChangelogMentions(notes));
+}
+
 export function renderNotesRegion(notesByPackage: Record<string, string>): string {
   const packages = Object.keys(notesByPackage).sort();
   if (packages.length === 0) {
@@ -37,7 +43,7 @@ export function renderNotesRegion(notesByPackage: Record<string, string>): strin
 
   const lines: string[] = [REGION_HEADING, '', REGION_HINT, ''];
   for (const pkg of packages) {
-    lines.push(`### \`${pkg}\``, '', wrapNotesRegion(truncatePackageNotes(notesByPackage[pkg] ?? ''), pkg), '');
+    lines.push(`### \`${pkg}\``, '', wrapNotesRegion(regionNotesText(notesByPackage[pkg] ?? ''), pkg), '');
   }
   return lines.join('\n').trimEnd();
 }

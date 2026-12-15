@@ -4539,6 +4539,21 @@ describe('runStandingPRUpdate', () => {
       expect(generatedFor).toEqual([['pkg-a', 'pkg-b']]);
     });
 
+    it('should write a credited author into the body without a live mention, and still regenerate the region when its inputs change', async () => {
+      const credited = (cl: Changelog) => `- Fix, thank you @alice (${cl.packageName})`;
+      const seeded = await update(output(initial), undefined, credited);
+
+      expect(seeded.body).toContain('thank you \\@alice');
+      expect(seeded.body).not.toMatch(/(?<!\\)@alice/);
+
+      await update(output(newCommitForB), seeded, credited);
+
+      expect(generatedFor).toEqual([['pkg-b']]);
+      expect(await publish(output(initial), seeded, credited)).toMatchObject({
+        'pkg-a': '- Fix, thank you \\@alice (pkg-a)',
+      });
+    });
+
     describe('at publish', () => {
       it('should ship an unedited region as written, with no LLM call for its key', async () => {
         const seeded = await update(output(initial));

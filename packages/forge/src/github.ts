@@ -176,6 +176,7 @@ export class GitHubForge implements Forge {
       isPullRequest: Boolean(data.pull_request),
       state: data.state === 'closed' ? 'closed' : 'open',
       author: toAuthor(data.user),
+      ...(data.author_association ? { authorAssociation: data.author_association } : {}),
     };
   }
 
