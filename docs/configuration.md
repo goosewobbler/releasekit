@@ -340,7 +340,7 @@ Thank each non-maintainer PR author on their entry line. Enabled by default when
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `text` | string | — | Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'. |
+| `text` | string | — | Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by the author's @username. Default: ', thank you ${author}'. |
 
 ##### `notes.releaseNotes.contributors.list`
 
