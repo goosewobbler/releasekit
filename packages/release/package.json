@@ -61,7 +61,7 @@
     "@releasekit/version": "workspace:*",
     "chalk": "catalog:",
     "commander": "catalog:",
-    "conventional-changelog-angular": "^9.4.0",
+    "conventional-changelog-angular": "^9.4.1",
     "conventional-changelog-conventionalcommits": "^10.4.1",
     "jsonc-parser": "catalog:",
     "minimatch": "catalog:",
