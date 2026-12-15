@@ -561,7 +561,7 @@ export async function runPipeline(
     );
 
     if (bundledEntries.length > 0) {
-      // A bundled package releasing in this run reads as in its own notes.
+      // A bundled package whose own notes this run writes reads as in them.
       const own = ownWording(changelogContexts, releaseNotesContexts);
       const rest = bundledEntries.filter((e) => !own.has(e));
       enhancedBundled = new Map([...own, ...(await enhanceBundledEntries(rest, llmConfig, withPrContext))]);
