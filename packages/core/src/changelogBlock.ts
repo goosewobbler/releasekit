@@ -130,14 +130,11 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/**
- * A bundled release leaves out changes the primary already shows: its project-wide block's, and its own entries' by id
- * only, since matching content may be a different change.
- */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
   primary: { entries: readonly Change[]; projectWide: readonly Change[] },
 ): T[] {
+  // By id only: a bundled entry with the same content may be a different change.
   const ownIds = new Set(primary.entries.flatMap((e) => (e.id ? [e.id] : [])));
   return unlistedEntries(
     release.entries.filter(
