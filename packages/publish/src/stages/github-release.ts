@@ -29,7 +29,7 @@ interface ReleaseTag {
   /** A sync release's tag, or one several updates carry. */
   shared: boolean;
   input: VersionOutput;
-  /** Whether tagTemplate names packages by `${unscopedPackageName}`. */
+  /** Whether tagTemplate uses `${unscopedPackageName}`. */
   unscopedNames: boolean;
 }
 
@@ -100,9 +100,8 @@ interface TagResolution {
 }
 
 /**
- * Matches the tag against each package's full and sanitized name, and its unscoped name when tagTemplate uses it,
- * followed by "@" or "-". The longest matching name wins, so "pkg-utils-v1.0.0" resolves to "pkg-utils" rather than
- * "pkg"; on a tie, a full name beats a sanitized one, which beats an unscoped one.
+ * Finds the package whose name, followed by "@" or "-", starts the tag. The longest name wins, so "pkg-utils-v1.0.0"
+ * is pkg-utils's, not pkg's; on a tie, a full name beats a sanitized one, which beats an unscoped one.
  */
 function resolveTagPackage(tag: string, packageNames: string[], unscopedNames: boolean): TagResolution | null {
   let best: { resolution: TagResolution; length: number; rank: number } | null = null;
@@ -284,7 +283,7 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
   const titlePackageNames = [
     ...new Set([...ctx.input.changelogs.map((c) => c.packageName), ...Object.keys(ctx.releaseNotes ?? {})]),
   ];
-  // A skipPackages entry may be sanitized, so a tag resolves against the real names before it is compared.
+  // A skipPackages entry may be sanitized, so the tag is matched against the real names first.
   const skipCandidates = [
     ...new Set([...ctx.input.updates.map((u) => u.packageName), ...titlePackageNames, ...skipPackages]),
   ];

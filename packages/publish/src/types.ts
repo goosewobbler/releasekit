@@ -68,7 +68,7 @@ export interface PublishConfig {
   verify: VerifyConfig;
   /** `notes.changelog.refs`, for release bodies built from changelog entries. */
   changelogRefs: ChangelogRefsMode;
-  /** `version.tagTemplate`, which says how a tag names its package. */
+  /** `version.tagTemplate`, for finding the package a tag names. */
   tagTemplate?: string;
 }
 

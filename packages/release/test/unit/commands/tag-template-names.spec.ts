@@ -24,7 +24,7 @@ const SHAPES = [
 ];
 const next = (previous: string) => previous.replace('1.2.3', '1.2.4');
 
-// Runs the real version engine, whose first import can exceed the 5s default under a full turbo run.
+// The real version engine's first import can exceed the 5s default under a full turbo run.
 describe.each(SHAPES)('a tagTemplate using $variable', { timeout: 30_000 }, ({ tagTemplate, previous }) => {
   let root: string;
   let repo: string;
