@@ -539,7 +539,7 @@ export const ScopeConfigSchema = z.strictObject({
 });
 
 export const LLMPromptOverridesSchema = z.strictObject({
-  enhance: z.string().optional().describe('For the enhance task when categorize is off, and on bundled release notes.'),
+  enhance: z.string().optional().describe('For the standalone enhance task.'),
   categorize: z.string().optional().describe('For the categorize task when enhance is off.'),
   enhanceAndCategorize: z
     .string()

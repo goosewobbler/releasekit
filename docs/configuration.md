@@ -403,7 +403,7 @@ Extra instructions appended to a task's built-in system prompt. The task's outpu
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `enhance` | string | — | For the enhance task when categorize is off, and on bundled release notes. |
+| `enhance` | string | — | For the standalone enhance task. |
 | `categorize` | string | — | For the categorize task when enhance is off. |
 | `enhanceAndCategorize` | string | — | For the combined task that replaces enhance and categorize when both are on. |
 | `summarize` | string | — | For the summarize task. |

@@ -193,15 +193,14 @@ When both `enhance: true` and `categorize: true` are set, the pipeline runs a si
 - Assigned `scope` (or `null`)
 - `leadIn` phrase (or `null`)
 
-This is more efficient than two sequential calls and produces richer output. Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call — the standalone `enhance` key applies when `categorize` is disabled, and to bundled release notes:
+This is more efficient than two sequential calls and produces richer output. Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call:
 
 ```json
 {
   "llm": {
     "prompts": {
       "instructions": {
-        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for purely additive changes.",
-        "enhance": "This applies only when categorize is disabled."
+        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for purely additive changes."
       }
     }
   }

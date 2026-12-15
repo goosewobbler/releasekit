@@ -280,15 +280,18 @@ async function enhanceBundledEntries(
 }
 
 /** Description only: categorize's scope and leadIn don't belong in a section grouped by type. */
-function ownWording(raw: readonly TemplateContext[], processed: readonly TemplateContext[]) {
+function ownWording(
+  raw: readonly TemplateContext[],
+  processed: readonly TemplateContext[],
+): Map<ChangelogEntry, ChangelogEntry> {
   const rawByPackage = new Map(raw.map((ctx) => [ctx.packageName, ctx.entries]));
-  return new Map(
-    processed.flatMap((ctx) =>
-      (rawByPackage.get(ctx.packageName) ?? []).map(
-        (entry, i) => [entry, { ...entry, description: ctx.entries[i]?.description ?? entry.description }] as const,
-      ),
-    ),
-  );
+  const wording = new Map<ChangelogEntry, ChangelogEntry>();
+  for (const ctx of processed) {
+    rawByPackage.get(ctx.packageName)?.forEach((entry, i) => {
+      wording.set(entry, { ...entry, description: ctx.entries[i]?.description ?? entry.description });
+    });
+  }
+  return wording;
 }
 
 async function processWithLLM(
@@ -482,6 +485,7 @@ export async function runPipeline(
   const sharedEntries = input.sharedEntries ?? [];
   const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
   const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
+  const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
   let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
 
   const llmConfig = releaseNotesConfig?.llm;
@@ -514,22 +518,15 @@ export async function runPipeline(
 
     // Enhance only: categorize would nest its categories under each bundled package's heading.
     const bundledEntries = llmConfig.tasks?.enhance
-      ? releaseNotesContexts.flatMap(
-          (ctx) => notesByPackage.get(ctx.packageName)?.bundled.flatMap((pkg) => pkg.entries) ?? [],
-        )
+      ? releaseNotesContexts.flatMap((ctx) => bundledOf(ctx).flatMap((pkg) => pkg.entries))
       : [];
 
     const prCache = new Map<number, PRContext | null>();
     const pullRequestsEnabled = llmConfig.context?.pullRequests !== false;
     if (pullRequestsEnabled && ownerRepo) {
+      const llmEntries = [...releaseNotesContexts.flatMap((ctx) => ctx.entries), ...bundledEntries];
       // Only the entry's own PR: a PR its body names describes a different change.
-      const allPrNumbers = [
-        ...new Set(
-          [...releaseNotesContexts.flatMap((ctx) => ctx.entries), ...bundledEntries].flatMap(
-            (e) => ownPrNumber(e) ?? [],
-          ),
-        ),
-      ];
+      const allPrNumbers = [...new Set(llmEntries.flatMap((e) => ownPrNumber(e) ?? []))];
 
       if (allPrNumbers.length > 0) {
         const token = resolveGitHubToken();
@@ -564,7 +561,8 @@ export async function runPipeline(
       // So a package's own notes and its bundled sections read the same.
       const own = ownWording(changelogContexts, releaseNotesContexts);
       const rest = bundledEntries.filter((e) => !own.has(e));
-      enhancedBundled = new Map([...own, ...(await enhanceBundledEntries(rest, llmConfig, withPrContext))]);
+      const enhanced = await enhanceBundledEntries(rest, llmConfig, withPrContext);
+      enhancedBundled = new Map([...own, ...enhanced]);
     }
   }
 
@@ -573,7 +571,7 @@ export async function runPipeline(
     return projectWide.length > 0 ? { ...ctx, sharedEntries: projectWide } : ctx;
   };
   const withBundled = (ctx: TemplateContext): TemplateContext => {
-    const bundled = notesByPackage.get(ctx.packageName)?.bundled ?? [];
+    const bundled = bundledOf(ctx);
     if (bundled.length === 0) {
       return ctx;
     }
