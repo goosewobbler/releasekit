@@ -1061,7 +1061,7 @@
                           "properties": {
                             "text": {
                               "type": "string",
-                              "description": "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'."
+                              "description": "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by the author's @username. Default: ', thank you ${author}'."
                             }
                           }
                         }
