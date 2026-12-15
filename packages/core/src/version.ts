@@ -20,7 +20,7 @@ export function isValidVersion(version: string): boolean {
   return normalizeVersion(version) !== null;
 }
 
-/** A version as written in a manifest: no prefix, though build metadata is kept. */
+/** As a manifest writes it: no `v` prefix, build metadata allowed. */
 export function isBareVersion(version: string): boolean {
   return isValidVersion(version) && /^\d/.test(version);
 }
@@ -48,7 +48,6 @@ export function parseVersion(version: string): { major: number; minor: number; p
   return parsed && { major: parsed.major, minor: parsed.minor, patch: parsed.patch };
 }
 
-/** `1.2.0` for `1.2.0-next.3`. */
 export function stableBase(version: string): string | null {
   const parsed = parseVersion(version);
   return parsed && `${parsed.major}.${parsed.minor}.${parsed.patch}`;
@@ -79,7 +78,7 @@ export function satisfiesRange(version: string, range: string): boolean {
   return semver.satisfies(version, range);
 }
 
-/** The first version in a tag, such as `1.2.0` in `pkg@v1.2.0`. */
+/** Takes the first version, which is why config rejects a `tagTemplate` with one before `${version}`. */
 export function versionFromTag(tag: string): string | null {
   const found = tag.match(VERSION_IN_TEXT)?.[0];
   return found !== undefined && isValidVersion(found) ? found : null;
@@ -90,7 +89,7 @@ export function isStableTag(tag: string): boolean {
   return found !== undefined && !isPrerelease(found);
 }
 
-/** End-anchored, with build metadata, so `package2@v1.0.0` gives `1.0.0`, not `2.0.0`. */
+/** End-anchored so a version in the package name isn't read. Keeps build metadata. */
 export function trailingVersion(text: string): string | undefined {
   return text.match(TRAILING_VERSION)?.[1];
 }
