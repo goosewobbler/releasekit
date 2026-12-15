@@ -24,14 +24,18 @@ describe('resolveCommitScope', () => {
   it("should scope to the package's own directory", () => {
     const pkgDir = join(root, 'packages', 'app');
 
-    expect(resolveCommitScope(pkgDir, {}, { repoRoot: root }).scope).toEqual([pkgDir]);
+    expect(resolveCommitScope(pkgDir, {}, { repoRoot: root, releasableDirs: [] }).scope).toEqual([pkgDir]);
   });
 
   it('should include crates the package versions through cargo.paths', () => {
     const pkgDir = join(root, 'packages', 'app');
     writeCrate(join(root, 'crates', 'app'), 'app');
 
-    const scope = resolveCommitScope(pkgDir, { cargo: { paths: ['../../crates/app'] } }, { repoRoot: root }).scope;
+    const scope = resolveCommitScope(
+      pkgDir,
+      { cargo: { paths: ['../../crates/app'] } },
+      { repoRoot: root, releasableDirs: [] },
+    ).scope;
 
     expect(scope).toEqual([pkgDir, join(root, 'crates', 'app')]);
   });
@@ -57,19 +61,10 @@ describe('resolveCommitScope', () => {
     const scope = resolveCommitScope(
       pkgDir,
       { cargo: { paths: ['../../crates/app'] } },
-      { repoRoot: root, ignorePaths: true },
+      { repoRoot: root, releasableDirs: [], ignorePaths: true },
     ).scope;
 
     expect(scope).toEqual([pkgDir]);
-  });
-
-  it('should exclude nested packages from config.releasablePackageDirs by default', () => {
-    const pkgDir = join(root, 'packages', 'app');
-    const plugin = join(pkgDir, 'plugin');
-    const config = { releasablePackageDirs: [pkgDir, plugin] };
-
-    expect(resolveCommitScope(pkgDir, config, { repoRoot: root }).scope).toEqual([pkgDir, `:(exclude)${plugin}`]);
-    expect(resolveCommitScope(pkgDir, config, { repoRoot: root, releasableDirs: [] }).scope).toEqual([pkgDir]);
   });
 
   it('should exclude packages nested inside it', () => {
@@ -93,7 +88,7 @@ describe('resolveCommitScope', () => {
     const { scope, pathsError } = resolveCommitScope(
       pkgDir,
       { cargo: { paths: ['../../crates/app', '../../..'] } },
-      { repoRoot: root },
+      { repoRoot: root, releasableDirs: [] },
     );
 
     expect(scope).toEqual([pkgDir, join(root, 'crates', 'app')]);
@@ -104,7 +99,7 @@ describe('resolveCommitScope', () => {
     const pkgDir = join(root, 'packages', 'app');
     writeFileSync(join(pkgDir, 'Cargo.toml'), '[package\n');
 
-    const { scope, pathsError } = resolveCommitScope(pkgDir, {}, { repoRoot: root });
+    const { scope, pathsError } = resolveCommitScope(pkgDir, {}, { repoRoot: root, releasableDirs: [] });
 
     expect(scope).toEqual([pkgDir]);
     expect(pathsError?.message).toContain('Cannot parse');

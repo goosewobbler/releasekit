@@ -54,7 +54,7 @@ import {
 } from './groupResolution.js';
 import { computeGroup, type GroupComputation, type PackagePlan } from './groupVersion.js';
 import { calculateVersion } from './versionCalculator.js';
-import type { PackagesWithRoot } from './versionEngine.js';
+import type { Workspace } from './workspace.js';
 
 type ChangelogEntry = VersionChangelogEntry;
 
@@ -87,6 +87,7 @@ interface RunContext {
   warnedCommits: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
+  releasableDirs: string[];
   newestRelease: () => Promise<string>;
   shared?: SharedEntryScopes;
 }
@@ -100,22 +101,22 @@ const SYNC_COMMIT_MESSAGE = 'chore: release ${packageName} v${version}';
  */
 export async function versionPackages(
   config: Config,
-  packages: PackagesWithRoot,
+  workspace: Workspace,
+  packages: Package[],
   record: VersionRecord,
   targets: string[] = [],
-  candidates: Package[] = packages.packages,
 ): Promise<void> {
   const label = strategyLabel(config);
   setVersioningStrategy(label);
-  log(`Versioning ${packages.packages.length} package(s) as ${label}`, 'info');
+  log(`Versioning ${packages.length} package(s) as ${label}`, 'info');
 
-  const ctx = await createContext(config, packages, record, label);
+  const ctx = await createContext(config, workspace, record, label);
   if (config.baseRef && !(await inHistory(config.baseRef, ctx.repoRoot))) {
     throw new Error(
       `The base commit ${config.baseRef} isn't in this checkout's history. Fetch it, or the full history.`,
     );
   }
-  const resolution = resolveGroups(config, packages.packages);
+  const resolution = resolveGroups(config, packages);
   // Discovery applied the targets in sync mode.
   const expanded = label === 'sync' ? [] : expandTargetsForAtomicGroups(resolution, targets).targets;
   const targeted = (pkg: Package): boolean =>
@@ -125,7 +126,7 @@ export async function versionPackages(
   let sharedVersion: string | undefined;
   for (const group of resolution.groups) {
     if (group.implicit) {
-      const result = await releaseSyncGroup(ctx, packages, candidates);
+      const result = await releaseSyncGroup(ctx, packages, workspace.candidates);
       if (result) {
         released.push(...result.released);
         sharedVersion = result.version;
@@ -161,17 +162,18 @@ export async function versionPackages(
 
 async function createContext(
   config: Config,
-  packages: PackagesWithRoot,
+  workspace: Workspace,
   record: VersionRecord,
   label: StrategyLabel,
 ): Promise<RunContext> {
-  const repoRoot = packages.root ?? process.cwd();
+  const repoRoot = workspace.root;
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
-  const shared = label === 'sync' ? undefined : sharedEntryScopes(config, packages.packages, repoRoot);
+  const shared = label === 'sync' ? undefined : sharedEntryScopes(config, workspace.discovered, repoRoot);
   return {
     config,
     record,
     repoRoot,
+    releasableDirs: workspace.releasable.map((p) => p.dir),
     formattedPrefix,
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
     // Only feeds a warning, so a failure here mustn't stop the release.
@@ -189,17 +191,15 @@ async function createContext(
   };
 }
 
-function sharedEntryScopes(config: Config, packages: Package[], repoRoot: string): SharedEntryScopes {
-  // The full workspace, so a commit touching only a non-releasing package isn't misread as repo-level.
-  // Falls back to the release set when the engine didn't populate it (e.g. tests).
-  const workspace = config.allWorkspacePackages ?? packages.map((p) => ({ name: p.packageJson.name, dir: p.dir }));
+/** From every discovered package: a commit to one that doesn't release isn't project-wide. */
+function sharedEntryScopes(config: Config, discovered: Package[], repoRoot: string): SharedEntryScopes {
   const sharedPackagePatterns = config.sharedPackages ?? [];
   // Commits to a shared package are listed as project-wide. Nested packages are in the list themselves, so no scope
   // excludes them. The workspace root is left out, since owning it would claim every commit.
   const workspaceRoot = path.resolve(repoRoot);
   const ownedDirs = (shared: boolean) =>
-    workspace
-      .filter((p) => shouldMatchPackageTargets(p.name, sharedPackagePatterns) === shared)
+    discovered
+      .filter((p) => shouldMatchPackageTargets(p.packageJson.name, sharedPackagePatterns) === shared)
       .flatMap((p) => resolveCommitScope(p.dir, config, { repoRoot, releasableDirs: [] }).scope)
       .filter((dir) => dir !== workspaceRoot);
   return {
@@ -293,6 +293,7 @@ async function planPackage(ctx: RunContext, pkg: Package, current: CurrentVersio
   const { config, formattedPrefix } = ctx;
   const { scope: commitScope, pathsError } = resolveCommitScope(pkg.dir, config, {
     repoRoot: ctx.repoRoot,
+    releasableDirs: ctx.releasableDirs,
     ignorePaths: ctx.ignorePaths,
   });
   const revisionRange = rangeOf(config, current);
@@ -550,12 +551,13 @@ async function planGroup(
 /** Names of the group members the targets would release, without writing anything. */
 export async function planGroupReleases(
   config: Config,
-  packages: PackagesWithRoot,
+  workspace: Workspace,
+  packages: Package[],
   record: VersionRecord,
   targets: string[],
 ): Promise<string[]> {
-  const ctx = await createContext(config, packages, record, 'group');
-  const resolution = resolveGroups(config, packages.packages);
+  const ctx = await createContext(config, workspace, record, 'group');
+  const resolution = resolveGroups(config, packages);
   const expanded = expandTargetsForAtomicGroups(resolution, targets).targets;
   const targeted = (pkg: Package): boolean =>
     expanded.length === 0 || shouldMatchPackageTargets(pkg.packageJson.name, expanded);
@@ -664,7 +666,7 @@ async function versionGroup(
  */
 async function releaseSyncGroup(
   ctx: RunContext,
-  packages: PackagesWithRoot,
+  packages: Package[],
   candidates: Package[],
 ): Promise<{ released: ReleasedPackage[]; version: string } | undefined> {
   const { config, formattedPrefix, repoRoot } = ctx;
@@ -675,13 +677,13 @@ async function releaseSyncGroup(
 
   // mainPkgPath/Name name the changelog and baseline tag and locate the repo URL; versionSourcePath/Name
   // name a root-only release's package-specific tag.
-  let mainPkgPath = packages.root;
+  let mainPkgPath = repoRoot;
   let mainPkgName: string | undefined;
   let versionSourcePath = mainPkgPath;
   let versionSourceName: string | undefined;
 
   if (mainPackage) {
-    const mainPkg = packages.packages.find((p) => p.packageJson.name === mainPackage);
+    const mainPkg = packages.find((p) => p.packageJson.name === mainPackage);
     if (mainPkg) {
       mainPkgPath = mainPkg.dir;
       mainPkgName = mainPkg.packageJson.name;
@@ -691,9 +693,9 @@ async function releaseSyncGroup(
     } else {
       log(`Main package '${mainPackage}' not found. Using the root package for the changelog.`, 'warning');
     }
-  } else if (packages.packages.length > 0) {
-    versionSourcePath = packages.packages[0].dir;
-    versionSourceName = packages.packages[0].packageJson.name;
+  } else if (packages.length > 0) {
+    versionSourcePath = packages[0].dir;
+    versionSourceName = packages[0].packageJson.name;
   }
 
   if (!mainPkgPath) {
@@ -701,7 +703,7 @@ async function releaseSyncGroup(
     log(`No valid package path found, using current working directory: ${mainPkgPath}`, 'warning');
   }
 
-  const current = await ctx.record.groupCurrent(packages.packages, config);
+  const current = await ctx.record.groupCurrent(packages, config);
   const revisionRange = rangeOf(config, current);
   const load = once(() => readRange(ctx, mainPkgName, repoRoot, revisionRange, commitScope));
   const nextVersion = await calculateVersion(config, {
@@ -733,7 +735,7 @@ async function releaseSyncGroup(
   const updatedPackages: string[] = [];
   const processedPaths = new Set<string>();
 
-  const rootPackage = packages.packages.find((p) => path.resolve(p.dir) === path.resolve(repoRoot));
+  const rootPackage = packages.find((p) => path.resolve(p.dir) === path.resolve(repoRoot));
   // A root that is a package this run leaves out (version.packages, --target, --exclude) isn't released.
   const rootLeftOut = !rootPackage && candidates.some((p) => path.resolve(p.dir) === path.resolve(repoRoot));
   if (rootLeftOut) {
@@ -752,7 +754,7 @@ async function releaseSyncGroup(
       log(`Failed to update root package.json: ${errMessage}`, 'error');
     }
     // Record even when npm is disabled so the loop skips it in a single-package repo (where
-    // packages.root === packages[0].dir) - otherwise its native manifests are versioned twice.
+    // repoRoot === packages[0].dir) - otherwise its native manifests are versioned twice.
     processedPaths.add(rootPkgPath);
 
     // In a single-package repo the root is the package, so its manifests take the name discovery knows it by.
@@ -770,7 +772,7 @@ async function releaseSyncGroup(
     }
   }
 
-  for (const pkg of packages.packages) {
+  for (const pkg of packages) {
     if (!shouldProcess(pkg, config)) {
       continue;
     }

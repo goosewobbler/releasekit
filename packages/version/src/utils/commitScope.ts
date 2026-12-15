@@ -3,10 +3,10 @@ import { isPathWithinRoot } from '@releasekit/core';
 import type { Config } from '../types.js';
 import { type NativeManifestOptions, nativeManifestsToBump } from './manifestUpdates.js';
 
-type ScopeConfig = Pick<Config, 'cargo' | 'pub' | 'releasablePackageDirs'>;
+type ScopeConfig = Pick<Config, 'cargo' | 'pub'>;
 
 export interface CommitScopeOptions extends Pick<NativeManifestOptions, 'repoRoot' | 'ignorePaths'> {
-  releasableDirs?: string[];
+  releasableDirs: string[];
 }
 
 export interface CommitScope {
@@ -24,7 +24,7 @@ export interface CommitScope {
 export function resolveCommitScope(
   pkgDir: string,
   config: ScopeConfig,
-  { releasableDirs = config.releasablePackageDirs ?? [], ...manifestOptions }: CommitScopeOptions = {},
+  { releasableDirs, ...manifestOptions }: CommitScopeOptions,
 ): CommitScope {
   const dir = path.resolve(pkgDir);
   const { dirs: included, error } = ownedDirs(dir, config, manifestOptions);

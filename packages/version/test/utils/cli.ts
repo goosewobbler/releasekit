@@ -32,7 +32,7 @@ export function runVersionEngine(cwd: string, runOptions: Record<string, unknown
     import { VersionEngine, enableJsonOutput, getJsonData, loadConfig } from ${JSON.stringify(join(process.cwd(), 'dist/index.js'))};
     enableJsonOutput(true);
     const engine = new VersionEngine(loadConfig(), { dryRun: true, ...${JSON.stringify(runOptions)} });
-    await engine.run(await engine.getWorkspacePackages());
+    await engine.run();
     process.stdout.write(JSON.stringify(getJsonData()));
   `;
   const result = spawnSync('node', ['--input-type=module', '-e', script], { cwd, encoding: 'utf8' });

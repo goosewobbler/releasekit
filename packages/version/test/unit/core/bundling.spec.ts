@@ -89,7 +89,7 @@ function changelog(name: string, from: string, version: string) {
 }
 
 function bundle(list = packages, cfg = config) {
-  return recordBundledReleases(getJsonData(), list, cfg, '/ws', record, git);
+  return recordBundledReleases(getJsonData(), { root: '/ws', discovered: list, releasable: list }, cfg, record, git);
 }
 
 describe('recordBundledReleases', () => {

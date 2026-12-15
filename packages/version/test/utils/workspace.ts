@@ -2,6 +2,8 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Package } from '@manypkg/get-packages';
+import type { Workspace } from '../../src/core/workspace.js';
 import { initGitRepo } from './git.js';
 import { createPackageJson } from './package.js';
 import { symlinkNodeModules } from './tempFixture.js';
@@ -56,4 +58,9 @@ export function createWorkspaceRepo(prefix: string, options: WorkspaceRepoOption
 
 export function writeVersionConfig(dir: string, versionConfig: Record<string, unknown>): void {
   writeFileSync(join(dir, 'releasekit.config.json'), JSON.stringify({ version: versionConfig }));
+}
+
+/** A workspace of just these packages, every one releasable. */
+export function workspaceOf(root: string, packages: Package[]): Workspace {
+  return { root, discovered: packages, candidates: packages, releasable: packages };
 }

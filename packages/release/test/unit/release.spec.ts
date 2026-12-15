@@ -174,10 +174,9 @@ describe('runRelease', () => {
     mockLoadReleaseKitConfig.mockReturnValue({});
     mockLoadCIConfig.mockReturnValue(undefined);
     mockVersionLoadConfig.mockReturnValue({ preset: 'conventionalcommits' });
-    mockVersionEngineGetWorkspacePackages.mockResolvedValue({
-      packages: [{ packageJson: { name: 'test-pkg' }, dir: '/test/project' }],
-      root: '/test/project',
-    });
+    mockVersionEngineGetWorkspacePackages.mockResolvedValue([
+      { packageJson: { name: 'test-pkg' }, dir: '/test/project' },
+    ]);
     mockVersionEngineRun.mockResolvedValue(undefined);
     mockGetJsonData.mockReturnValue(versionOutputWithChanges);
     mockFlushPendingWrites.mockReturnValue([]);
@@ -374,20 +373,17 @@ describe('runRelease', () => {
     });
   });
 
-  it('should run the engine over the resolved packages with the targets', async () => {
-    const packages = { packages: [{ packageJson: { name: 'pkg-a' }, dir: '/test/a' }], root: '/test' };
-    mockVersionEngineGetWorkspacePackages.mockResolvedValue(packages);
+  it('should run the engine over the targets it was built with', async () => {
+    mockVersionEngineGetWorkspacePackages.mockResolvedValue([{ packageJson: { name: 'pkg-a' }, dir: '/test/a' }]);
 
     await runRelease({ ...defaultOptions, target: 'pkg-a' });
 
-    expect(mockVersionEngineRun).toHaveBeenCalledWith(packages, ['pkg-a']);
+    expect(MockVersionEngine.mock.calls[0]?.[1]).toMatchObject({ targets: ['pkg-a'] });
+    expect(mockVersionEngineRun).toHaveBeenCalledWith();
   });
 
   it('should throw when no packages found', async () => {
-    mockVersionEngineGetWorkspacePackages.mockResolvedValue({
-      packages: [],
-      root: '/test',
-    });
+    mockVersionEngineGetWorkspacePackages.mockResolvedValue([]);
 
     await expect(runRelease(defaultOptions)).rejects.toThrow('No packages found in workspace');
   });

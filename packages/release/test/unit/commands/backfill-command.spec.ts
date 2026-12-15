@@ -7,9 +7,7 @@ vi.mock('@releasekit/version', () => ({
   loadConfig: vi.fn(() => ({ preset: 'conventionalcommits' })),
   isGroupMode: vi.fn(() => false),
   resolveCommitScope: vi.fn((dir: string) => ({ scope: [dir] })),
-  VersionEngine: class {
-    getWorkspacePackages = async () => ({ root: process.cwd(), packages: [] });
-  },
+  loadWorkspace: vi.fn(() => ({ root: process.cwd(), discovered: [], candidates: [], releasable: [] })),
 }));
 vi.mock('@releasekit/notes', () => ({
   loadConfig: vi.fn(() => ({ releaseNotes: false })),

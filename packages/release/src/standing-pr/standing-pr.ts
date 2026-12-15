@@ -1202,18 +1202,24 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
 
-  const { getWorkspacePackageVersions } = await import('@releasekit/version');
-  const workspaceVersions = await getWorkspacePackageVersions({ cwd, configPath: options.config });
+  const { loadWorkspace } = await import('@releasekit/version');
+  let workspace = loadWorkspace({ cwd, configPath: options.config });
+  const workspaceVersions = Object.fromEntries(
+    workspace.releasable.map((p) => [p.packageJson.name, p.packageJson.version] as const).filter(([, v]) => v),
+  );
   const prereleaseLine = Object.entries(workspaceVersions)
     .filter(([, version]) => deriveReleaseChannel(version) === 'prerelease')
     .map(([name]) => name);
+
+  const dryRun = (extras: BuildOptionsExtras) =>
+    runVersionStep(buildBaseReleaseOptions(options, true, extras), workspace);
 
   info('Running version analysis (dry run)...');
   // Run without label graduation, so the dry run is just the queue. Otherwise an unchanged prerelease that a label
   // graduates would look like a queued change instead of getting a graduation row.
   const queueExtras: BuildOptionsExtras =
     prereleaseLine.length > 0 ? { ...buildExtras, stable: undefined, graduate: undefined } : buildExtras;
-  const versionOutputDry = await runVersionStep(buildBaseReleaseOptions(options, true, queueExtras));
+  const versionOutputDry = await dryRun(queueExtras);
   const queuedNames = new Set(versionOutputDry.updates.map((u) => u.packageName));
 
   const minPackages = standingPrConfig?.minPackages;
@@ -1244,7 +1250,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
       sync || buildExtras.stable
         ? { ...buildExtras, stable: true }
         : { ...buildExtras, graduate: [...(buildExtras.graduate ?? []), ...candidates] };
-    versionOutputRows = await runVersionStep(buildBaseReleaseOptions(options, true, graduationExtras));
+    versionOutputRows = await dryRun(graduationExtras);
   }
   // The prerelease may be a package the release doesn't version (skipped or out of scope), leaving nothing to graduate.
   const syncGraduationOffered =
@@ -1282,6 +1288,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     if (waiting) {
       return waiting;
     }
+    // The reset can bring in a newer base, so discover again.
+    workspace = loadWorkspace({ cwd, configPath: options.config });
   }
   const baseSha = await getHeadSha(cwd);
 
@@ -1292,11 +1300,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const primaryPackages = releaseKitConfig.version?.primaryPackages ?? [];
   const selectionMode = standingPrConfig?.selection ?? 'streamlined';
   let primaryConfig: PrimaryConfig | undefined;
-  // Resolving primaries, including ones not bumping this run, needs the full workspace package list, so load it
-  // only when the feature is on.
   if (primaryPackages.length > 0 && versionOutputDry.strategy !== 'sync') {
-    const { getWorkspacePackageNames } = await import('@releasekit/version');
-    const allPackageNames = await getWorkspacePackageNames({ cwd, configPath: options.config });
+    const allPackageNames = workspace.releasable.map((p) => p.packageJson.name);
     primaryConfig = { primaryPackages, selection: selectionMode, groups, allPackageNames };
     for (const w of validatePrimaryPackages(primaryPackages, allPackageNames, releaseKitConfig.version?.skip ?? [])) {
       warn(`Selection: ${w}`);
@@ -1356,7 +1361,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     };
   } else {
     info('Writing version bumps...');
-    versionOutput = await runVersionStep(writeOptions);
+    versionOutput = await runVersionStep(writeOptions, workspace);
   }
 
   // The write can come back empty when a release landed on `base` and tagged after the dry run, which would render a
@@ -1540,8 +1545,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   if (!sync && versionOutputDry.strategy !== 'sync') {
     let graph: WorkspaceDependencyGraph | undefined;
     if (deselected.size > 0) {
-      const { getWorkspaceDependencyGraph } = await import('@releasekit/version');
-      graph = await getWorkspaceDependencyGraph({ cwd, configPath: options.config });
+      const { buildWorkspaceGraph } = await import('@releasekit/version');
+      graph = buildWorkspaceGraph(workspace.releasable);
     }
     // Ticked graduations appear only in the write output.
     const releasing = new Set(publishableUpdates(versionOutput).map((u) => u.packageName));

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
-import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
 import { versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
@@ -61,10 +60,16 @@ const baseConfig: Config = {
   dryRun: false,
 };
 
-function run(config: Partial<Config> = {}, packages: Package[] = allPackages, targets: string[] = []) {
+function run(
+  config: Partial<Config> = {},
+  packages: Package[] = allPackages,
+  targets: string[] = [],
+  discovered: Package[] = packages,
+) {
   return versionPackages(
     { ...baseConfig, ...config },
-    { root: ROOT, packages, tool: 'pnpm' } as unknown as PackagesWithRoot,
+    { root: ROOT, discovered, candidates: packages, releasable: packages },
+    packages,
     record,
     targets,
   );
@@ -405,15 +410,7 @@ describe('versionPackages (async)', () => {
 
     it('should classify against the full workspace, not the release set, so a non-releasing package does not leak into shared', async () => {
       // package-b isn't releasing, but a commit touching only it is still package-b's, not shared.
-      await run(
-        {
-          allWorkspacePackages: [
-            { name: 'package-a', dir: '/path/to/package-a' },
-            { name: 'package-b', dir: '/path/to/package-b' },
-          ],
-        },
-        [packageA],
-      );
+      await run({}, [packageA], [], [packageA, packageB]);
 
       expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
         expect.any(String),
@@ -426,16 +423,7 @@ describe('versionPackages (async)', () => {
     });
 
     it('should leave a configured sharedPackages package out of the package dirs, so its commits are repo-level', async () => {
-      await run(
-        {
-          sharedPackages: ['package-b'],
-          allWorkspacePackages: [
-            { name: 'package-a', dir: '/path/to/package-a' },
-            { name: 'package-b', dir: '/path/to/package-b' },
-          ],
-        },
-        [packageA],
-      );
+      await run({ sharedPackages: ['package-b'] }, [packageA], [], [packageA, packageB]);
 
       expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
         expect.any(String),
@@ -448,15 +436,7 @@ describe('versionPackages (async)', () => {
     });
 
     it('should treat no package as shared when sharedPackages is unset — no hardcoded names', async () => {
-      await run(
-        {
-          allWorkspacePackages: [
-            { name: '@releasekit/core', dir: '/path/to/core' },
-            { name: 'package-a', dir: '/path/to/package-a' },
-          ],
-        },
-        [packageA],
-      );
+      await run({}, [packageA], [], [{ ...pkg('@releasekit/core'), dir: '/path/to/core' }, packageA]);
 
       expect(commitParser.extractRepoLevelChangelogEntries).toHaveBeenCalledWith(
         expect.any(String),

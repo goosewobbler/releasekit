@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Package, Tool } from '@manypkg/get-packages';
+import type { Package } from '@manypkg/get-packages';
 import semver from 'semver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
-import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
 import { planGroupReleases, versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
@@ -18,6 +17,7 @@ import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
+import { workspaceOf } from '../../utils/workspace.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
 vi.mock('../../../src/git/tagVerification.js');
@@ -46,14 +46,7 @@ function mkPackage(name: string, version: string): Package {
   } as unknown as Package;
 }
 
-function workspace(packages: Package[]): PackagesWithRoot {
-  return {
-    root: '/ws',
-    rootDir: '/ws',
-    tool: 'pnpm' as unknown as Tool,
-    packages,
-  } as unknown as PackagesWithRoot;
-}
+const workspace = (packages: Package[]) => workspaceOf('/ws', packages);
 
 /** A record with an entry for every package: `versions` by name, else its manifest version. */
 function record(versions: Record<string, string> = {}): VersionRecord {
@@ -124,6 +117,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -158,6 +152,7 @@ describe('versionPackages with groups', () => {
       const releasing = await planGroupReleases(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
         ['@wdio/native-utils'],
       );
@@ -178,6 +173,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ skip: ['@wdio/native-spy'], groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -197,6 +193,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ skip: ['@wdio/native-spy'], groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -220,6 +217,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -243,6 +241,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -267,6 +266,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'linked' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -301,6 +301,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'linked' } } }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -336,6 +337,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'linked' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record(),
       );
 
@@ -365,6 +367,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'fixed' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record(),
       );
 
@@ -395,6 +398,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'linked' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record({ '@wdio/flutter-service': '1.0.0-next.0' }),
       );
 
@@ -420,6 +424,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'fixed' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record({ '@wdio/flutter-service': '1.0.0-next.0' }),
       );
 
@@ -452,6 +457,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'linked' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record(),
       );
 
@@ -479,6 +485,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['@wdio/flutter-service', 'wdio_flutter'], sync: 'linked' } },
         }),
         workspace([service, contract]),
+        [service, contract],
         record(),
       );
 
@@ -505,6 +512,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -540,6 +548,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, newcomer]),
+        [core, newcomer],
         record(),
       );
 
@@ -570,6 +579,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
         ['@wdio/native-core'],
       );
@@ -599,7 +609,7 @@ describe('versionPackages with groups', () => {
         return '';
       });
 
-      await versionPackages(baseConfig({ sync: true }), workspace([a, b]), record());
+      await versionPackages(baseConfig({ sync: true }), workspace([a, b]), [a, b], record());
 
       expect(packageManagement.updatePackageVersion).toHaveBeenCalledWith(
         '/ws/packages/app-a/package.json',
@@ -634,6 +644,7 @@ describe('versionPackages with groups', () => {
           graduateScope: ['@wdio/native-core'],
         }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -667,6 +678,7 @@ describe('versionPackages with groups', () => {
           graduateScope: ['@wdio/native-utils'],
         }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -695,6 +707,7 @@ describe('versionPackages with groups', () => {
           graduateScope: ['@other/thing'],
         }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -719,6 +732,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { app: { packages: ['@app/*'], sync: 'fixed' } }, stableOnly: true }),
         workspace([a, b]),
+        [a, b],
         record(),
       );
 
@@ -752,6 +766,7 @@ describe('versionPackages with groups', () => {
           prereleaseScope: ['@wdio/native-core'],
         }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -785,6 +800,7 @@ describe('versionPackages with groups', () => {
           prereleaseScope: ['@other/thing'],
         }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -822,6 +838,7 @@ describe('versionPackages with groups', () => {
           prereleaseScope: ['@wdio/tauri-*'],
         }),
         workspace([service, plugin]),
+        [service, plugin],
         record(),
       );
 
@@ -856,6 +873,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, standalone]),
+        [core, standalone],
         record(),
       );
 
@@ -877,7 +895,9 @@ describe('versionPackages with groups', () => {
           b: { packages: ['@wdio/native-core'], sync: 'linked' },
         },
       });
-      await expect(versionPackages(config, workspace([core]), record())).rejects.toThrow(/more than one version group/);
+      await expect(versionPackages(config, workspace([core]), [core], record())).rejects.toThrow(
+        /more than one version group/,
+      );
     });
   });
 
@@ -899,6 +919,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'independent' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -928,6 +949,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'independent' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -960,6 +982,7 @@ describe('versionPackages with groups', () => {
           groups: { native: { packages: ['@wdio/native-*'], sync: 'independent' } },
         }),
         workspace([core, utils, spy]),
+        [core, utils, spy],
         record(),
       );
 
@@ -984,6 +1007,7 @@ describe('versionPackages with groups', () => {
           groups: { native: { packages: ['@wdio/native-*'], sync: 'independent' } },
         }),
         workspace([core, spy]),
+        [core, spy],
         record(),
       );
 
@@ -1006,6 +1030,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, utils]),
+        [core, utils],
         record(),
       );
 
@@ -1033,6 +1058,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core]),
+        [core],
         record(),
       );
 
@@ -1065,6 +1091,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['wdio_flutter', '@wdio/flutter-service'], sync: 'independent' } },
         }),
         workspace([dart, service]),
+        [dart, service],
         record(),
       );
 
@@ -1081,6 +1108,7 @@ describe('versionPackages with groups', () => {
           groups: { flutter: { packages: ['wdio_flutter', '@wdio/flutter-service'], sync: 'independent' } },
         }),
         workspace([dart, service]),
+        [dart, service],
         record(),
       );
 
@@ -1100,6 +1128,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ groups: { native: { packages: ['@wdio/native-*'], sync: 'fixed' } } }),
         workspace([core, orphan]),
+        [core, orphan],
         record(),
       );
 
@@ -1115,6 +1144,7 @@ describe('versionPackages with groups', () => {
       await versionPackages(
         baseConfig({ pub: pubConfig, groups: { js: { packages: ['@wdio/flutter-service'], sync: 'fixed' } } }),
         workspace([dart, service]),
+        [dart, service],
         record(),
       );
 

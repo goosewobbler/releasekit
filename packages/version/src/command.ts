@@ -69,8 +69,8 @@ export function createVersionCommand(): Command {
 
         const engine = new VersionEngine(config, runOptions);
 
-        const pkgsResult = await engine.getWorkspacePackages();
-        const resolvedCount = pkgsResult.packages.length;
+        const packages = await engine.getWorkspacePackages();
+        const resolvedCount = packages.length;
 
         log(`Resolved ${resolvedCount} packages from workspace`, 'debug');
         log(`Config packages: ${JSON.stringify(config.packages)}`, 'debug');
@@ -80,7 +80,7 @@ export function createVersionCommand(): Command {
           throw new Error('No packages found in workspace');
         }
 
-        await engine.run(pkgsResult, cliTargets);
+        await engine.run();
 
         log('Versioning process completed.', 'success');
 

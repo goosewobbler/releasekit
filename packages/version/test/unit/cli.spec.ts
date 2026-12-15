@@ -24,13 +24,10 @@ const mockConfig: Partial<Config> = {
   preset: 'conventionalcommits',
 };
 
-const TWO_PACKAGES = {
-  packages: [
-    { packageJson: { name: '@scope/package-a' }, dir: '/test/packages/package-a' },
-    { packageJson: { name: '@scope/package-b' }, dir: '/test/packages/package-b' },
-  ],
-  root: '/test',
-};
+const TWO_PACKAGES = [
+  { packageJson: { name: '@scope/package-a' }, dir: '/test/packages/package-a' },
+  { packageJson: { name: '@scope/package-b' }, dir: '/test/packages/package-b' },
+];
 
 describe('createVersionCommand', () => {
   const mockGetWorkspacePackages = vi.fn();
@@ -263,7 +260,7 @@ describe('createVersionCommand', () => {
     ['async', []],
     ['sync', ['--sync']],
   ])('should exit with code 1 without running when no packages resolve (%s)', async (_mode, flags) => {
-    mockGetWorkspacePackages.mockResolvedValue({ packages: [], root: '/test' });
+    mockGetWorkspacePackages.mockResolvedValue([]);
 
     await createVersionCommand().parseAsync(['node', 'test', ...flags]);
 

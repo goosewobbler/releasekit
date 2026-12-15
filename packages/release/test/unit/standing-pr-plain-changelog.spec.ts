@@ -14,8 +14,7 @@ vi.mock('@releasekit/git', async (importOriginal) => {
 });
 
 vi.mock('@releasekit/version', () => ({
-  getWorkspacePackageNames: async () => [],
-  getWorkspacePackageVersions: async () => ({}),
+  loadWorkspace: () => ({ root: '/', discovered: [], candidates: [], releasable: [] }),
 }));
 
 vi.mock('../../src/steps.js', async (importOriginal) => {

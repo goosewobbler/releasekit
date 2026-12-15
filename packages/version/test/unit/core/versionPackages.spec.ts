@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Package, Tool } from '@manypkg/get-packages';
+import type { Package } from '@manypkg/get-packages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
-import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
 import { strategyLabel, versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
@@ -16,6 +15,7 @@ import * as formatting from '../../../src/utils/formatting.js';
 import * as jsonOutput from '../../../src/utils/jsonOutput.js';
 import * as logging from '../../../src/utils/logging.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
+import { workspaceOf } from '../../utils/workspace.js';
 
 let recordedCurrent: CurrentVersion = { version: '1.0.0', recorded: true, at: 'abc123' };
 const record = {
@@ -56,26 +56,19 @@ const templateTag = (version: string, prefix: string, packageName?: string | nul
     .replace(/\$\{packageName\}/g, packageName || '');
 
 describe('versionPackages', () => {
-  const mockPackages = {
-    root: '/test/workspace',
-    rootDir: '/test/workspace',
-    tool: 'npm' as unknown as Tool,
-    packages: [
-      {
-        dir: '/test/workspace/packages/a',
-        relativeDir: 'packages/a',
-        packageJson: { name: 'package-a', version: '1.0.0' },
-      },
-      {
-        dir: '/test/workspace/packages/b',
-        relativeDir: 'packages/b',
-        packageJson: { name: 'package-b', version: '1.0.0' },
-      },
-    ],
-  } as unknown as PackagesWithRoot;
-
-  const withPackages = (packages: unknown[]): PackagesWithRoot =>
-    ({ ...mockPackages, packages }) as unknown as PackagesWithRoot;
+  const withPackages = (packages: unknown[]) => packages as Package[];
+  const mockPackages = withPackages([
+    {
+      dir: '/test/workspace/packages/a',
+      relativeDir: 'packages/a',
+      packageJson: { name: 'package-a', version: '1.0.0' },
+    },
+    {
+      dir: '/test/workspace/packages/b',
+      relativeDir: 'packages/b',
+      packageJson: { name: 'package-b', version: '1.0.0' },
+    },
+  ]);
   const rootOnlyRepo = withPackages([{ dir: '/test/workspace', packageJson: { name: 'root-pkg', version: '1.0.0' } }]);
 
   const rootPackagePath = '/test/workspace/package.json';
@@ -88,8 +81,14 @@ describe('versionPackages', () => {
     tagTemplate: '${' + 'prefix}${' + 'version}',
   };
 
-  const run = (config: Partial<Config>, packages = mockPackages, targets?: string[], discovered?: Package[]) =>
-    versionPackages(config as Config, packages, record, targets, discovered);
+  const run = (config: Partial<Config>, packages = mockPackages, targets?: string[], candidates = packages) =>
+    versionPackages(
+      config as Config,
+      { ...workspaceOf('/test/workspace', packages), candidates },
+      packages,
+      record,
+      targets,
+    );
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -147,7 +146,7 @@ describe('versionPackages', () => {
       expect(jsonOutput.setVersioningStrategy).toHaveBeenCalledWith('sync');
 
       vi.mocked(jsonOutput.setVersioningStrategy).mockClear();
-      await run({ ...defaultConfig }, withPackages([mockPackages.packages[0]]));
+      await run({ ...defaultConfig }, withPackages([mockPackages[0]]));
       expect(jsonOutput.setVersioningStrategy).toHaveBeenCalledWith('async');
     });
 
@@ -285,7 +284,7 @@ describe('versionPackages', () => {
 
     it('should not bump the root manifests when the root package is left out of the run', async () => {
       const rootPkg = { dir: '/test/workspace', packageJson: { name: 'root-pkg', version: '1.0.0' } } as Package;
-      await run({ ...defaultConfig, sync: true }, mockPackages, [], [rootPkg, ...mockPackages.packages]);
+      await run({ ...defaultConfig, sync: true }, mockPackages, [], [rootPkg, ...mockPackages]);
 
       const rootCalls = vi
         .mocked(packageManagement.updatePackageVersion)
@@ -534,7 +533,7 @@ describe('versionPackages', () => {
   });
 
   describe('per package', () => {
-    const packageA = mockPackages.packages[0];
+    const packageA = mockPackages[0];
 
     it('should release a lone package on its own, at its own version', async () => {
       const config: Partial<Config> = {
