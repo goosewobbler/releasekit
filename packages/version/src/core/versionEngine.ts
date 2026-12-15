@@ -40,7 +40,7 @@ export class VersionEngine {
   private excludePackages: string[] = [];
   private prerequisites?: PrerequisiteScope;
 
-  /** A `workspace` already discovered with this config is used instead of discovering it again. */
+  /** Skips discovery when given a `workspace` discovered with this config. */
   constructor(config: Config, runOptions?: VersionRunOptions, workspace?: Workspace) {
     if (!config) {
       throw createVersionError(VersionErrorCode.CONFIG_REQUIRED);
@@ -162,7 +162,7 @@ export class VersionEngine {
     return new Set(results.filter((name): name is string => name !== null));
   }
 
-  /** The packages this run releases: the workspace's releasable packages, narrowed by targets and excludes. */
+  /** The workspace's releasable packages, narrowed to this run's targets and excludes. */
   public async getWorkspacePackages(workspaceRoot: string = cwd()): Promise<PackagesWithRoot> {
     if (this.releaseSet) {
       return this.releaseSet;
@@ -244,8 +244,7 @@ export class VersionEngine {
       log(`Moving ${moved.join(', ')} to the new path in ${VERSION_RECORD_FILE}`, 'info');
     }
     await record.assertAncestors();
-    // Every package the version step can release, whatever this run targets: private packages and those outside
-    // version.packages never release, and sync mode seeds every entry from mainPackage or the first of these.
+    // Not just this run's targets: sync mode seeds every entry from mainPackage or the first of these.
     const { seeded, unseeded } = await record.seed(workspace.releasable, this.config);
     if (seeded.length > 0) {
       log(`Seeding ${VERSION_RECORD_FILE} from release tags: ${seeded.join(', ')}`, 'debug');

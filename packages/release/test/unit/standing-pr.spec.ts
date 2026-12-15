@@ -102,8 +102,8 @@ vi.mock('@releasekit/config', async (importOriginal) => ({
 let mergedVersions: Record<string, string> = {};
 const workspacePackage = (name: string, version = '1.0.0') =>
   ({ dir: `/test/packages/${name}`, packageJson: { name, version } }) as Package;
-// The update reads the workspace's packages for their versions, primaries and dependencies; without any set, they're
-// the merged tree's.
+// The update reads versions, primaries and dependencies from these packages; when none are set, the merged tree's
+// stand in.
 let workspacePackages: Package[] = [];
 vi.mock('@releasekit/version', async () => {
   const { buildWorkspaceGraph } = await vi.importActual<typeof import('@releasekit/version')>('@releasekit/version');

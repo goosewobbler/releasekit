@@ -8,7 +8,7 @@ export interface NotesStepResult {
   files: string[];
 }
 
-/** A `workspace` loaded from the same project and config is used instead of discovering it again. */
+/** Skips discovery when given a `workspace` loaded from the same project and config. */
 export async function runVersionStep(options: ReleaseOptions, workspace?: Workspace): Promise<VersionOutput> {
   const { loadConfig, VersionEngine, enableJsonOutput, getJsonData } = await import('@releasekit/version');
 

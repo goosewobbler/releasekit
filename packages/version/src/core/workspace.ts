@@ -27,8 +27,7 @@ export interface Workspace {
   root: string;
   /** Every package discovery finds, disabled ecosystems included. */
   discovered: Package[];
-  /** The enabled ecosystems' packages less the private ones: what a release could include before `version.packages`
-   *  and targets narrow it. */
+  /** The enabled ecosystems' packages, less the private ones. */
   candidates: Package[];
   /** The candidates `version.packages` matches: every package that can release, whatever a run targets. */
   releasable: Package[];
@@ -388,11 +387,11 @@ export function discoverWorkspace(config: Config, workspaceRoot: string = cwd())
     log(`Private filter: ${enabledPackages.length} → ${candidates.length} packages`, 'debug');
   }
 
-  // A nested package outside `version.packages` ships inside its parent. Matched against the enabled packages so the
-  // config count is taken before the private filter.
   if (!config.packages?.length) {
     return { root, discovered, candidates, releasable: candidates };
   }
+  // A nested package outside `version.packages` ships inside its parent. Matched against the enabled packages so the
+  // config count is taken before the private filter.
   const matched = filterPackagesByConfig(enabledPackages, config.packages, root);
   log(`Filtered ${enabledPackages.length} workspace packages to ${matched.length} based on packages config`, 'info');
   if (matched.length === 0) {

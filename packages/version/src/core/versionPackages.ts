@@ -192,7 +192,7 @@ async function createContext(
   };
 }
 
-/** From every discovered package, so a commit touching only a non-releasing package isn't misread as repo-level. */
+/** Built from every discovered package, so a commit touching only a non-releasing package isn't read as repo-level. */
 function sharedEntryScopes(config: Config, discovered: Package[], repoRoot: string): SharedEntryScopes {
   const sharedPackagePatterns = config.sharedPackages ?? [];
   // Commits to a shared package are listed as project-wide. Nested packages are in the list themselves, so no scope

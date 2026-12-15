@@ -27,7 +27,7 @@ export function selectRelease(
   { targets, exclude, prerequisites: dependencies }: ReleaseRequest,
 ): ReleaseSelection {
   let prerequisites: PrerequisiteScope | undefined;
-  // From every candidate, so a prerequisite outside the targets isn't pruned first.
+  // Resolved from every candidate before the targets filter below, so a prerequisite outside the targets survives.
   if (dependencies && targets.length > 0) {
     prerequisites = PrerequisiteScope.resolve(
       dependencies.graph,

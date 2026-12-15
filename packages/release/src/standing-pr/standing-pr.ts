@@ -1285,8 +1285,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     if (waiting) {
       return waiting;
     }
-    // The reset can bring in packages or dependencies the checkout didn't have, which the write run and the
-    // selection checks against its output must see.
+    // The reset can add packages or dependencies the checkout lacked, and the write run and selection checks need them.
     workspace = loadWorkspace({ cwd, configPath: options.config });
   }
   const baseSha = await getHeadSha(cwd);
@@ -1298,9 +1297,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const primaryPackages = releaseKitConfig.version?.primaryPackages ?? [];
   const selectionMode = standingPrConfig?.selection ?? 'streamlined';
   let primaryConfig: PrimaryConfig | undefined;
-  // Resolving primaries, including ones not bumping this run, needs the full workspace package list, so load it
-  // only when the feature is on.
   if (primaryPackages.length > 0 && versionOutputDry.strategy !== 'sync') {
+    // Every releasable package, since a primary that isn't bumping this run still anchors its release unit.
     const allPackageNames = workspace.releasable.map((p) => p.packageJson.name);
     primaryConfig = { primaryPackages, selection: selectionMode, groups, allPackageNames };
     for (const w of validatePrimaryPackages(primaryPackages, allPackageNames, releaseKitConfig.version?.skip ?? [])) {
