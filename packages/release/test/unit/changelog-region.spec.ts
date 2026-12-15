@@ -83,6 +83,24 @@ describe('changelog-region', () => {
       expect(footer).toContain('_(a, b)_');
     });
 
+    it('should list matching changes from different commits separately and one commit once', () => {
+      const change = { type: 'fix', description: 'Patch serializer' };
+      const footer = renderCombinedFooter(
+        output({
+          changelogs: [
+            cl('@scope/a', [{ ...change, id: 'aaaaaaaaaaaa' }]),
+            cl('@scope/b', [
+              { ...change, id: 'aaaaaaaaaaaa' },
+              { ...change, id: 'bbbbbbbbbbbb' },
+            ]),
+          ],
+        }),
+      );
+      expect(footer).toContain('- Patch serializer _(a, b)_');
+      expect(footer).toContain('- Patch serializer _(b)_');
+      expect(footer).toContain('Show all changes (2 changes, de-duplicated)');
+    });
+
     it('should list a breaking change under a leading Breaking heading, not its commit type', () => {
       const footer = renderCombinedFooter(
         output({

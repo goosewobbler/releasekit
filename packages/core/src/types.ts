@@ -1,4 +1,6 @@
 export interface VersionChangelogEntry {
+  /** The first 12 characters of the commit's SHA, compared only for equality. Absent in older manifests. */
+  id?: string;
   type: string;
   description: string;
   issueIds?: string[];
@@ -44,8 +46,6 @@ export interface VersionPackageChangelog {
 export interface VersionBundledPackage {
   packageName: string;
   versions: string[];
-  /** Marks a shared package so consumers can omit entries already in the primary's project-wide block. */
-  shared?: boolean;
 }
 
 export interface VersionBundledRelease {

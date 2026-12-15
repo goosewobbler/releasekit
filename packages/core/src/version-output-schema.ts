@@ -2,6 +2,7 @@
 import { z } from 'zod';
 
 export const VersionChangelogEntrySchema = z.looseObject({
+  id: z.string().optional(),
   type: z.string(),
   description: z.string(),
   issueIds: z.array(z.string()).optional(),
@@ -21,9 +22,7 @@ export const VersionPackageChangelogSchema = z.looseObject({
   entries: z.array(VersionChangelogEntrySchema),
   tag: z.string().optional(),
   sharedPackageEntries: z.array(VersionChangelogEntrySchema).optional(),
-  bundled: z
-    .array(z.looseObject({ packageName: z.string(), versions: z.array(z.string()), shared: z.boolean().optional() }))
-    .optional(),
+  bundled: z.array(z.looseObject({ packageName: z.string(), versions: z.array(z.string()) })).optional(),
 });
 
 const VersionPackageUpdateSchema = z.looseObject({

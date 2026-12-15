@@ -9,7 +9,8 @@ export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
   breaking?: boolean;
 }
 
-interface SharedEntry {
+export interface Change {
+  id?: string;
   type: string;
   description: string;
   scope?: string;
@@ -17,23 +18,55 @@ interface SharedEntry {
   issueIds?: readonly string[];
   prNumber?: string;
   breaking?: boolean;
+}
+
+interface SharedEntry extends Change {
   sharedPackage?: boolean;
 }
 
-const entryKey = (e: SharedEntry) => `${e.type}:${e.description}`;
-
-export function unlistedEntries<T extends SharedEntry>(entries: readonly T[], listed: readonly SharedEntry[]): T[] {
-  const keys = new Set(listed.map(entryKey));
-  return entries.filter((e) => !keys.has(entryKey(e)));
-}
-
-// Distinct commits can share a type and description.
-const changeKey = (e: SharedEntry) =>
+const contentKey = (e: Change) =>
   JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
-function withoutCovered<T extends SharedEntry>(entries: readonly T[], covered: readonly SharedEntry[]): T[] {
-  const keys = new Set(covered.map(changeKey));
-  return entries.filter((e) => !keys.has(changeKey(e)));
+/**
+ * Two changes are the same when their ids match, or their content does when either has no id, as in manifests written
+ * before entries carried one. Indexed because a full-history preview holds thousands of entries.
+ */
+export class ChangeIndex<V> {
+  private readonly byId = new Map<string, V>();
+  private readonly byContent = new Map<string, V>();
+  private readonly byContentWithoutId = new Map<string, V>();
+
+  get(change: Change): V | undefined {
+    if (!change.id) {
+      return this.byContent.get(contentKey(change));
+    }
+    return this.byId.get(change.id) ?? this.byContentWithoutId.get(contentKey(change));
+  }
+
+  has(change: Change): boolean {
+    return this.get(change) !== undefined;
+  }
+
+  /** Unlike `Map.set`, the first value set for a change wins. */
+  set(change: Change, value: V): void {
+    const key = contentKey(change);
+    setFirst(this.byContent, key, value);
+    setFirst(change.id ? this.byId : this.byContentWithoutId, change.id ?? key, value);
+  }
+}
+
+function setFirst<V>(map: Map<string, V>, key: string, value: V): void {
+  if (!map.has(key)) {
+    map.set(key, value);
+  }
+}
+
+export function unlistedEntries<T extends Change>(entries: readonly T[], listed: readonly Change[]): T[] {
+  const index = new ChangeIndex<true>();
+  for (const l of listed) {
+    index.set(l, true);
+  }
+  return entries.filter((e) => !index.has(e));
 }
 
 /** A shared package's own changelog already lists its commits. */
@@ -97,15 +130,14 @@ interface Release<T> {
   entries: readonly T[];
 }
 
-/** A shared package shows only changes the project-wide block misses: those touching another package too. */
+/** A bundled package leaves out changes already in the primary's project-wide block. */
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
-  projectWide: readonly SharedEntry[],
-  shared: boolean,
+  projectWide: readonly Change[],
 ): T[] {
-  return withoutCovered(
+  return unlistedEntries(
     release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
-    shared ? projectWide : [],
+    projectWide,
   );
 }
 
@@ -114,10 +146,10 @@ function resolveBundled<T extends BundledEntry>(
   releases: readonly Release<T>[],
   projectWide: readonly SharedEntry[],
 ): BundledPackage<T>[] {
-  return (bundled ?? []).flatMap(({ packageName, versions, shared }) => {
+  return (bundled ?? []).flatMap(({ packageName, versions }) => {
     const visible = versions.flatMap((version) => {
       const release = releases.find((r) => r.packageName === packageName && r.version === version);
-      const entries = release ? shownBundledEntries(release, projectWide, !!shared) : [];
+      const entries = release ? shownBundledEntries(release, projectWide) : [];
       return entries.length > 0 ? [{ version, entries }] : [];
     });
     const first = visible[0];

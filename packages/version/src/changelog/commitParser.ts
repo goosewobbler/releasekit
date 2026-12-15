@@ -300,7 +300,8 @@ function parseLog(output: string, preset: Preset): CommitWithHash[] {
   });
 }
 
-function toChangelogEntry(trimmedMessage: string, commit: Commit): ChangelogEntry | null {
+function toChangelogEntry(trimmedMessage: string, commit: ParsedCommit): ChangelogEntry | null {
+  const id = commit.hash.slice(0, 12);
   if (trimmedMessage.startsWith(RELEASE_COMMIT_PREFIX)) {
     return null;
   }
@@ -325,6 +326,7 @@ function toChangelogEntry(trimmedMessage: string, commit: Commit): ChangelogEntr
     const issueIds = prNumber ? [prNumber, ...bodyIssueIds] : bodyIssueIds;
 
     return {
+      id,
       type: changelogType,
       description: subjectText,
       scope: scope || undefined,
@@ -343,6 +345,7 @@ function toChangelogEntry(trimmedMessage: string, commit: Commit): ChangelogEntr
   ) {
     const firstLine = trimmedMessage.split('\n')[0].trim();
     return {
+      id,
       type: 'changed',
       description: firstLine,
     };

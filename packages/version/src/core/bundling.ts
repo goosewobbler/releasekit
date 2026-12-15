@@ -82,7 +82,6 @@ export async function recordBundledReleases(
   }
 
   const isPrimary = (name: string) => shouldMatchPackageTargets(name, primaryPatterns);
-  const isShared = (name: string) => shouldMatchPackageTargets(name, config.sharedPackages ?? []);
   const graph = buildWorkspaceGraph(packages);
   // Every discovered package, so a group-mate held back from this run still has its earlier releases bundled.
   const groups = resolveGroups(config, packages);
@@ -183,16 +182,15 @@ export async function recordBundledReleases(
     const sharedPackageEntries = sharedPackageEntriesOf(primary, output.sharedEntries ?? []);
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      const shared = isShared(name);
       const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
-        shownBundledEntries(release, sharedPackageEntries, shared).length > 0;
+        shownBundledEntries(release, sharedPackageEntries).length > 0;
       const versions = await releasesSince(name, since, shows);
       const own = thisRun.get(name);
       if (own && shows(own)) {
         versions.push(own.version);
       }
       if (versions.length > 0) {
-        bundled.push({ packageName: name, versions, ...(shared ? { shared: true } : {}) });
+        bundled.push({ packageName: name, versions });
       }
     }
     if (bundled.length > 0) {

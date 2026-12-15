@@ -2779,6 +2779,7 @@ describe('runStandingPRUpdate', () => {
   describe("the manifest's size", () => {
     function sharedPackageOutput(packages: number, ownEntries: number) {
       const shared = Array.from({ length: 40 }, (_, i) => ({
+        id: `s${String(i).padStart(11, '0')}`,
         type: 'fixed',
         description: `fix shared utility behaviour number ${i}`,
         scope: 'shared',
@@ -2791,13 +2792,14 @@ describe('runStandingPRUpdate', () => {
         ...base,
         strategy: 'async' as const,
         sharedEntries: shared,
-        changelogs: base.updates.map((u) => ({
+        changelogs: base.updates.map((u, n) => ({
           packageName: u.packageName,
           version: u.newVersion,
           previousVersion: '1.0.0',
           revisionRange: `${u.packageName}@v1.0.0..HEAD`,
           repoUrl: null,
           entries: Array.from({ length: ownEntries }, (_, i) => ({
+            id: `${String(n).padStart(6, '0')}${String(i).padStart(6, '0')}`,
             type: 'added',
             description: `add a feature to ${u.packageName} with some text to pad it out, number ${i}`,
           })),

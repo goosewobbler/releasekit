@@ -9,6 +9,8 @@ export {
 } from './cargo.js';
 export {
   type BundledPackage,
+  type Change,
+  ChangeIndex,
   type ChangelogBlockEntry,
   PROJECT_WIDE_HEADING,
   renderBundledBlocks,
