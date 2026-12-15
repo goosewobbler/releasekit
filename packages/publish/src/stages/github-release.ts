@@ -97,35 +97,31 @@ interface TagResolution {
   version: string;
 }
 
+/**
+ * Matches the tag against each package's full, sanitized and unscoped name, followed by "@" or "-". The longest
+ * matching name wins, so "pkg-utils-v1.0.0" resolves to "pkg-utils" rather than "pkg".
+ */
 function resolveTagPackage(tag: string, packageNames: string[]): TagResolution | null {
-  // Longest sanitized name first, to resolve prefix ambiguity.
-  const sorted = [...packageNames].sort((a, b) => sanitizePackageName(b).length - sanitizePackageName(a).length);
-  for (const packageName of sorted) {
-    // Raw, unsanitized name: "@scope/pkg@v1.0.0"
-    const atPrefix = `${packageName}@`;
-    if (tag.startsWith(atPrefix)) {
-      return { packageName, version: tag.slice(atPrefix.length) };
-    }
-    const sanitized = sanitizePackageName(packageName);
-    // Sanitized name, "@" separator: "scope-pkg@v1.0.0", from tagTemplate "${packageName}@v${version}" on a
-    // scoped name. Unscoped names collapse to `atPrefix` above.
-    const sanitizedAtPrefix = `${sanitized}@`;
-    if (sanitizedAtPrefix !== atPrefix && tag.startsWith(sanitizedAtPrefix)) {
-      const versionPart = tag.slice(sanitizedAtPrefix.length);
-      if (startsWithVersion(versionPart)) {
-        return { packageName, version: versionPart };
+  let best: { resolution: TagResolution; nameLength: number } | null = null;
+  for (const packageName of packageNames) {
+    for (const name of new Set([packageName, sanitizePackageName(packageName), unscopedPackageName(packageName)])) {
+      if (best && name.length <= best.nameLength) {
+        continue;
       }
-    }
-    // Sanitized name, "-" separator: "scope-pkg-v1.0.0"
-    const dashPrefix = `${sanitized}-`;
-    if (tag.startsWith(dashPrefix)) {
-      const versionPart = tag.slice(dashPrefix.length);
-      if (startsWithVersion(versionPart)) {
-        return { packageName, version: versionPart };
+      for (const separator of ['@', '-']) {
+        const prefix = `${name}${separator}`;
+        if (!tag.startsWith(prefix)) {
+          continue;
+        }
+        const version = tag.slice(prefix.length);
+        // "<full name>@" is the package's own tag whatever follows it.
+        if ((name === packageName && separator === '@') || startsWithVersion(version)) {
+          best = { resolution: { packageName, version }, nameLength: name.length };
+        }
       }
     }
   }
-  return null;
+  return best?.resolution ?? null;
 }
 
 function startsWithPackageName(tag: string, packageName: string): boolean {

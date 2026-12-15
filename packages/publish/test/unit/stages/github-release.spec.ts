@@ -298,6 +298,34 @@ describe('github-release stage', () => {
     expect(args[args.indexOf('--title') + 1]).toBe('@scope/pkg: v1.2.4');
   });
 
+  it("should title and fill a release by its package when no update carries a tag that drops the package's scope", async () => {
+    const { execCommand } = await import('../../../src/utils/exec.js');
+
+    const ctx = createContext({
+      input: {
+        dryRun: false,
+        updates: [{ packageName: '@scope/pkg', newVersion: '1.2.4', filePath: '/package.json' }],
+        changelogs: [],
+        tags: ['pkg-v1.2.4'],
+      },
+      output: {
+        dryRun: false,
+        git: { committed: true, tags: ['pkg-v1.2.4'], pushed: true },
+        npm: [],
+        cargo: [],
+        verification: [],
+        githubReleases: [],
+      },
+      releaseNotes: { '@scope/pkg': 'Notes for pkg', '@scope/other': 'Notes for other' },
+    });
+
+    await runGithubReleaseStage(ctx);
+
+    const args = vi.mocked(execCommand).mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--title') + 1]).toBe('@scope/pkg: v1.2.4');
+    expect(notesFiles.get(args)).toBe('Notes for pkg');
+  });
+
   it('should match sanitized tag to release notes keyed by scoped package name', async () => {
     const { execCommand } = await import('../../../src/utils/exec.js');
 
@@ -666,6 +694,38 @@ describe('github-release stage', () => {
       const args = vi.mocked(execCommand).mock.calls[0]?.[1] as string[];
       expect(args).toEqual(expect.arrayContaining(['release', 'create', 'pkg-public@v1.0.0']));
     });
+
+    it.each(['pkg-v1.2.4', 'pkg@1.2.4', '@scope/pkg-v1.2.4'])(
+      'should skip a listed package by the tag %s when no update carries it',
+      async (tag) => {
+        const { execCommand } = await import('../../../src/utils/exec.js');
+        const config = getDefaultConfig();
+        config.githubRelease.skipPackages = ['@scope/pkg'];
+
+        const ctx = createContext({
+          config,
+          input: {
+            dryRun: false,
+            updates: [{ packageName: '@scope/pkg', newVersion: '1.2.4', filePath: '/package.json' }],
+            changelogs: [],
+            tags: [tag],
+          },
+          output: {
+            dryRun: false,
+            git: { committed: true, tags: [tag], pushed: true },
+            npm: [],
+            cargo: [],
+            verification: [],
+            githubReleases: [],
+          },
+        });
+
+        await runGithubReleaseStage(ctx);
+
+        expect(execCommand).not.toHaveBeenCalled();
+        expect(ctx.output.githubReleases).toHaveLength(0);
+      },
+    );
   });
 
   describe('GitHub release pre-existence check', () => {
