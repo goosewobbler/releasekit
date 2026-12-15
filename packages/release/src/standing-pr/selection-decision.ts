@@ -54,108 +54,130 @@ export interface SelectionInput {
 
 export interface SelectionDecision {
   deselected: Set<string>;
-  /** The channel toggles to render ticked. */
-  prereleasedTicks: string[];
-  graduatedTicks: string[];
-  graduationRowsTicked: Set<string>;
-  syncGraduated: boolean;
-  /** For the version write. */
-  graduate: string[];
-  prereleaseScope: string[];
   /** Every queued change is held back, and nothing else graduates. */
   allHeldBack: boolean;
+  /** The checkboxes to render ticked. */
+  ticks: {
+    prereleased: string[];
+    graduated: string[];
+    graduationRows: Set<string>;
+    syncGraduation: boolean;
+  };
+  /** The version write's channel options. */
+  write: {
+    graduate: string[];
+    prereleaseScope: string[];
+  };
   /** Body changes reset because their editor isn't authorized. */
   denied: DeniedChange[];
   warnings: string[];
 }
 
-function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+interface ChannelTicks {
+  prereleased: string[];
+  graduated: string[];
+  graduationRows: string[];
+  syncGraduation: boolean;
+}
+
+interface PackageIndex {
+  changed: ReadonlySet<string>;
+  update(name: string): Update | undefined;
+  /**
+   * A channel shift must move the package's whole group; independent groups put each member on its own prerelease
+   * line, fixed/linked share one.
+   */
+  toGroup(names: Iterable<string>): string[];
+  /** Fixed/linked members share one version, so a graduation row's tick moves its whole group. */
+  toGraduationGroup(names: Iterable<string>): string[];
+}
+
+export function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
 }
 
-export function decideSelection(input: SelectionInput): SelectionDecision {
-  const { sync, queued, updates, graduationNames, groups, primaryConfig, channelToggle, body, prior, labels } = input;
-  const denied: DeniedChange[] = [];
-  const warnings: string[] = [];
-  const changedNames = new Set(updates.map((u) => u.packageName));
-  const graduationGroups = new Map(graduationNames.map((name) => [name, lockstepGroupOf(name, groups)]));
-
-  const bodyDeselected = new Set(body?.deselected ?? []);
-  let priorDeselected: ReadonlySet<string> = bodyDeselected;
-  if (!input.bodyAuthorized) {
-    const manifestDeselected = new Set(prior.deselected ?? []);
-    priorDeselected = manifestDeselected;
-    // The manifest holds a held-back primary's whole unit, but only rows with a toggle can differ.
-    const bodyRows = new Set(body?.rows ?? []);
-    const manifestShown = new Set([...manifestDeselected].filter((name) => bodyRows.has(name)));
-    if (body && !setsEqual(bodyDeselected, manifestShown)) {
-      denied.push('selection');
-    }
-  }
-
-  const deselected = new Set<string>();
-  // A residual selection region (e.g. from before the repo switched to sync) must not narrow a sync release.
-  if (input.strategy !== 'sync') {
-    if (primaryConfig && primaryConfig.selection !== 'granular') {
-      // A held-back primary cascades to its whole closure, so groups are never split and the lockstep guard below
-      // doesn't apply.
-      for (const name of cascadeDeselection(computeHierarchy([...updates], primaryConfig), priorDeselected)) {
-        deselected.add(name);
-      }
-    } else {
-      // A lockstep (fixed/linked) member's untick is ignored, so its row re-renders ticked.
-      for (const name of priorDeselected) {
-        if (!changedNames.has(name)) {
-          continue;
-        }
-        const update = updates.find((u) => u.packageName === name);
-        const groupSync = update?.group ? groups[update.group]?.sync : undefined;
-        if (groupSync === 'fixed' || groupSync === 'linked') {
-          warnings.push(
-            `Selection: ignoring held-back \`${name}\` — lockstep group \`${update?.group}\` members release together.`,
-          );
-          continue;
-        }
-        deselected.add(name);
+function packageIndex({ updates, graduationNames, groups }: SelectionInput): PackageIndex {
+  const byName = new Map(updates.map((u) => [u.packageName, u]));
+  const groupExpander = (byGroup: ReadonlyMap<string, string | undefined>) => {
+    const members = new Map<string, string[]>();
+    for (const [name, group] of byGroup) {
+      if (group !== undefined) {
+        members.set(group, [...(members.get(group) ?? []), name]);
       }
     }
-  }
-
-  // A channel shift must move the package's whole group; independent groups put each member on its own prerelease
-  // line, fixed/linked share one.
-  const expandToGroup = (names: Iterable<string>): string[] => {
-    const out = new Set<string>();
-    for (const name of names) {
-      out.add(name);
-      const grp = updates.find((u) => u.packageName === name)?.group;
-      if (grp) {
-        for (const u of updates) {
-          if (u.group === grp) {
-            out.add(u.packageName);
-          }
-        }
-      }
-    }
-    return [...out];
-  };
-
-  // Fixed/linked members share one version, so a graduation row's tick moves its whole group.
-  const expandGraduationRows = (names: Iterable<string>): string[] => {
-    const out = new Set<string>();
-    for (const name of names) {
-      out.add(name);
-      const group = graduationGroups.get(name);
-      if (group === undefined) {
-        continue;
-      }
-      for (const [mate, mateGroup] of graduationGroups) {
-        if (mateGroup === group) {
+    return (names: Iterable<string>): string[] => {
+      const out = new Set<string>();
+      for (const name of names) {
+        out.add(name);
+        const group = byGroup.get(name);
+        for (const mate of group === undefined ? [] : (members.get(group) ?? [])) {
           out.add(mate);
         }
       }
-    }
-    return [...out];
+      return [...out];
+    };
   };
+  return {
+    changed: new Set(byName.keys()),
+    update: (name) => byName.get(name),
+    toGroup: groupExpander(new Map(updates.map((u) => [u.packageName, u.group]))),
+    toGraduationGroup: groupExpander(new Map(graduationNames.map((name) => [name, lockstepGroupOf(name, groups)]))),
+  };
+}
+
+/** The body's held-back ticks, or the manifest's when its editor isn't authorized. */
+function heldBackTicks({ body, prior, bodyAuthorized }: SelectionInput): { ticks: Set<string>; denied: boolean } {
+  const bodyDeselected = new Set(body?.deselected ?? []);
+  if (bodyAuthorized) {
+    return { ticks: bodyDeselected, denied: false };
+  }
+  const manifestDeselected = new Set(prior.deselected ?? []);
+  // The manifest holds a held-back primary's whole unit, but only rows with a toggle can differ.
+  const bodyRows = new Set(body?.rows ?? []);
+  const manifestShown = new Set([...manifestDeselected].filter((name) => bodyRows.has(name)));
+  return { ticks: manifestDeselected, denied: !!body && !setsEqual(bodyDeselected, manifestShown) };
+}
+
+function heldBack(
+  { strategy, updates, groups, primaryConfig }: SelectionInput,
+  index: PackageIndex,
+  ticks: ReadonlySet<string>,
+): { deselected: Set<string>; warnings: string[] } {
+  const deselected = new Set<string>();
+  const warnings: string[] = [];
+  // A residual selection region (e.g. from before the repo switched to sync) must not narrow a sync release.
+  if (strategy === 'sync') {
+    return { deselected, warnings };
+  }
+  if (primaryConfig && primaryConfig.selection !== 'granular') {
+    // A held-back primary cascades to its whole closure, so groups are never split and the lockstep guard below
+    // doesn't apply.
+    for (const name of cascadeDeselection(computeHierarchy([...updates], primaryConfig), ticks)) {
+      deselected.add(name);
+    }
+    return { deselected, warnings };
+  }
+  // A lockstep (fixed/linked) member's untick is ignored, so its row re-renders ticked.
+  for (const name of ticks) {
+    const update = index.update(name);
+    if (!update) {
+      continue;
+    }
+    const groupSync = update.group ? groups[update.group]?.sync : undefined;
+    if (groupSync === 'fixed' || groupSync === 'linked') {
+      warnings.push(
+        `Selection: ignoring held-back \`${name}\` — lockstep group \`${update.group}\` members release together.`,
+      );
+      continue;
+    }
+    deselected.add(name);
+  }
+  return { deselected, warnings };
+}
+
+/** The body's channel ticks, or the manifest's when its editor isn't authorized. */
+function channelTicks(input: SelectionInput, index: PackageIndex): ChannelTicks & { denied: boolean } {
+  const { sync, queued, graduationNames, channelToggle, body, prior } = input;
 
   // A label renders its graduation ticked, so once the label goes, that rendered tick mustn't count as the user's.
   const priorLabelsApplied = prior.labels.conflicts.length === 0;
@@ -163,8 +185,8 @@ export function decideSelection(input: SelectionInput): SelectionDecision {
     priorLabelsApplied &&
     (!!prior.labels.stable || shouldMatchPackageTargets(name, [...(prior.labels.graduate ?? [])]));
   const priorForced = new Set([
-    ...expandGraduationRows(graduationNames.filter(priorLabelGraduated)),
-    ...expandToGroup([...changedNames].filter(priorLabelGraduated)),
+    ...index.toGraduationGroup(graduationNames.filter(priorLabelGraduated)),
+    ...index.toGroup([...index.changed].filter(priorLabelGraduated)),
   ]);
   const priorSyncForced = priorLabelsApplied && !!prior.labels.stable;
   // The sync checkbox looks the same with or without queued changes, so a tick given with none lapses once some arrive.
@@ -176,65 +198,73 @@ export function decideSelection(input: SelectionInput): SelectionDecision {
 
   // Nested toggles count only with channelToggle; graduation rows and the sync checkbox always show.
   const bodyChannel = body?.channel ?? { prereleased: [], graduated: [], graduationRows: [] };
-  let prereleasedTicks = channelToggle ? [...bodyChannel.prereleased] : [];
-  let graduatedTicks = channelToggle ? userTicks(bodyChannel.graduated, changedNames) : [];
-  let graduationRowTicks = userTicks([...bodyChannel.graduated, ...bodyChannel.graduationRows], graduationNames);
+  const prereleased = channelToggle ? [...bodyChannel.prereleased] : [];
+  const graduated = channelToggle ? userTicks(bodyChannel.graduated, index.changed) : [];
+  const rowTicks = userTicks([...bodyChannel.graduated, ...bodyChannel.graduationRows], graduationNames);
   // Ticking any member's row graduates its group, so unticking any member's row ungraduates it.
-  const bodyRowTicks = new Set(graduationRowTicks);
+  const bodyRowTicks = new Set(rowTicks);
   const untickedRows = (prior.graduationRows ?? []).filter(
     (name) => graduationNames.includes(name) && !bodyRowTicks.has(name),
   );
-  const ungraduated = new Set(expandGraduationRows(untickedRows));
-  graduationRowTicks = graduationRowTicks.filter((name) => !ungraduated.has(name));
-  let syncGraduationTick = !!body?.syncGraduation && !priorSyncForced && !priorSyncLapsed;
-
-  // As with the selection, channels reset to the manifest's unless an authorized actor last wrote the body.
-  // The manifest stores group-expanded sets but the body holds raw ticks, so expand the body before comparing or
-  // untoggled group-mates misfire the notice.
-  if (!input.bodyAuthorized) {
-    const manifestPrereleased = channelToggle ? [...(prior.prereleased ?? [])] : [];
-    const manifestGraduated = prior.graduated ?? [];
-    const manifestRowTicks = new Set(prior.graduationRows ?? []);
-    const manifestNested = channelToggle
-      ? userTicks(
-          manifestGraduated.filter((name) => !manifestRowTicks.has(name)),
-          changedNames,
-        )
-      : [];
-    const manifestRows = userTicks(manifestGraduated, graduationNames);
-    const manifestSync = sync && manifestGraduated.length > 0 && !priorSyncForced && !priorSyncLapsed;
-    const bodyPrereleased = new Set(expandToGroup(prereleasedTicks));
-    const bodyGraduated = new Set(expandToGroup(graduatedTicks));
-    // Only an added graduate toggle triggers the notice.
-    const prereleaseChanged = !setsEqual(bodyPrereleased, new Set(manifestPrereleased));
-    const graduateAdded = [...bodyGraduated].some((name) => !manifestNested.includes(name));
-    const rowsChanged = !setsEqual(new Set(expandGraduationRows(graduationRowTicks)), new Set(manifestRows));
-    const syncChanged = input.syncGraduationOffered && syncGraduationTick !== manifestSync;
-    prereleasedTicks = manifestPrereleased;
-    graduatedTicks = manifestNested;
-    graduationRowTicks = manifestRows;
-    syncGraduationTick = manifestSync;
-    if (body && (prereleaseChanged || graduateAdded || rowsChanged || syncChanged)) {
-      denied.push('channel');
-    }
+  const ungraduated = new Set(index.toGraduationGroup(untickedRows));
+  const graduationRows = rowTicks.filter((name) => !ungraduated.has(name));
+  const syncGraduation = !!body?.syncGraduation && !priorSyncForced && !priorSyncLapsed;
+  if (input.bodyAuthorized) {
+    return { prereleased, graduated, graduationRows, syncGraduation, denied: false };
   }
 
-  const prereleaseScope = expandToGroup(prereleasedTicks.filter((n) => !deselected.has(n)));
+  // The manifest stores group-expanded sets but the body holds raw ticks, so expand the body before comparing or
+  // untoggled group-mates misfire the notice.
+  const manifestGraduated = prior.graduated ?? [];
+  const manifestRowTicks = new Set(prior.graduationRows ?? []);
+  const manifest: ChannelTicks = {
+    prereleased: channelToggle ? [...(prior.prereleased ?? [])] : [],
+    graduated: channelToggle
+      ? userTicks(
+          manifestGraduated.filter((name) => !manifestRowTicks.has(name)),
+          index.changed,
+        )
+      : [],
+    graduationRows: userTicks(manifestGraduated, graduationNames),
+    syncGraduation: sync && manifestGraduated.length > 0 && !priorSyncForced && !priorSyncLapsed,
+  };
+  const prereleaseChanged = !setsEqual(new Set(index.toGroup(prereleased)), new Set(manifest.prereleased));
+  // Only an added graduate toggle triggers the notice.
+  const graduateAdded = index.toGroup(graduated).some((name) => !manifest.graduated.includes(name));
+  const rowsChanged = !setsEqual(new Set(index.toGraduationGroup(graduationRows)), new Set(manifest.graduationRows));
+  const syncChanged = input.syncGraduationOffered && syncGraduation !== manifest.syncGraduation;
+  return { ...manifest, denied: !!body && (prereleaseChanged || graduateAdded || rowsChanged || syncChanged) };
+}
+
+export function decideSelection(input: SelectionInput): SelectionDecision {
+  const { updates, graduationNames, labels } = input;
+  const index = packageIndex(input);
+  const heldBackSelection = heldBackTicks(input);
+  const { deselected, warnings } = heldBack(input, index, heldBackSelection.ticks);
+  const channel = channelTicks(input, index);
+  const denied: DeniedChange[] = [];
+  if (heldBackSelection.denied) {
+    denied.push('selection');
+  }
+  if (channel.denied) {
+    denied.push('channel');
+  }
+
+  const prereleaseScope = index.toGroup(channel.prereleased.filter((n) => !deselected.has(n)));
   const labelGraduatedRows = graduationNames.filter(
     (name) => !!labels.stable || shouldMatchPackageTargets(name, [...(labels.graduate ?? [])]),
   );
-  const graduationRowsTicked = new Set(expandGraduationRows([...graduationRowTicks, ...labelGraduatedRows]));
-  const syncGraduated = !!labels.stable || (input.syncGraduationOffered && syncGraduationTick);
+  const graduationRows = new Set(index.toGraduationGroup([...channel.graduationRows, ...labelGraduatedRows]));
   const graduateTargets = [
     ...new Set([
       ...(labels.graduate ?? []),
-      ...expandToGroup(graduatedTicks.filter((n) => !deselected.has(n))),
-      ...graduationRowsTicked,
+      ...index.toGroup(channel.graduated.filter((n) => !deselected.has(n))),
+      ...graduationRows,
     ]),
   ];
   // Targets can be globs (`graduate:@scope/*`); expand them so the conflict check drops only the packages a
   // prerelease toggle also names, not the whole glob.
-  const graduateAll = [...changedNames, ...graduationNames].filter((name) =>
+  const graduateAll = [...index.changed, ...graduationNames].filter((name) =>
     shouldMatchPackageTargets(name, graduateTargets),
   );
   const { graduate, conflicts } = resolveChannelConflicts(graduateAll, prereleaseScope);
@@ -245,20 +275,19 @@ export function decideSelection(input: SelectionInput): SelectionDecision {
     );
   }
 
-  const allHeldBack =
-    updates.length > 0 &&
-    updates.every((u) => deselected.has(u.packageName)) &&
-    graduate.every((name) => deselected.has(name));
-
   return {
     deselected,
-    prereleasedTicks,
-    graduatedTicks,
-    graduationRowsTicked,
-    syncGraduated,
-    graduate,
-    prereleaseScope,
-    allHeldBack,
+    allHeldBack:
+      updates.length > 0 &&
+      updates.every((u) => deselected.has(u.packageName)) &&
+      graduate.every((name) => deselected.has(name)),
+    ticks: {
+      prereleased: channel.prereleased,
+      graduated: channel.graduated,
+      graduationRows,
+      syncGraduation: !!labels.stable || (input.syncGraduationOffered && channel.syncGraduation),
+    },
+    write: { graduate, prereleaseScope },
     denied,
     warnings,
   };

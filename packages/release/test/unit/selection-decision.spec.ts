@@ -84,7 +84,7 @@ describe('decideSelection', () => {
         graduationNames: ['c'],
       });
 
-      expect(decision.graduate).toEqual(['c']);
+      expect(decision.write.graduate).toEqual(['c']);
       expect(decision.allHeldBack).toBe(false);
     });
 
@@ -141,8 +141,8 @@ describe('decideSelection', () => {
         body: { channel: { graduationRows: ['c'] } },
       });
 
-      expect([...decision.graduationRowsTicked]).toEqual([]);
-      expect(decision.graduate).toEqual([]);
+      expect([...decision.ticks.graduationRows]).toEqual([]);
+      expect(decision.write.graduate).toEqual([]);
       expect(decision.denied).toEqual(['channel']);
     });
 
@@ -154,7 +154,7 @@ describe('decideSelection', () => {
         body: { channel: { prereleased: ['a'] } },
       });
 
-      expect(decision.prereleaseScope).toEqual(['a']);
+      expect(decision.write.prereleaseScope).toEqual(['a']);
       expect(decision.denied).toEqual([]);
     });
   });
@@ -190,7 +190,7 @@ describe('decideSelection', () => {
     ])('should decide the graduation rows for %s', (_, input, ticked) => {
       const decision = decide({ graduationNames: ['c', 'd'], ...input });
 
-      expect([...decision.graduationRowsTicked].sort()).toEqual(ticked);
+      expect([...decision.ticks.graduationRows].sort()).toEqual(ticked);
     });
   });
 
@@ -202,15 +202,15 @@ describe('decideSelection', () => {
         body: { channel: { prereleased: ['a'] } },
       });
 
-      expect(decision.prereleaseScope.sort()).toEqual(['a', 'b']);
-      expect(decision.prereleasedTicks).toEqual(['a']);
+      expect(decision.write.prereleaseScope.sort()).toEqual(['a', 'b']);
+      expect(decision.ticks.prereleased).toEqual(['a']);
     });
 
     it('should ignore the toggles without channelToggle', () => {
       const decision = decide({ body: { channel: { prereleased: ['a'], graduated: ['b'] } } });
 
-      expect(decision.prereleaseScope).toEqual([]);
-      expect(decision.graduate).toEqual([]);
+      expect(decision.write.prereleaseScope).toEqual([]);
+      expect(decision.write.graduate).toEqual([]);
     });
 
     it("should drop a held-back package's prerelease toggle", () => {
@@ -219,7 +219,7 @@ describe('decideSelection', () => {
         body: { deselected: ['a'], channel: { prereleased: ['a'] } },
       });
 
-      expect(decision.prereleaseScope).toEqual([]);
+      expect(decision.write.prereleaseScope).toEqual([]);
     });
 
     it('should let a prerelease toggle win over a graduate label, with a warning', () => {
@@ -229,7 +229,7 @@ describe('decideSelection', () => {
         body: { channel: { prereleased: ['a'] } },
       });
 
-      expect(decision.graduate).toEqual(['b']);
+      expect(decision.write.graduate).toEqual(['b']);
       expect(decision.warnings).toEqual([expect.stringContaining('`a` set to prerelease and graduate at once')]);
     });
   });
@@ -249,7 +249,7 @@ describe('decideSelection', () => {
         false,
       ],
       ['the graduate label', { labels: { stable: true } }, true],
-    ])('should decide the sync graduation for %s', (_, input, syncGraduated) => {
+    ])('should decide the sync graduation for %s', (_, input, syncGraduation) => {
       const decision = decide({
         sync: true,
         strategy: 'sync',
@@ -258,7 +258,7 @@ describe('decideSelection', () => {
         ...input,
       });
 
-      expect(decision.syncGraduated).toBe(syncGraduated);
+      expect(decision.ticks.syncGraduation).toBe(syncGraduation);
     });
   });
 });

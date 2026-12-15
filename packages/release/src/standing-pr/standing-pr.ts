@@ -61,7 +61,7 @@ import {
   releaseNotesInputHashes,
 } from './notes-state.js';
 import { ProgressBanner } from './progress-banner.js';
-import { type DeniedChange, decideSelection } from './selection-decision.js';
+import { type DeniedChange, decideSelection, setsEqual } from './selection-decision.js';
 import {
   type ChannelToggleConfig,
   extractChannelSelection,
@@ -1015,10 +1015,6 @@ async function closeEmptyQueue(
   return { action: 'noop' };
 }
 
-function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  return a.size === b.size && [...a].every((x) => b.has(x));
-}
-
 async function postDeniedNotice(
   forge: Forge,
   prNumber: number,
@@ -1440,17 +1436,16 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
       await postDeniedNotice(forge, existingStandingPr.number, authz, kind);
     }
   }
-  const effectiveDeselected = selection.deselected;
-  const { allHeldBack, graduationRowsTicked, syncGraduated } = selection;
+  const { deselected, allHeldBack, ticks, write } = selection;
 
   // Held-back packages are excluded, not just unticked, so no untagged orphan bump lands on base. Channel ticks apply
   // only here, not to the dry run, so its projected-channel render keeps the marker that round-trips the tick.
   const writeOptions = buildBaseReleaseOptions(options, false, {
     ...buildExtras,
-    stable: syncGraduated || undefined,
-    exclude: [...effectiveDeselected, ...(belowMinPackages ? queuedNames : [])],
-    graduate: selection.graduate.length > 0 ? selection.graduate : undefined,
-    prereleaseScope: selection.prereleaseScope.length > 0 ? selection.prereleaseScope : undefined,
+    stable: ticks.syncGraduation || undefined,
+    exclude: [...deselected, ...(belowMinPackages ? queuedNames : [])],
+    graduate: write.graduate.length > 0 ? write.graduate : undefined,
+    prereleaseScope: write.prereleaseScope.length > 0 ? write.prereleaseScope : undefined,
   });
   let versionOutput: VersionOutput;
   if (allHeldBack) {
@@ -1551,9 +1546,9 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   const graduatedPackages = graduatedPackageNames(versionOutput, workspaceVersions);
   const rowGraduated =
-    sync && syncGraduated && !queued
+    sync && ticks.syncGraduation && !queued
       ? graduatedPackages
-      : graduatedPackages.filter((name) => graduationRowsTicked.has(name));
+      : graduatedPackages.filter((name) => ticks.graduationRows.has(name));
 
   const queuedEntries = new Map(versionOutputDry.changelogs.map((cl) => [cl.packageName, cl.entries]));
   // A sync release records its changes once, in its shared changelog, and graduates as one.
@@ -1594,11 +1589,11 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     headSha: baseSha,
     firstUpdatedAt,
     overrideLabels: extractOverrideLabels(effectiveLabels, ciConfig),
-    deselected: effectiveDeselected.size > 0 ? [...effectiveDeselected].sort() : undefined,
+    deselected: deselected.size > 0 ? [...deselected].sort() : undefined,
     graduated: graduatedPackages.length > 0 ? graduatedPackages : undefined,
     graduationRows: rowGraduated.length > 0 ? rowGraduated : undefined,
     graduationHolds: graduationHolds.length > 0 ? graduationHolds : undefined,
-    prereleased: selection.prereleaseScope.length > 0 ? [...selection.prereleaseScope].sort() : undefined,
+    prereleased: write.prereleaseScope.length > 0 ? [...write.prereleaseScope].sort() : undefined,
     notesRegions: Object.keys(notesRegionStates).length > 0 ? notesRegionStates : undefined,
   };
   assertManifestCommentFits(manifest);
@@ -1648,13 +1643,13 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   let renderSelectionBlock: ((withChangelogs: boolean) => string) | undefined;
   if (!sync && versionOutputDry.strategy !== 'sync') {
     let graph: WorkspaceDependencyGraph | undefined;
-    if (effectiveDeselected.size > 0) {
+    if (deselected.size > 0) {
       const { getWorkspaceDependencyGraph } = await import('@releasekit/version');
       graph = await getWorkspaceDependencyGraph({ cwd, configPath: options.config });
     }
     // Ticked graduations appear only in the write output.
     const releasing = new Set(publishableUpdates(versionOutput).map((u) => u.packageName));
-    const warnings = selectionWarnings(dryUpdates, effectiveDeselected, groups, graph && { graph, releasing });
+    const warnings = selectionWarnings(dryUpdates, deselected, groups, graph && { graph, releasing });
     for (const w of warnings) {
       warn(`Selection: ${w.reason}`);
     }
@@ -1662,16 +1657,16 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     const rowChangelog = makeRowChangelogRenderer(versionOutputRows.changelogs, changelogRefsMode);
     const channelToggle: ChannelToggleConfig | undefined = channelToggleEnabled
       ? {
-          prereleased: new Set(selection.prereleasedTicks),
-          graduated: new Set(selection.graduatedTicks),
+          prereleased: new Set(ticks.prereleased),
+          graduated: new Set(ticks.graduated),
           prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
         }
       : undefined;
-    const graduation: GraduationRowsConfig = { updates: graduationUpdates, ticked: graduationRowsTicked };
+    const graduation: GraduationRowsConfig = { updates: graduationUpdates, ticked: ticks.graduationRows };
     renderSelectionBlock = (withChangelogs) =>
       renderSelectionRegion(
         dryUpdates,
-        effectiveDeselected,
+        deselected,
         primaryConfig,
         withChangelogs ? rowChangelog : undefined,
         channelToggle,
@@ -1679,7 +1674,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
       ) + warningSuffix;
   }
   const syncGraduation = syncGraduationOffered
-    ? renderSyncGraduation(syncVersionDisplay(versionOutputRows), syncGraduated)
+    ? renderSyncGraduation(syncVersionDisplay(versionOutputRows), ticks.syncGraduation)
     : undefined;
 
   // From the write output, so it mirrors what publishes. The toggle only removes redundancy, never data: sync has no
