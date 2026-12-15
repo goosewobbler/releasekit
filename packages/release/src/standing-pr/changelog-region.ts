@@ -1,8 +1,8 @@
 import {
+  ChangeIndex,
   type ChangelogRefsMode,
   groupChangelogSections,
   renderChangelogEntryLine,
-  sameChange,
   type VersionChangelogEntry,
   type VersionOutput,
 } from '@releasekit/core';
@@ -28,14 +28,16 @@ interface DedupedEntry {
 /** Drops synthetic lockstep-carry placeholders (`Update version to X`), which aren't real changes. */
 function dedupe(attributed: AttributedEntry[]): DedupedEntry[] {
   const order: DedupedEntry[] = [];
+  const index = new ChangeIndex<DedupedEntry>();
   for (const { entry, pkg } of attributed) {
     if (entry.synthetic) {
       continue;
     }
-    let agg = order.find((d) => sameChange(d.entry, entry));
+    let agg = index.get(entry);
     if (!agg) {
       agg = { entry, pkgs: new Set() };
       order.push(agg);
+      index.set(entry, agg);
     }
     if (pkg) {
       agg.pkgs.add(pkg);

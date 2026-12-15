@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type Change,
   renderChangelogBlock,
   resolvePackageNotes,
-  sameChange,
   sharedPackageEntriesOf,
+  unlistedEntries,
 } from '../../src/changelogBlock.js';
 
 describe('renderChangelogBlock', () => {
@@ -124,17 +125,19 @@ describe('resolvePackageNotes', () => {
   });
 });
 
-describe('sameChange', () => {
+describe('unlistedEntries', () => {
   const fix = { type: 'fixed', description: 'handle empty input', scope: 'core' };
+  const unlisted = (entry: Change, listed: Change[]) => unlistedEntries([entry], listed).length === 1;
 
   it('should compare by id when both entries have one', () => {
-    expect(sameChange({ ...fix, id: 'a' }, { ...fix, id: 'b' })).toBe(false);
-    expect(sameChange({ ...fix, id: 'a' }, { ...fix, description: 'Reworded', id: 'a' })).toBe(true);
+    expect(unlisted({ ...fix, id: 'a' }, [{ ...fix, id: 'b' }])).toBe(true);
+    expect(unlisted({ ...fix, id: 'a' }, [{ ...fix, description: 'Reworded', id: 'a' }])).toBe(false);
   });
 
   it('should compare by content when either entry has no id', () => {
-    expect(sameChange({ ...fix, id: 'a' }, fix)).toBe(true);
-    expect(sameChange(fix, { ...fix, scope: 'utils' })).toBe(false);
-    expect(sameChange(fix, { ...fix, originalType: 'perf' })).toBe(false);
+    expect(unlisted({ ...fix, id: 'a' }, [fix])).toBe(false);
+    expect(unlisted(fix, [{ ...fix, id: 'a' }])).toBe(false);
+    expect(unlisted(fix, [{ ...fix, scope: 'utils' }])).toBe(true);
+    expect(unlisted(fix, [{ ...fix, originalType: 'perf' }])).toBe(true);
   });
 });

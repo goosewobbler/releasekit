@@ -27,13 +27,47 @@ interface SharedEntry extends Change {
 const contentKey = (e: Change) =>
   JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
 
-/** Manifests written before entries carried an `id` are compared by content. */
-export function sameChange(a: Change, b: Change): boolean {
-  return a.id && b.id ? a.id === b.id : contentKey(a) === contentKey(b);
+/**
+ * Two changes are the same when their ids match, or, when either has no id, their content does: manifests written
+ * before entries carried an `id` are compared by content. Lookups are indexed, as a full-history preview holds
+ * thousands of entries.
+ */
+export class ChangeIndex<V> {
+  private readonly byId = new Map<string, V>();
+  private readonly byContent = new Map<string, V>();
+  private readonly byContentWithoutId = new Map<string, V>();
+
+  get(change: Change): V | undefined {
+    if (!change.id) {
+      return this.byContent.get(contentKey(change));
+    }
+    return this.byId.get(change.id) ?? this.byContentWithoutId.get(contentKey(change));
+  }
+
+  has(change: Change): boolean {
+    return this.get(change) !== undefined;
+  }
+
+  /** The first change added under a key keeps it. */
+  set(change: Change, value: V): void {
+    const key = contentKey(change);
+    setFirst(this.byContent, key, value);
+    setFirst(change.id ? this.byId : this.byContentWithoutId, change.id ?? key, value);
+  }
+}
+
+function setFirst<V>(map: Map<string, V>, key: string, value: V): void {
+  if (!map.has(key)) {
+    map.set(key, value);
+  }
 }
 
 export function unlistedEntries<T extends Change>(entries: readonly T[], listed: readonly Change[]): T[] {
-  return entries.filter((e) => !listed.some((l) => sameChange(e, l)));
+  const index = new ChangeIndex<true>();
+  for (const l of listed) {
+    index.set(l, true);
+  }
+  return entries.filter((e) => !index.has(e));
 }
 
 /** A shared package's own changelog already lists its commits. */

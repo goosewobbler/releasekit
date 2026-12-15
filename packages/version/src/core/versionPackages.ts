@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import * as path from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import type { VersionChangelogEntry } from '@releasekit/core';
-import { sameChange, shouldMatchPackageTargets, shouldProcessPackage } from '@releasekit/core';
+import { shouldMatchPackageTargets, shouldProcessPackage, unlistedEntries } from '@releasekit/core';
 import semver from 'semver';
 import {
   type CommitRange,
@@ -416,11 +416,7 @@ async function collectEntries(
       { skip: await ctx.recordCommits(), onSkipped: (hashes) => warnRecordEdits(ctx, hashes) },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
-    for (const entry of repoLevelEntries) {
-      if (!shared.entries.some((e) => sameChange(e, entry))) {
-        shared.entries.push(entry);
-      }
-    }
+    shared.entries.push(...unlistedEntries(repoLevelEntries, shared.entries));
 
     // The package's own range, so a shared-package change its previous release listed doesn't come back. A shared
     // package's own dirs are left out too: its changelog already lists those commits.
