@@ -6,12 +6,17 @@ vi.mock('@releasekit/core');
 vi.mock('@releasekit/notes', () => ({
   detectMonorepo: vi.fn(),
 }));
+vi.mock('@releasekit/version', () => ({
+  RELEASE_TOOLS: ['changesets'],
+  initVersionRecord: vi.fn().mockResolvedValue({ written: [], skipped: [] }),
+}));
 vi.mock('../../src/commands/labels-command.js', () => ({
   runLabelsSync: vi.fn(),
 }));
 
 import { EXIT_CODES, info } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
+import { initVersionRecord } from '@releasekit/version';
 import { createInitCommand } from '../../src/commands/init-command.js';
 import { runLabelsSync } from '../../src/commands/labels-command.js';
 
@@ -105,14 +110,23 @@ describe('createInitCommand', () => {
   });
 
   describe('existing config', () => {
-    it('should exit with an error when config already exists and --force is not set', () => {
+    it('should keep the config and still write the record when --force is not set', async () => {
       vi.mocked(fs.existsSync).mockReturnValue(true);
+
+      await parseInit();
+
+      expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled();
+      expect(vi.mocked(initVersionRecord)).toHaveBeenCalledWith(expect.objectContaining({ hadReleaseKitConfig: true }));
+    });
+
+    it('should exit with an error when the record cannot be written', async () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(initVersionRecord).mockRejectedValueOnce(new Error('ambiguous'));
       const mockExit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 
-      createInitCommand().parse(['node', 'init']);
+      await parseInit();
 
       expect(mockExit).toHaveBeenCalledWith(EXIT_CODES.GENERAL_ERROR);
-      expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled();
       mockExit.mockRestore();
     });
 
