@@ -539,7 +539,7 @@ export const ScopeConfigSchema = z.strictObject({
 });
 
 export const LLMPromptOverridesSchema = z.strictObject({
-  enhance: z.string().optional().describe('For the enhance task when categorize is off.'),
+  enhance: z.string().optional().describe('For the standalone enhance task.'),
   categorize: z.string().optional().describe('For the categorize task when enhance is off.'),
   enhanceAndCategorize: z
     .string()
@@ -579,7 +579,7 @@ const LLMConfigBaseSchema = z.strictObject({
     .positive()
     .optional()
     .describe(
-      "Maximum packages processed at once and, separately, entries a package's standalone enhance task rewrites at once. Default: 5.",
+      'Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5.',
     ),
   retry: LLMRetryConfigSchema.optional().describe('Retries for LLM requests that fail with a retryable error.'),
   tasks: LLMTasksConfigSchema.optional().describe('LLM tasks to run. Each is off unless set to true.'),

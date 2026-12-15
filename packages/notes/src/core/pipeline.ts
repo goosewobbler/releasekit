@@ -235,6 +235,65 @@ export function createDocumentContext(
   };
 }
 
+function createLlmProvider(llmConfig: LLMConfig & { model: string }): LLMProvider {
+  const rawProvider = createProvider(llmConfig);
+  // Innermost, so a cache hit skips both the provider call and the retry wrapper.
+  const baseProvider = llmConfig.cache
+    ? withContentHashCache(rawProvider, { model: llmConfig.model, baseURL: llmConfig.baseURL })
+    : rawProvider;
+  const retryOpts = llmConfig.retry ?? LLM_DEFAULTS.retry;
+  const configOptions = llmConfig.options;
+  return {
+    name: baseProvider.name,
+    capabilities: baseProvider.capabilities,
+    complete: (messages, opts) =>
+      withRetry(() => baseProvider.complete(messages, { ...configOptions, ...opts }), {
+        ...retryOpts,
+        shouldRetry: isRetryableLLMError,
+      }),
+  };
+}
+
+/** Once per entry, however many primaries bundle its package. */
+async function enhanceBundledEntries(
+  entries: readonly ChangelogEntry[],
+  llmConfig: LLMConfig & { model: string },
+  withContext: (entry: ChangelogEntry) => ChangelogEntry,
+): Promise<Map<ChangelogEntry, ChangelogEntry>> {
+  const raw = [...new Set(entries)];
+  if (raw.length === 0) {
+    return new Map();
+  }
+  try {
+    info(`Enhancing ${raw.length} bundled entries with LLM...`);
+    const enhanced = await enhanceEntries(
+      createLlmProvider(llmConfig),
+      raw.map(withContext),
+      { style: llmConfig.style, prompts: llmConfig.prompts },
+      llmConfig.concurrency,
+    );
+    return new Map(raw.map((entry, i) => [entry, enhanced[i] ?? entry]));
+  } catch (error) {
+    warn(`LLM enhance of bundled entries failed: ${error instanceof Error ? error.message : String(error)}.`);
+    return new Map();
+  }
+}
+
+/** Description only: categorize's scope and leadIn don't belong in a section grouped by type. */
+function ownWording(
+  raw: readonly TemplateContext[],
+  processed: readonly TemplateContext[],
+): Map<ChangelogEntry, ChangelogEntry> {
+  const rawByPackage = new Map(raw.map((ctx) => [ctx.packageName, ctx.entries]));
+  const wording = new Map<ChangelogEntry, ChangelogEntry>();
+  for (const ctx of processed) {
+    rawByPackage.get(ctx.packageName)?.forEach((entry, i) => {
+      wording.set(entry, { ...entry, description: ctx.entries[i]?.description ?? entry.description });
+    });
+  }
+  return wording;
+}
+
 async function processWithLLM(
   context: TemplateContext,
   llmConfig: LLMConfig & { model: string },
@@ -266,22 +325,7 @@ async function processWithLLM(
       info(`LLM base URL: ${llmConfig.baseURL}`);
     }
 
-    const rawProvider = createProvider(llmConfig);
-    // Innermost, so a cache hit skips both the provider call and the retry wrapper.
-    const baseProvider = llmConfig.cache
-      ? withContentHashCache(rawProvider, { model: llmConfig.model, baseURL: llmConfig.baseURL })
-      : rawProvider;
-    const retryOpts = llmConfig.retry ?? LLM_DEFAULTS.retry;
-    const configOptions = llmConfig.options;
-    provider = {
-      name: baseProvider.name,
-      capabilities: baseProvider.capabilities,
-      complete: (messages, opts) =>
-        withRetry(() => baseProvider.complete(messages, { ...configOptions, ...opts }), {
-          ...retryOpts,
-          shouldRetry: isRetryableLLMError,
-        }),
-    };
+    provider = createLlmProvider(llmConfig);
 
     const activeTasks = Object.entries(tasks)
       .filter(([, enabled]) => enabled)
@@ -438,6 +482,12 @@ export async function runPipeline(
   const releaseNotesConfig =
     config.releaseNotes === false || config.releaseNotes === undefined ? undefined : config.releaseNotes;
 
+  const sharedEntries = input.sharedEntries ?? [];
+  const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
+  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
+  const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
+  let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
+
   const llmConfig = releaseNotesConfig?.llm;
   if (llmConfig && runsLlmTasks(llmConfig, pipelineOptions?.skipReleaseNotes)) {
     assertLlmModel(llmConfig);
@@ -466,13 +516,17 @@ export async function runPipeline(
       );
     }
 
+    // Enhance only: categorize would nest its categories under each bundled package's heading.
+    const bundledEntries = llmConfig.tasks?.enhance
+      ? releaseNotesContexts.flatMap((ctx) => bundledOf(ctx).flatMap((pkg) => pkg.entries))
+      : [];
+
     const prCache = new Map<number, PRContext | null>();
     const pullRequestsEnabled = llmConfig.context?.pullRequests !== false;
     if (pullRequestsEnabled && ownerRepo) {
+      const llmEntries = [...releaseNotesContexts.flatMap((ctx) => ctx.entries), ...bundledEntries];
       // Only the entry's own PR: a PR its body names describes a different change.
-      const allPrNumbers = [
-        ...new Set(releaseNotesContexts.flatMap((ctx) => ctx.entries.flatMap((e) => ownPrNumber(e) ?? []))),
-      ];
+      const allPrNumbers = [...new Set(llmEntries.flatMap((e) => ownPrNumber(e) ?? []))];
 
       if (allPrNumbers.length > 0) {
         const token = resolveGitHubToken();
@@ -486,15 +540,13 @@ export async function runPipeline(
       }
     }
 
+    const withPrContext = (entry: ChangelogEntry): ChangelogEntry => {
+      const number = ownPrNumber(entry);
+      const pr = number === undefined ? undefined : prCache.get(number);
+      return pr ? { ...entry, context: { prs: [pr] } } : entry;
+    };
     if (prCache.size > 0) {
-      releaseNotesContexts = releaseNotesContexts.map((ctx) => ({
-        ...ctx,
-        entries: ctx.entries.map((entry) => {
-          const number = ownPrNumber(entry);
-          const pr = number === undefined ? undefined : prCache.get(number);
-          return pr ? { ...entry, context: { prs: [pr] } } : entry;
-        }),
-      }));
+      releaseNotesContexts = releaseNotesContexts.map((ctx) => ({ ...ctx, entries: ctx.entries.map(withPrContext) }));
     }
 
     const allPackageNames = input.packages.map((p) => p.packageName);
@@ -504,23 +556,32 @@ export async function runPipeline(
     releaseNotesContexts = await mapWithConcurrency(releaseNotesContexts, concurrency, (ctx) =>
       processWithLLM(ctx, llmConfig, examplesByPackage.get(ctx.packageName) ?? [], allPackageNames),
     );
+
+    if (bundledEntries.length > 0) {
+      // So a package's own notes and its bundled sections read the same.
+      const own = ownWording(changelogContexts, releaseNotesContexts);
+      const rest = bundledEntries.filter((e) => !own.has(e));
+      const enhanced = await enhanceBundledEntries(rest, llmConfig, withPrContext);
+      enhancedBundled = new Map([...own, ...enhanced]);
+    }
   }
 
-  const sharedEntries = input.sharedEntries ?? [];
-  const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
-  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
   const withShared = (ctx: TemplateContext): TemplateContext => {
     const projectWide = notesByPackage.get(ctx.packageName)?.projectWide ?? [];
     return projectWide.length > 0 ? { ...ctx, sharedEntries: projectWide } : ctx;
   };
   const withBundled = (ctx: TemplateContext): TemplateContext => {
-    const bundled = notesByPackage.get(ctx.packageName)?.bundled ?? [];
+    const bundled = bundledOf(ctx);
     if (bundled.length === 0) {
       return ctx;
     }
     // A primary bumped only for its bundled packages: they are its notes, not its placeholder.
     const entries = ctx.entries.filter((e) => e.description !== `Update version to ${ctx.version}`);
-    return { ...ctx, entries, bundled };
+    return {
+      ...ctx,
+      entries,
+      bundled: bundled.map((pkg) => ({ ...pkg, entries: pkg.entries.map((e) => enhancedBundled.get(e) ?? e) })),
+    };
   };
   releaseNotesContexts = releaseNotesContexts.map(withShared).map(withBundled);
 

@@ -10,6 +10,25 @@ vi.mock('../../src/llm/index.js', async (importOriginal) => {
   return { ...actual, createProvider: vi.fn() };
 });
 
+vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/llm/context/prFetcher.js')>();
+  return {
+    ...actual,
+    resolveGitHubToken: () => 'token',
+    fetchPullRequestContext: async (
+      _owner: string,
+      _repo: string,
+      numbers: number[],
+      _token: string,
+      cache: Map<number, unknown>,
+    ) => {
+      for (const number of numbers) {
+        cache.set(number, { number, title: `PR ${number}`, body: `body of PR ${number}` });
+      }
+    },
+  };
+});
+
 const versionOutput = JSON.stringify({
   dryRun: false,
   updates: [],
@@ -47,9 +66,13 @@ const BUNDLED =
   '### plugin 1.1.0\n\n#### Fixed\n\n- fix plugin\n';
 
 let tmpDir: string;
+let enhancePrompts: string[];
+let enhanceFails: boolean;
 
 beforeEach(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rk-notes-bundled-'));
+  enhancePrompts = [];
+  enhanceFails = false;
   const { createProvider } = await import('../../src/llm/index.js');
   vi.mocked(createProvider).mockReturnValue({
     name: 'stub',
@@ -58,9 +81,33 @@ beforeEach(async () => {
       if (messages[0]?.content.startsWith('You are writing release notes')) {
         return { content: 'LLM prose' };
       }
+      const entry = messages[1]?.content ?? '';
+      if (messages[0]?.content.startsWith('You are generating release notes')) {
+        const entries = [...entry.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
+          index: Number(index),
+          description: `Categorized ${description}`,
+          category: 'General',
+          scope: 'internal',
+          leadIn: null,
+        }));
+        return { content: JSON.stringify({ entries }) };
+      }
+      if (messages[0]?.content.startsWith('You are improving changelog entries') && !enhanceFails) {
+        enhancePrompts.push(entry);
+        return { content: `Enhanced ${entry.split('\n')[1]}` };
+      }
       throw new Error('unexpected prompt');
     },
   });
+});
+
+const llm = (tasks: Record<string, boolean>) => ({
+  provider: 'openai',
+  model: 'stub',
+  examples: 0,
+  context: { pullRequests: false },
+  retry: { maxAttempts: 1 },
+  tasks,
 });
 
 afterEach(() => {
@@ -167,20 +214,57 @@ describe('Bundled release notes', () => {
   });
 
   it('should follow the LLM prose', async () => {
-    const out = await render({
-      changelog: false,
-      releaseNotes: {
-        llm: {
-          provider: 'openai',
-          model: 'stub',
-          examples: 0,
-          context: { pullRequests: false },
-          tasks: { releaseNotes: true },
-        },
-      },
-    });
+    const out = await render({ changelog: false, releaseNotes: { llm: llm({ releaseNotes: true }) } });
 
     expect(out.body).toBe(`LLM prose\n\n${BUNDLED}`);
+  });
+
+  it('should enhance bundled entries but group them by type when categorize is on', async () => {
+    const out = await render({ changelog: false, releaseNotes: { llm: llm({ enhance: true, categorize: true }) } });
+
+    expect(out.body).toContain(
+      '### lib 1.0.1 → 1.0.2\n\n#### Added\n\n- Enhanced add lib option\n\n#### Fixed\n\n- Enhanced fix lib once\n\n' +
+        '### plugin 1.1.0\n\n#### Fixed\n\n- Categorized fix plugin\n',
+    );
+    expect(out.body).toMatch(/^### General\n\n.*Categorized add streaming/m);
+    expect(enhancePrompts.some((p) => p.includes('fix plugin'))).toBe(false);
+  });
+
+  it('should enhance a package bundled by several primaries once', async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[1].bundled = [{ packageName: 'lib', versions: ['1.0.2'] }];
+
+    const result = await processInput(
+      JSON.stringify(output),
+      { changelog: false, releaseNotes: { llm: llm({ enhance: true }) } },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).toContain('- Enhanced add lib option');
+    expect(result.releaseNotes?.plugin).toContain('### lib 1.0.2\n\n#### Added\n\n- Enhanced add lib option\n');
+    expect(enhancePrompts.filter((p) => p.includes('add lib option'))).toHaveLength(1);
+  });
+
+  it("should give the enhance task a bundled entry's pull request", async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[0].repoUrl = 'https://github.com/o/r';
+    output.bundledReleases[0].entries[0].prNumber = '#7';
+
+    await processInput(
+      JSON.stringify(output),
+      { changelog: false, releaseNotes: { llm: { ...llm({ enhance: true }), context: {} } } },
+      false,
+    );
+
+    expect(enhancePrompts.find((p) => p.includes('fix lib once'))).toContain('body of PR 7');
+  });
+
+  it("should keep a bundled package's own entries when enhancing fails", async () => {
+    enhanceFails = true;
+
+    const out = await render({ changelog: false, releaseNotes: { llm: llm({ enhance: true }) } });
+
+    expect(out.body).toContain(BUNDLED);
   });
 
   it('should give a template the bundled packages', async () => {

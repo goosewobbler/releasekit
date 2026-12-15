@@ -102,6 +102,8 @@ Entries are processed in parallel. Control the batch size with `concurrency` (de
 { "concurrency": 3 }
 ```
 
+It also rewrites [bundled release notes](./monorepo.md#bundled-release-notes), which stay grouped by type even with `categorize` on.
+
 > **Note:** Running `enhance` alone rewrites descriptions only. `leadIn` phrases and scope assignments need `categorize` too - see [Combined enhance + categorize](#combined-enhance--categorize).
 
 ---
@@ -191,15 +193,14 @@ When both `enhance: true` and `categorize: true` are set, the pipeline runs a si
 - Assigned `scope` (or `null`)
 - `leadIn` phrase (or `null`)
 
-This is more efficient than two sequential calls and produces richer output. Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call — the standalone `enhance` key applies only when `categorize` is disabled:
+This is more efficient than two sequential calls and produces richer output. Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call:
 
 ```json
 {
   "llm": {
     "prompts": {
       "instructions": {
-        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for purely additive changes.",
-        "enhance": "This applies only when categorize is disabled."
+        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for purely additive changes."
       }
     }
   }
@@ -365,7 +366,7 @@ Override the built-in prompt instructions for any task using `prompts.instructio
 }
 ```
 
-Key clarification: `enhanceAndCategorize` applies when **both** `enhance: true` and `categorize: true` are set (the combined single-call path). The `enhance` key applies only when `categorize` is disabled.
+Key clarification: `enhanceAndCategorize` applies when **both** `enhance: true` and `categorize: true` are set (the combined single-call path). The `enhance` key applies when `categorize` is disabled, and to bundled release notes.
 
 ---
 

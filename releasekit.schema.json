@@ -754,7 +754,7 @@
                     "concurrency": {
                       "type": "integer",
                       "minimum": 1,
-                      "description": "Maximum packages processed at once and, separately, entries a package's standalone enhance task rewrites at once. Default: 5."
+                      "description": "Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5."
                     },
                     "retry": {
                       "type": "object",
@@ -918,7 +918,7 @@
                           "properties": {
                             "enhance": {
                               "type": "string",
-                              "description": "For the enhance task when categorize is off."
+                              "description": "For the standalone enhance task."
                             },
                             "categorize": {
                               "type": "string",

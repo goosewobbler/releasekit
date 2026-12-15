@@ -336,7 +336,7 @@ LLM configuration for release notes.
 | `model` | string | — | Model identifier for the selected provider; releasekit ships no default. Checked only when a run calls the LLM, so other runs work without it. |
 | `baseURL` | string | — | Custom API base URL. Required for the openai-compatible provider. |
 | `apiKey` | string | — | API key. When unset, releasekit uses the key saved by releasekit-notes auth, then the provider's environment variable (e.g. OPENAI_API_KEY); prefer either to an inline key. |
-| `concurrency` | integer | — | Maximum packages processed at once and, separately, entries a package's standalone enhance task rewrites at once. Default: 5. |
+| `concurrency` | integer | — | Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5. |
 | `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
@@ -403,7 +403,7 @@ Extra instructions appended to a task's built-in system prompt. The task's outpu
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `enhance` | string | — | For the enhance task when categorize is off. |
+| `enhance` | string | — | For the standalone enhance task. |
 | `categorize` | string | — | For the categorize task when enhance is off. |
 | `enhanceAndCategorize` | string | — | For the combined task that replaces enhance and categorize when both are on. |
 | `summarize` | string | — | For the summarize task. |
