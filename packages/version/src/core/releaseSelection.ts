@@ -58,5 +58,5 @@ export function selectRelease(
     packages = packages.filter((pkg) => !excluded.has(pkg.packageJson.name));
     log(`Exclude filter: ${before} → ${packages.length} packages`, 'info');
   }
-  return { packages, targets, ...(prerequisites ? { prerequisites } : {}) };
+  return { packages, targets, prerequisites };
 }

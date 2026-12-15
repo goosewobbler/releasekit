@@ -35,14 +35,14 @@ export async function runVersionStep(options: ReleaseOptions, workspace?: Worksp
   };
 
   const engine = new VersionEngine(config, runOptions, workspace);
-  const pkgsResult = await engine.getWorkspacePackages();
-  const resolvedCount = pkgsResult.packages.length;
+  const packages = await engine.getWorkspacePackages();
+  const resolvedCount = packages.length;
 
   if (resolvedCount === 0) {
     throw new Error('No packages found in workspace');
   }
 
-  await engine.run(pkgsResult, targets);
+  await engine.run();
 
   return getJsonData() as VersionOutput;
 }

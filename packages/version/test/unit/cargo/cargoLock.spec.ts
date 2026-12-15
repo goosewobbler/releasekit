@@ -6,18 +6,19 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Package, Tool } from '@manypkg/get-packages';
+import type { Package } from '@manypkg/get-packages';
 import { EXIT_CODES, exitCodeForError } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import { VersionEngine } from '../../../src/core/versionEngine.js';
-import type { PackagesWithRoot } from '../../../src/core/workspace.js';
+import type { Workspace } from '../../../src/core/workspace.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
 import type { Config } from '../../../src/types.js';
 import { enableJsonOutput, flushPendingWrites } from '../../../src/utils/jsonOutput.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
+import { workspaceOf } from '../../utils/workspace.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
 vi.mock('../../../src/git/tagVerification.js');
@@ -117,10 +118,6 @@ function crate(root: string, name: string): Package {
   } as unknown as Package;
 }
 
-function workspace(root: string, packages: Package[]): PackagesWithRoot {
-  return { root, rootDir: root, tool: 'cargo' as unknown as Tool, packages } as unknown as PackagesWithRoot;
-}
-
 const baseConfig = (overrides: Partial<Config> = {}): Config =>
   ({
     sync: false,
@@ -136,8 +133,8 @@ function bump(next: Record<string, string>): void {
   vi.mocked(calculator.calculateVersion).mockImplementation(async (_config, options) => next[options.name ?? ''] ?? '');
 }
 
-async function runVersion(config: Partial<Config>, packages: PackagesWithRoot): Promise<void> {
-  await new VersionEngine(baseConfig(config)).run(packages);
+async function runVersion(config: Partial<Config>, workspace: Workspace): Promise<void> {
+  await new VersionEngine(baseConfig(config), undefined, workspace).run();
 }
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -212,7 +209,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     bump({ alpha: '1.1.0' });
     const packages = scope === 'both' ? both() : [crate(root, 'alpha')];
 
-    await runVersion(config, workspace(root, packages));
+    await runVersion(config, workspaceOf(root, packages));
 
     expect(read(ownLock)).toBe(workspaceLock(expected));
     expect(read(fixtureLock)).toBe(appLock(expected));
@@ -229,7 +226,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     bump({ desktop: '0.5.0' });
 
     try {
-      await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspace(appDir, [app as Package]));
+      await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspaceOf(appDir, [app as Package]));
       expect(read(crateLock)).toBe('version = 4\n\n[[package]]\nname = "desktop"\nversion = "0.5.0"\n');
     } finally {
       fs.rmSync(appDir, { recursive: true, force: true });
@@ -260,7 +257,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
       git(root, 'add', '-A');
       bump(next);
 
-      await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspace(root, apps));
+      await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspaceOf(root, apps));
 
       for (const name of ['one', 'two']) {
         expect(read(tauriLockOf(name))).toBe(tauriLock(next[name] ?? '0.1.0'));
@@ -279,7 +276,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     git(root, 'add', '-A');
     bump({ one: '0.2.0', two: '0.4.0' });
 
-    await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspace(root, apps));
+    await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspaceOf(root, apps));
 
     expect(read(tauriLockOf('one'))).toBe(tauriLock('0.2.0'));
     expect(read(tauriLockOf('two'))).toBe(tauriLock('0.4.0'));
@@ -296,7 +293,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     git(root, 'add', '-A');
     bump({ two: '0.4.0' });
 
-    await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspace(root, apps));
+    await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspaceOf(root, apps));
 
     expect(read(tauriLockOf('two'))).toBe(tauriLock('0.4.0'));
     expect(read(path.join(root, 'Cargo.lock'))).toBe(tauriLock('0.1.0'));
@@ -313,7 +310,10 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     bump({ desk: '0.2.0' });
     const app = { dir: appDir, relativeDir: 'apps/desk', packageJson: { name: 'desk', version: '0.1.0' } };
 
-    await runVersion({ cargo: { enabled: true, paths: ['src-tauri'] } }, workspace(root, [app as unknown as Package]));
+    await runVersion(
+      { cargo: { enabled: true, paths: ['src-tauri'] } },
+      workspaceOf(root, [app as unknown as Package]),
+    );
 
     expect(read(appLock)).toBe('version = 4\n\n[[package]]\nname = "desk"\nversion = "0.2.0"\n');
   });
@@ -328,7 +328,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     bump({ alpha: '1.1.0' });
 
     try {
-      await runVersion({ groups: { rust: { packages: ['alpha'], sync: 'fixed' } } }, workspace(root, both()));
+      await runVersion({ groups: { rust: { packages: ['alpha'], sync: 'fixed' } } }, workspaceOf(root, both()));
     } finally {
       vi.unstubAllEnvs();
       fs.rmSync(bin, { recursive: true, force: true });
@@ -343,7 +343,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     enableJsonOutput(true);
     bump({ alpha: '1.1.0' });
 
-    await runVersion({ dryRun: true }, workspace(root, both()));
+    await runVersion({ dryRun: true }, workspaceOf(root, both()));
 
     expect(read(ownLock)).toBe(workspaceLock({ alpha: '1.0.0', beta: '1.0.0' }));
     expect(read(fixtureLock)).toBe(appLock({ alpha: '1.0.0', beta: '1.0.0' }));
@@ -359,7 +359,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     fs.writeFileSync(fixtureLock, ambiguous);
     bump({ beta: '2.0.0' });
 
-    const run = runVersion({}, workspace(root, both()));
+    const run = runVersion({}, workspaceOf(root, both()));
 
     await expect(run).rejects.toMatchObject({ code: 'CARGO_LOCK_SYNC_ERROR' });
     expect(exitCodeForError(await run.catch((error: unknown) => error))).toBe(EXIT_CODES.VERSION_ERROR);
@@ -374,7 +374,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     );
     bump({ beta: '2.0.0' });
 
-    await expect(runVersion({ dryRun: true }, workspace(root, both()))).rejects.toMatchObject({
+    await expect(runVersion({ dryRun: true }, workspaceOf(root, both()))).rejects.toMatchObject({
       code: 'CARGO_LOCK_SYNC_ERROR',
     });
   });
@@ -383,7 +383,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     git(root, 'rm', '-q', '--cached', 'crates/Cargo.lock', 'fixtures/app/Cargo.lock');
     bump({ alpha: '1.1.0' });
 
-    await runVersion({}, workspace(root, both()));
+    await runVersion({}, workspaceOf(root, both()));
 
     expect(read(ownLock)).toBe(workspaceLock({ alpha: '1.1.0', beta: '1.0.0' }));
     expect(read(fixtureLock)).toBe(appLock({ alpha: '1.0.0', beta: '1.0.0' }));
@@ -395,7 +395,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     fs.writeFileSync(path.join(root, '.gitignore'), 'Cargo.lock\n');
     bump({ alpha: '1.1.0' });
 
-    await runVersion({}, workspace(root, both()));
+    await runVersion({}, workspaceOf(root, both()));
 
     expect(read(ownLock)).toBe(workspaceLock({ alpha: '1.0.0', beta: '1.0.0' }));
     expect(read(fixtureLock)).toBe(appLock({ alpha: '1.1.0', beta: '1.0.0' }));
@@ -406,7 +406,7 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
     fs.rmSync(fixtureLock);
     bump({ alpha: '1.1.0' });
 
-    await runVersion({}, workspace(root, both()));
+    await runVersion({}, workspaceOf(root, both()));
 
     expect(fs.existsSync(ownLock)).toBe(false);
     expect(fs.existsSync(fixtureLock)).toBe(false);

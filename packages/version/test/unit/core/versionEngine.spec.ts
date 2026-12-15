@@ -60,7 +60,7 @@ describe('Version Engine', () => {
   });
 
   async function effectiveConfig(config: Config, runOptions?: VersionRunOptions): Promise<Config | undefined> {
-    await new VersionEngine(config, runOptions).run(mockPackages);
+    await new VersionEngine(config, runOptions).run();
     return vi.mocked(versionPackages).mock.calls[0]?.[0];
   }
 
@@ -70,14 +70,14 @@ describe('Version Engine', () => {
     });
 
     it('should pass the config to versionPackages', async () => {
-      await new VersionEngine(defaultConfig as Config).run(mockPackages);
+      await new VersionEngine(defaultConfig as Config).run();
 
       expect(versionPackages).toHaveBeenCalledWith(
         defaultConfig,
-        mockPackages,
+        expect.anything(),
+        mockPackages.packages,
         expect.anything(),
         [],
-        expect.anything(),
       );
     });
 
@@ -184,7 +184,7 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(defaultConfig as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result).toEqual(mockPackages);
+      expect(result).toEqual(mockPackages.packages);
       expect(getPackagesSync).toHaveBeenCalledWith('/test/workspace');
     });
 
@@ -205,8 +205,8 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(config as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('package-a');
+      expect(result).toHaveLength(1);
+      expect(result[0].packageJson.name).toBe('package-a');
     });
 
     it('should resolve path patterns like "./" to root package name', async () => {
@@ -233,8 +233,8 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(config as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('root-package');
+      expect(result).toHaveLength(1);
+      expect(result[0].packageJson.name).toBe('root-package');
       expect(log).toHaveBeenCalledWith('Filtered 2 workspace packages to 1 based on packages config', 'info');
     });
 
@@ -262,8 +262,8 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(config as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('root-package');
+      expect(result).toHaveLength(1);
+      expect(result[0].packageJson.name).toBe('root-package');
       expect(log).toHaveBeenCalledWith('Filtered 2 workspace packages to 1 based on packages config', 'info');
     });
 
@@ -283,8 +283,7 @@ describe('Version Engine', () => {
         workspace,
       ).getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
-      expect(result.root).toBe('/given');
+      expect(result.map((p) => p.packageJson.name)).toEqual(['package-a']);
       expect(getPackagesSync).not.toHaveBeenCalled();
     });
 
@@ -292,7 +291,7 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(defaultConfig as Config, { exclude: ['package-b'] });
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
+      expect(result.map((p) => p.packageJson.name)).toEqual(['package-a']);
       expect(log).toHaveBeenCalledWith('Exclude filter: 2 → 1 packages', 'info');
     });
 
@@ -300,10 +299,10 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(defaultConfig as Config, { exclude: [] });
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(2);
+      expect(result).toHaveLength(2);
     });
 
-    it('should handle missing root property by setting it to cwd', async () => {
+    it('should root the workspace at the directory it discovers from', async () => {
       const mockPackagesWithoutRoot = {
         packages: [
           {
@@ -318,10 +317,9 @@ describe('Version Engine', () => {
 
       vi.mocked(getPackagesSync, { partial: true }).mockReturnValue(mockPackagesWithoutRoot as any);
 
-      const engine = new VersionEngine(defaultConfig as Config);
-      const result = await engine.getWorkspacePackages();
+      await new VersionEngine(defaultConfig as Config).run();
 
-      expect(result.root).toBe('/test/workspace');
+      expect(vi.mocked(versionPackages).mock.calls[0]?.[1].root).toBe('/test/workspace');
       expect(log).toHaveBeenCalledWith('Discovered 1 NPM, 0 Rust, and 0 Dart packages (1 total)', 'info');
     });
 
@@ -402,8 +400,8 @@ describe('Version Engine', () => {
 
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('package-b');
+      expect(result).toHaveLength(1);
+      expect(result[0].packageJson.name).toBe('package-b');
       expect(log).toHaveBeenCalledWith('Runtime targets filter: 2 → 1 packages', 'info');
     });
 
@@ -429,10 +427,7 @@ describe('Version Engine', () => {
 
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual([
-        '@wdio/native-core',
-        '@wdio/native-utils',
-      ]);
+      expect(result.map((p) => p.packageJson.name).sort()).toEqual(['@wdio/native-core', '@wdio/native-utils']);
     });
 
     it('should exclude private npm packages from the release set by default', async () => {
@@ -458,7 +453,7 @@ describe('Version Engine', () => {
       const engine = new VersionEngine(defaultConfig as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
+      expect(result.map((p) => p.packageJson.name)).toEqual(['package-a']);
       expect(log).toHaveBeenCalledWith(
         'Skipping private npm package example-app: package.json "private": true',
         'debug',
@@ -487,7 +482,7 @@ describe('Version Engine', () => {
       const engine = new VersionEngine({ ...defaultConfig, includePrivate: true } as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual(['example-app', 'package-a']);
+      expect(result.map((p) => p.packageJson.name).sort()).toEqual(['example-app', 'package-a']);
     });
   });
 
@@ -527,9 +522,9 @@ describe('Version Engine', () => {
         includePrerequisites: true,
       });
 
-      await engine.run(await engine.getWorkspacePackages());
+      await engine.run();
 
-      expect(vi.mocked(versionPackages).mock.calls[0]?.[3]).toEqual(['app', 'lib']);
+      expect(vi.mocked(versionPackages).mock.calls[0]?.[4]).toEqual(['app', 'lib']);
       expect(log).toHaveBeenCalledWith('Prerequisites: releasing 2 package(s); override scoped to [app].', 'info');
     });
 
@@ -547,9 +542,9 @@ describe('Version Engine', () => {
         { targets: ['app'], includePrerequisites: true },
       );
 
-      await engine.run(await engine.getWorkspacePackages());
+      await engine.run();
 
-      expect(new Set(vi.mocked(versionPackages).mock.calls[0]?.[3])).toEqual(new Set(['app', 'lib', 'base']));
+      expect(new Set(vi.mocked(versionPackages).mock.calls[0]?.[4])).toEqual(new Set(['app', 'lib', 'base']));
       expect(log).toHaveBeenCalledWith('Prerequisites: releasing 4 package(s); override scoped to [app].', 'info');
       expect(
         vi.mocked(log).mock.calls.filter(([message]) => message.startsWith('Prerequisites: releasing')),
@@ -560,33 +555,33 @@ describe('Version Engine', () => {
   describe('Run method', () => {
     it('should get workspace packages and call versionPackages', async () => {
       const engine = new VersionEngine(defaultConfig as Config);
-      await engine.run(mockPackages);
+      await engine.run();
       expect(versionPackages).toHaveBeenCalledWith(
         expect.anything(),
-        mockPackages,
+        expect.anything(),
+        mockPackages.packages,
         expect.anything(),
         [],
-        expect.anything(),
       );
     });
 
     it('should pass targets to versionPackages', async () => {
-      const engine = new VersionEngine(defaultConfig as Config);
       const targets = ['package-a'];
-      await engine.run(mockPackages, targets);
+      const engine = new VersionEngine(defaultConfig as Config, { targets });
+      await engine.run();
       expect(versionPackages).toHaveBeenCalledWith(
         expect.anything(),
-        mockPackages,
+        expect.anything(),
+        [mockPackages.packages[0]],
         expect.anything(),
         targets,
-        expect.anything(),
       );
     });
 
     it('should propagate errors thrown by versionPackages', async () => {
       vi.mocked(versionPackages).mockRejectedValue(new Error('Versioning failed'));
       const engine = new VersionEngine(defaultConfig as Config);
-      await expect(engine.run(mockPackages)).rejects.toThrow('Versioning failed');
+      await expect(engine.run()).rejects.toThrow('Versioning failed');
       expect(log).toHaveBeenCalledWith('Version engine failed: Versioning failed', 'error');
     });
 
@@ -612,16 +607,16 @@ describe('Version Engine', () => {
 
     it('should pass every discovered package to versionPackages', async () => {
       const engine = new VersionEngine(defaultConfig as Config, { exclude: ['package-b'] });
-      const workspace = await engine.getWorkspacePackages();
-      await engine.run(workspace);
+      const packages = await engine.getWorkspacePackages();
+      await engine.run();
 
-      expect(workspace.packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
+      expect(packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
       expect(versionPackages).toHaveBeenCalledWith(
         expect.anything(),
-        workspace,
+        expect.objectContaining({ candidates: mockPackages.packages }),
+        packages,
         expect.anything(),
         [],
-        expect.objectContaining({ candidates: mockPackages.packages }),
       );
     });
   });
@@ -650,9 +645,9 @@ describe('Version Engine', () => {
 
         const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-        expect(result.packages).toHaveLength(1);
-        expect(result.packages[0].packageJson).toEqual({ name: 'test-rust-package', version: '0.1.0' });
-        expect(result.packages[0].dir).toBe(path.join(root, 'packages/test-rust-package'));
+        expect(result).toHaveLength(1);
+        expect(result[0].packageJson).toEqual({ name: 'test-rust-package', version: '0.1.0' });
+        expect(result[0].dir).toBe(path.join(root, 'packages/test-rust-package'));
       });
     });
 
@@ -669,10 +664,7 @@ describe('Version Engine', () => {
 
           const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-          expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual([
-            'hybrid-package',
-            'pure-rust-package',
-          ]);
+          expect(result.map((p) => p.packageJson.name).sort()).toEqual(['hybrid-package', 'pure-rust-package']);
         },
       );
     });
@@ -683,7 +675,7 @@ describe('Version Engine', () => {
 
         const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-        expect(result.packages).toHaveLength(0);
+        expect(result).toHaveLength(0);
       });
     });
 
@@ -701,7 +693,7 @@ describe('Version Engine', () => {
 
           const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-          expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual(['darty', 'npmy', 'rusty']);
+          expect(result.map((p) => p.packageJson.name).sort()).toEqual(['darty', 'npmy', 'rusty']);
         },
       );
     });
@@ -718,7 +710,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        const dart = result.packages.find((p) => p.packageJson.name === 'flutter_pkg');
+        const dart = result.find((p) => p.packageJson.name === 'flutter_pkg');
         expect(dart).toBeDefined();
         expect(dart?.packageJson.version).toBe('2.5.0');
         expect(dart?.dir).toBe(pkgDir);
@@ -739,7 +731,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'no_version')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'no_version')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -757,7 +749,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'private_pkg')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'private_pkg')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -778,7 +770,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'private_crate')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'private_crate')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -799,7 +791,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'private_crate')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'private_crate')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -821,8 +813,8 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'member_crate')).toBeDefined();
-        expect(result.packages.find((p) => p.packageJson.name === 'fixture_crate')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'member_crate')).toBeDefined();
+        expect(result.find((p) => p.packageJson.name === 'fixture_crate')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -844,8 +836,8 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'root_crate')).toBeDefined();
-        expect(result.packages.find((p) => p.packageJson.name === 'member_crate')).toBeDefined();
+        expect(result.find((p) => p.packageJson.name === 'root_crate')).toBeDefined();
+        expect(result.find((p) => p.packageJson.name === 'member_crate')).toBeDefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -867,8 +859,8 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === 'flutter_member')).toBeDefined();
-        expect(result.packages.find((p) => p.packageJson.name === 'flutter_fixture')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === 'flutter_member')).toBeDefined();
+        expect(result.find((p) => p.packageJson.name === 'flutter_fixture')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -896,7 +888,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.map((p) => p.packageJson.name)).toEqual(['flutter_member']);
+        expect(result.map((p) => p.packageJson.name)).toEqual(['flutter_member']);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -914,10 +906,10 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false, cargo: { enabled: false } } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages).toEqual([]);
+        expect(result).toEqual([]);
         // Still listed, so a commit in its directory isn't read as repo-level.
-        await engine.run(result);
-        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[4];
+        await engine.run();
+        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[1];
         expect(workspace?.discovered.map((p) => [p.packageJson.name, p.dir])).toEqual([['core', crateDir]]);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -936,9 +928,9 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, sync: false, pub: { enabled: false } } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages).toEqual([]);
-        await engine.run(result);
-        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[4];
+        expect(result).toEqual([]);
+        await engine.run();
+        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[1];
         expect(workspace?.discovered.map((p) => [p.packageJson.name, p.dir])).toEqual([['flutter_member', memberDir]]);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -954,7 +946,7 @@ describe('Version Engine', () => {
           packages: ['my-crate'],
         } as Config).getWorkspacePackages();
 
-        expect(result.packages.map((p) => p.packageJson.name)).toEqual(['my-crate']);
+        expect(result.map((p) => p.packageJson.name)).toEqual(['my-crate']);
       });
     });
 
@@ -975,8 +967,8 @@ describe('Version Engine', () => {
 
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('@test/private-pkg');
+      expect(result).toHaveLength(1);
+      expect(result[0].packageJson.name).toBe('@test/private-pkg');
     });
 
     it.each(['packages/private-pkg', './packages/private-pkg', 'packages/private-pkg/'])(
@@ -996,7 +988,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, packages: [entry] } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.map((p) => p.packageJson.name)).toEqual(['@test/private-pkg']);
+        expect(result.map((p) => p.packageJson.name)).toEqual(['@test/private-pkg']);
       },
     );
 
@@ -1017,7 +1009,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine({ ...defaultConfig, packages: [glob] } as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === '@test/private-pkg')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === '@test/private-pkg')).toBeUndefined();
       },
     );
 
@@ -1046,7 +1038,7 @@ describe('Version Engine', () => {
       const engine = new VersionEngine({ ...defaultConfig, packages: ['packages/*'] } as Config);
       const result = await engine.getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name)).toEqual(['@test/public-pkg']);
+      expect(result.map((p) => p.packageJson.name)).toEqual(['@test/public-pkg']);
       expect(log).toHaveBeenCalledWith('Filtered 3 workspace packages to 3 based on packages config', 'info');
       expect(log).toHaveBeenCalledWith(
         'Skipping private packages matched by version.packages: @test/private-a, @test/private-b. ' +
@@ -1081,7 +1073,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine(defaultConfig as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === '@test/x')).toBeDefined();
+        expect(result.find((p) => p.packageJson.name === '@test/x')).toBeDefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -1112,7 +1104,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine(defaultConfig as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.some((p) => p.packageJson.name === '@test/x')).toBe(kept);
+        expect(result.some((p) => p.packageJson.name === '@test/x')).toBe(kept);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -1139,7 +1131,7 @@ describe('Version Engine', () => {
         const engine = new VersionEngine(defaultConfig as Config);
         const result = await engine.getWorkspacePackages();
 
-        expect(result.packages.find((p) => p.packageJson.name === '@test/x')).toBeUndefined();
+        expect(result.find((p) => p.packageJson.name === '@test/x')).toBeUndefined();
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }

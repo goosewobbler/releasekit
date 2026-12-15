@@ -28,7 +28,7 @@ vi.mock('@releasekit/version', () => ({
   getJsonData: () => structuredClone(versionOutput),
   loadConfig: vi.fn(() => ({})),
   VersionEngine: vi.fn(function (this: Record<string, unknown>) {
-    this.getWorkspacePackages = async () => ({ packages: [{ packageJson: { name: 'test-pkg' } }] });
+    this.getWorkspacePackages = async () => [{ packageJson: { name: 'test-pkg' } }];
     this.run = vi.fn();
   }),
 }));

@@ -5,7 +5,6 @@ import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import { versionPackages } from '../../../src/core/versionPackages.js';
-import type { PackagesWithRoot } from '../../../src/core/workspace.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as tagVerification from '../../../src/git/tagVerification.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
@@ -69,10 +68,10 @@ function run(
 ) {
   return versionPackages(
     { ...baseConfig, ...config },
-    { root: ROOT, packages, tool: 'pnpm' } as unknown as PackagesWithRoot,
+    { root: ROOT, discovered, candidates: packages, releasable: packages },
+    packages,
     record,
     targets,
-    { root: ROOT, discovered, candidates: packages, releasable: packages },
   );
 }
 

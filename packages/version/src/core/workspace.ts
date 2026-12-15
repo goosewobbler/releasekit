@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cwd } from 'node:process';
-import { getPackagesSync, type Package, type Packages } from '@manypkg/get-packages';
+import { getPackagesSync, type Package } from '@manypkg/get-packages';
 import {
   filterPackagesByConfig,
   isCratePublishable,
@@ -19,10 +19,6 @@ import { isReleasablePubspec } from '../pub/pubHandler.js';
 import type { Config } from '../types.js';
 import { log } from '../utils/logging.js';
 
-export interface PackagesWithRoot extends Packages {
-  root: string;
-}
-
 export interface Workspace {
   root: string;
   /** Every package discovery finds, disabled ecosystems included. */
@@ -31,11 +27,6 @@ export interface Workspace {
   candidates: Package[];
   /** The candidates `version.packages` matches: every package that can release, whatever a run targets. */
   releasable: Package[];
-}
-
-/** A workspace of just these packages, for a run handed its packages without discovering them. */
-export function workspaceOf({ root, packages }: PackagesWithRoot): Workspace {
-  return { root, discovered: packages, candidates: packages, releasable: packages };
 }
 
 /** pnpm globs may start with `./`, and a `!` entry excludes what the others include. */
@@ -47,9 +38,9 @@ function matchesWorkspaceGlobs(relativePath: string, globs: string[]): boolean {
 }
 
 /** Null when no package.json exists from the project directory upwards. */
-function discoverNpmPackages(workspaceRoot: string): PackagesWithRoot | null {
+function discoverNpmPackages(workspaceRoot: string): Package[] | null {
   try {
-    return getPackagesSync(workspaceRoot) as PackagesWithRoot;
+    return getPackagesSync(workspaceRoot).packages;
   } catch (error) {
     // @manypkg/get-packages doesn't re-export the class from @manypkg/find-root, so match it by name.
     if (!(error instanceof Error) || error.constructor.name !== 'NoPkgJsonFound') {
@@ -60,7 +51,7 @@ function discoverNpmPackages(workspaceRoot: string): PackagesWithRoot | null {
   }
 }
 
-function discoverCargoTomlPackages(workspaceRoot: string): PackagesWithRoot {
+function discoverCargoTomlPackages(workspaceRoot: string): Package[] {
   let workspaceMembers: string[] | null = null;
   const rootCargoPath = path.join(workspaceRoot, 'Cargo.toml');
   if (fs.existsSync(rootCargoPath)) {
@@ -171,13 +162,7 @@ function discoverCargoTomlPackages(workspaceRoot: string): PackagesWithRoot {
     }
   }
 
-  return {
-    packages: rustPackages,
-    root: workspaceRoot,
-    // biome-ignore lint/suspicious/noExplicitAny: Tool type from @manypkg doesn't support cargo-only packages
-    tool: 'pnpm' as any,
-    rootDir: workspaceRoot,
-  };
+  return rustPackages;
 }
 
 function readPnpmWorkspaceGlobs(workspaceRoot: string): string[] | null {
@@ -196,7 +181,7 @@ function readPnpmWorkspaceGlobs(workspaceRoot: string): string[] | null {
   return null;
 }
 
-function discoverPubspecPackages(workspaceRoot: string): PackagesWithRoot {
+function discoverPubspecPackages(workspaceRoot: string): Package[] {
   const pnpmWorkspaceGlobs = readPnpmWorkspaceGlobs(workspaceRoot);
   if (pnpmWorkspaceGlobs) {
     log(`pnpm workspace globs detected for pub discovery scoping: ${pnpmWorkspaceGlobs.join(', ')}`, 'debug');
@@ -273,19 +258,13 @@ function discoverPubspecPackages(workspaceRoot: string): PackagesWithRoot {
     }
   }
 
-  return {
-    packages: dartPackages,
-    root: workspaceRoot,
-    // biome-ignore lint/suspicious/noExplicitAny: Tool type from @manypkg doesn't support pub-only packages
-    tool: 'pnpm' as any,
-    rootDir: workspaceRoot,
-  };
+  return dartPackages;
 }
 
-function mergePackageLists(basePackages: PackagesWithRoot, extraPackages: PackagesWithRoot): PackagesWithRoot {
-  const mergedPackages = [...basePackages.packages];
+function mergePackageLists(basePackages: Package[], extraPackages: Package[]): Package[] {
+  const mergedPackages = [...basePackages];
 
-  for (const extraPkg of extraPackages.packages) {
+  for (const extraPkg of extraPackages) {
     // A hybrid (package.json & native manifest) keeps the base entry, which carries the richer @manypkg data.
     const alreadyDiscovered = mergedPackages.some((pkg) => pkg.dir === extraPkg.dir);
 
@@ -296,13 +275,7 @@ function mergePackageLists(basePackages: PackagesWithRoot, extraPackages: Packag
     }
   }
 
-  return {
-    packages: mergedPackages,
-    root: basePackages.root || extraPackages.root,
-    // biome-ignore lint/suspicious/noExplicitAny: Tool type from @manypkg doesn't support mixed packages
-    tool: 'pnpm' as any,
-    rootDir: basePackages.root || extraPackages.root,
-  };
+  return mergedPackages;
 }
 
 function isNativelyPublishable(packageDir: string, config: Config): boolean {
@@ -330,37 +303,30 @@ function isNativelyPublishable(packageDir: string, config: Config): boolean {
 
 /** Throws when the directory holds no package.json, Cargo.toml or pubspec.yaml package. */
 export function discoverWorkspace(config: Config, workspaceRoot: string = cwd()): Workspace {
+  const root = path.resolve(workspaceRoot);
   const discoveredNpm = discoverNpmPackages(workspaceRoot);
-  const npmPackages: PackagesWithRoot = discoveredNpm ?? {
-    packages: [],
-    root: path.resolve(workspaceRoot),
-    // biome-ignore lint/suspicious/noExplicitAny: Tool type from @manypkg doesn't support repos without package.json
-    tool: 'pnpm' as any,
-    rootDir: path.resolve(workspaceRoot),
-  };
+  const npmPackages = discoveredNpm ?? [];
   const rustPackages = discoverCargoTomlPackages(workspaceRoot);
   const dartPackages = discoverPubspecPackages(workspaceRoot);
 
-  const discovered = mergePackageLists(mergePackageLists(npmPackages, rustPackages), dartPackages).packages;
+  const discovered = mergePackageLists(mergePackageLists(npmPackages, rustPackages), dartPackages);
   if (!discoveredNpm && discovered.length === 0) {
     throw createVersionError(
       VersionErrorCode.PACKAGES_NOT_FOUND,
       `no package.json, Cargo.toml or pubspec.yaml package found in ${workspaceRoot}`,
     );
   }
-  const enabled = (packages: PackagesWithRoot, ecosystem: { enabled?: boolean } | undefined) =>
-    ecosystem?.enabled === false ? { ...packages, packages: [] } : packages;
-  const merged = mergePackageLists(
+  const enabled = (packages: Package[], ecosystem: { enabled?: boolean } | undefined) =>
+    ecosystem?.enabled === false ? [] : packages;
+  const enabledPackages = mergePackageLists(
     mergePackageLists(npmPackages, enabled(rustPackages, config.cargo)),
     enabled(dartPackages, config.pub),
   );
   log(
-    `Discovered ${npmPackages.packages.length} NPM, ${rustPackages.packages.length} Rust, and ` +
-      `${dartPackages.packages.length} Dart packages (${merged.packages.length} total)`,
+    `Discovered ${npmPackages.length} NPM, ${rustPackages.length} Rust, and ` +
+      `${dartPackages.length} Dart packages (${enabledPackages.length} total)`,
     'info',
   );
-  const root = merged.root || workspaceRoot;
-  const enabledPackages = merged.packages;
 
   // npm refuses to publish `"private": true` packages. Exemptions:
   //  - a private package listed in version.packages by its EXACT name or directory (a broad glob would

@@ -1,5 +1,6 @@
 import { cwd } from 'node:process';
 import { inspect } from 'node:util';
+import type { Package } from '@manypkg/get-packages';
 import { createGitCli } from '@releasekit/git';
 import { clearCargoBumps, syncCargoLockfiles } from '../cargo/cargoLock.js';
 import { raiseCargoDependentRequirements } from '../cargo/dependentRequirements.js';
@@ -26,15 +27,15 @@ import { log } from '../utils/logging.js';
 import { recordBundledReleases } from './bundling.js';
 import { isGroupMode } from './groupResolution.js';
 import type { PrerequisiteScope } from './prerequisiteScope.js';
-import { selectRelease } from './releaseSelection.js';
+import { type ReleaseRequest, selectRelease } from './releaseSelection.js';
 import { planGroupReleases, versionPackages } from './versionPackages.js';
-import { discoverWorkspace, type PackagesWithRoot, type Workspace, workspaceOf } from './workspace.js';
+import { discoverWorkspace, type Workspace } from './workspace.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
 export class VersionEngine {
   private config: Config;
   private workspace?: Workspace;
-  private releaseSet: PackagesWithRoot | null = null;
+  private selection?: { workspace: Workspace; packages: Package[] };
   private runtimeTargets: string[] = [];
   private includePrerequisites = false;
   private excludePackages: string[] = [];
@@ -163,28 +164,21 @@ export class VersionEngine {
   }
 
   /** The workspace's releasable packages, narrowed to this run's targets and excludes. */
-  public async getWorkspacePackages(workspaceRoot: string = cwd()): Promise<PackagesWithRoot> {
-    if (this.releaseSet) {
-      return this.releaseSet;
+  public async getWorkspacePackages(workspaceRoot: string = cwd()): Promise<Package[]> {
+    return (await this.select(workspaceRoot)).packages;
+  }
+
+  private async select(workspaceRoot: string = cwd()): Promise<{ workspace: Workspace; packages: Package[] }> {
+    if (this.selection) {
+      return this.selection;
     }
     try {
       this.workspace ??= discoverWorkspace(this.config, workspaceRoot);
       const workspace = this.workspace;
-      const changed =
-        this.includePrerequisites && this.runtimeTargets.length > 0
-          ? await this.detectChangedPackages(workspace)
-          : undefined;
       const selection = selectRelease(workspace, this.config, {
         targets: this.runtimeTargets,
         exclude: this.excludePackages,
-        ...(changed
-          ? {
-              prerequisites: {
-                graph: buildWorkspaceGraph(workspace.candidates),
-                changed: (name: string) => changed.has(name),
-              },
-            }
-          : {}),
+        prerequisites: await this.prerequisiteRequest(workspace),
       });
       this.runtimeTargets = selection.targets;
       this.prerequisites = selection.prerequisites;
@@ -195,14 +189,8 @@ export class VersionEngine {
           logPrerequisiteScope(this.prerequisites, this.runtimeTargets.length);
         }
       }
-      this.releaseSet = {
-        packages: selection.packages,
-        root: workspace.root,
-        // biome-ignore lint/suspicious/noExplicitAny: Tool type from @manypkg doesn't support mixed packages
-        tool: 'pnpm' as any,
-        rootDir: workspace.root,
-      };
-      return this.releaseSet;
+      this.selection = { workspace, packages: selection.packages };
+      return this.selection;
     } catch (error) {
       if (error instanceof VersionError) {
         throw error;
@@ -215,22 +203,31 @@ export class VersionEngine {
     }
   }
 
+  private async prerequisiteRequest(workspace: Workspace): Promise<ReleaseRequest['prerequisites']> {
+    if (!this.includePrerequisites || this.runtimeTargets.length === 0) {
+      return undefined;
+    }
+    const changed = await this.detectChangedPackages(workspace);
+    return { graph: buildWorkspaceGraph(workspace.candidates), changed: (name) => changed.has(name) };
+  }
+
   private async expandGroupPrerequisites(
-    packages: PackagesWithRoot,
-    record: VersionRecord,
     workspace: Workspace,
+    packages: Package[],
+    record: VersionRecord,
   ): Promise<void> {
     if (!this.prerequisites || !isGroupMode(this.config)) {
       return;
     }
     const releaseCount = await this.prerequisites.expandThrough((targets) =>
-      planGroupReleases(this.config, packages, record, targets, workspace),
+      planGroupReleases(this.config, workspace, packages, record, targets),
     );
     this.runtimeTargets = this.prerequisites.targets;
     logPrerequisiteScope(this.prerequisites, releaseCount);
   }
 
-  private async openRecord(root: string, at: string, workspace: Workspace): Promise<VersionRecord> {
+  private async openRecord(workspace: Workspace, at: string): Promise<VersionRecord> {
+    const { root } = workspace;
     if (await createGitCli().isShallow(root)) {
       throw new Error(
         'The version step needs the full history and tags, and this is a shallow clone. Fetch it in full ' +
@@ -255,28 +252,21 @@ export class VersionEngine {
     return record;
   }
 
-  public async run(packages: PackagesWithRoot, targets: string[] = []): Promise<void> {
+  public async run(): Promise<void> {
     try {
-      const root = packages.root ?? cwd();
-      const workspace = this.workspace ?? workspaceOf(packages);
+      const { workspace, packages } = await this.select();
+      const { root } = workspace;
       // A record needs a commit to point at, so a project with no history gets none.
       const at = await createGitCli()
         .headSha(root)
         .catch(() => undefined);
-      const record = at ? await this.openRecord(root, at, workspace) : VersionRecord.empty(root);
-      await this.expandGroupPrerequisites(packages, record, workspace);
+      const record = at ? await this.openRecord(workspace, at) : VersionRecord.empty(root);
+      await this.expandGroupPrerequisites(workspace, packages, record);
       clearCargoBumps();
       clearReleasedVersions();
-      // Callers pass the targets they were given, which the prerequisite expansion has since widened.
-      await versionPackages(
-        this.config,
-        packages,
-        record,
-        this.prerequisites ? this.runtimeTargets : targets,
-        workspace,
-      );
-      await raiseCargoDependentRequirements(packages.root ?? cwd(), this.config.dryRun ?? false);
-      await syncCargoLockfiles(packages.root ?? cwd(), this.config.dryRun ?? false);
+      await versionPackages(this.config, workspace, packages, record, this.runtimeTargets);
+      await raiseCargoDependentRequirements(root, this.config.dryRun ?? false);
+      await syncCargoLockfiles(root, this.config.dryRun ?? false);
       if (this.prerequisites) {
         const { overrideScope, prerequisiteOf } = this.prerequisites;
         if (Object.keys(prerequisiteOf).length > 0) {
@@ -290,7 +280,7 @@ export class VersionEngine {
           log(`Couldn't record bundled releases: ${error instanceof Error ? error.message : String(error)}`, 'warning'),
         );
       }
-      record.saveReleases(getReleasedVersions(), packages.packages, this.config.dryRun ?? false);
+      record.saveReleases(getReleasedVersions(), packages, this.config.dryRun ?? false);
     } catch (error) {
       if (error instanceof VersionError) {
         log(`Version engine failed: ${error.message} (${error.code || 'UNKNOWN'})`, 'error');

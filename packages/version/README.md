@@ -161,8 +161,7 @@ enableJsonOutput(runOptions.dryRun);
 
 // 4. Run the engine
 const engine = new VersionEngine(config, runOptions);
-const packages = await engine.getWorkspacePackages();
-await engine.run(packages);
+await engine.run();
 
 // 5. Retrieve the structured output
 const output: VersionOutput = getJsonData();
