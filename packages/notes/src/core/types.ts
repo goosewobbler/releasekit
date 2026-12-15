@@ -31,7 +31,7 @@ export interface ChangelogEntry {
   leadIn?: string;
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
-  /** The credited PR author's @login in release notes and their templates. */
+  /** The credited PR author's @username in release notes and their templates. */
   author?: string;
   /** Trusted Markdown rendered after the description and before refs; never set on changelog entries. */
   descriptionSuffix?: string;
@@ -93,7 +93,7 @@ export interface TemplateContext {
   sharedEntries?: ChangelogEntry[];
   /** A primary's bundled packages. Release notes only: the changelog never lists them. */
   bundled?: BundledPackage<ChangelogEntry>[];
-  /** Credited authors' @logins, in order of first appearance. Release notes only. */
+  /** Credited authors' @usernames, in order of first appearance. Release notes only. */
   contributors?: string[];
 }
 

@@ -677,7 +677,7 @@ export const ContributorsConfigSchema = z.strictObject({
     .array(z.string())
     .default([])
     .describe(
-      'PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded.',
+      'PR author usernames or globs to leave out of both thanks and the contributors list. Bots are always excluded.',
     ),
 });
 
@@ -728,7 +728,7 @@ export const ReleaseNotesConfigSchema = z
         'First-release placeholder intro, shown when a package has no prior version (previousVersion is null). Default-on with a factual line; set to false to disable.',
       ),
     contributors: ContributorsConfigSchema.optional().describe(
-      'Credit PR authors in release notes and release-notes files, never CHANGELOG.md. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.',
+      'Credit PR authors in release notes and release-notes files. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.',
     ),
   })
   .describe('Release notes configuration');

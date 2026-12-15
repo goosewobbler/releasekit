@@ -332,7 +332,7 @@ Credit PR authors in release notes and release-notes files. Off unless set; {} e
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `exclude` | `string[]` | `[]` | PR author logins or globs to leave out of both thanks and the contributors list. Bots are always excluded. |
+| `exclude` | `string[]` | `[]` | PR author usernames or globs to leave out of both thanks and the contributors list. Bots are always excluded. |
 
 ##### `notes.releaseNotes.contributors.thanks`
 
