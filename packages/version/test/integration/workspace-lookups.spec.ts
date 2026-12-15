@@ -1,12 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  getWorkspaceDependencyGraph,
-  getWorkspacePackageDirs,
-  getWorkspacePackageNames,
-  getWorkspacePackageVersions,
-} from '../../src/index.js';
+import { buildWorkspaceGraph, loadWorkspace } from '../../src/index.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
 import { createWorkspaceRepo, writeVersionConfig } from '../utils/workspace.js';
 
@@ -18,16 +13,16 @@ function write(relativePath: string, content: string) {
   writeFileSync(join(repo, relativePath), content);
 }
 
-async function lookups(cwd: string, configPath?: string) {
-  const [names, dirs, versions] = await Promise.all([
-    getWorkspacePackageNames({ cwd, configPath }),
-    getWorkspacePackageDirs({ cwd, configPath }),
-    getWorkspacePackageVersions({ cwd, configPath }),
-  ]);
-  return { names: [...names].sort(), dirs, versions };
+function lookups(cwd: string, configPath?: string) {
+  const { releasable } = loadWorkspace({ cwd, configPath });
+  return {
+    names: releasable.map((p) => p.packageJson.name).sort(),
+    dirs: Object.fromEntries(releasable.map((p) => [p.packageJson.name, p.dir])),
+    versions: Object.fromEntries(releasable.map((p) => [p.packageJson.name, p.packageJson.version])),
+  };
 }
 
-describe('workspace package lookups', () => {
+describe('loadWorkspace', () => {
   beforeEach(() => {
     repo = realpathSync(createWorkspaceRepo('rk-workspace-lookups-', { packages: { web: '@test/web' }, config: {} }));
     write('packages/engine/Cargo.toml', '[package]\nname = "engine"\nversion = "2.0.0"\n');
@@ -38,8 +33,8 @@ describe('workspace package lookups', () => {
     cleanupTempDir(repo);
   });
 
-  it('should return every npm, Cargo and pub package with its directory and version', async () => {
-    const { names, dirs, versions } = await lookups(repo);
+  it('should return every npm, Cargo and pub package with its directory and version', () => {
+    const { names, dirs, versions } = lookups(repo);
 
     expect(names).toEqual(['@test/web', 'dart_core', 'engine']);
     expect(dirs).toEqual({
@@ -60,7 +55,7 @@ describe('workspace package lookups', () => {
       '[package]\nname = "plugin"\nversion = "1.0.0"\n\n[dependencies]\nengine = { path = "../engine", version = "2.0.0" }\n',
     );
 
-    const graph = await getWorkspaceDependencyGraph({ cwd: repo });
+    const graph = buildWorkspaceGraph(loadWorkspace({ cwd: repo }).releasable);
 
     expect([...graph.getInternalDependents('@test/web')]).toEqual(['@test/app']);
     expect([...graph.getInternalDependents('engine')]).toEqual(['plugin']);
@@ -69,7 +64,7 @@ describe('workspace package lookups', () => {
   it('should scope to version.packages', async () => {
     writeVersionConfig(repo, { packages: ['@test/web', 'packages/engine'] });
 
-    const { names, dirs, versions } = await lookups(repo);
+    const { names, dirs, versions } = lookups(repo);
 
     expect(names).toEqual(['@test/web', 'engine']);
     expect(Object.keys(dirs).sort()).toEqual(names);
@@ -85,13 +80,13 @@ describe('workspace package lookups', () => {
       JSON.stringify({ name: '@test/internal', version: '0.1.0', private: true }),
     );
 
-    expect((await lookups(repo)).names).toEqual(['@test/web', 'dart_core', 'engine']);
+    expect(lookups(repo).names).toEqual(['@test/web', 'dart_core', 'engine']);
 
     writeVersionConfig(repo, { packages: ['packages/*'] });
-    expect((await lookups(repo)).names).toEqual(['@test/web', 'dart_core', 'engine']);
+    expect(lookups(repo).names).toEqual(['@test/web', 'dart_core', 'engine']);
 
     writeVersionConfig(repo, { packages: ['packages/*', entry] });
-    const { names, dirs, versions } = await lookups(repo);
+    const { names, dirs, versions } = lookups(repo);
     expect(names).toEqual(['@test/internal', '@test/web', 'dart_core', 'engine']);
     expect(dirs['@test/internal']).toBe(join(repo, 'packages/internal'));
     expect(versions['@test/internal']).toBe('0.1.0');
@@ -100,7 +95,7 @@ describe('workspace package lookups', () => {
   it('should read the config at configPath', async () => {
     write('custom.json', JSON.stringify({ version: { packages: ['engine'] } }));
 
-    const { names, dirs, versions } = await lookups(repo, join(repo, 'custom.json'));
+    const { names, dirs, versions } = lookups(repo, join(repo, 'custom.json'));
 
     expect(names).toEqual(['engine']);
     expect(dirs).toEqual({ engine: join(repo, 'packages/engine') });
@@ -115,7 +110,7 @@ describe('workspace package lookups', () => {
     try {
       process.chdir(other);
 
-      const { names, dirs, versions } = await lookups(repo);
+      const { names, dirs, versions } = lookups(repo);
 
       expect(names).toEqual(['engine']);
       expect(dirs).toEqual({ engine: join(repo, 'packages/engine') });

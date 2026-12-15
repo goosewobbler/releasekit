@@ -122,10 +122,6 @@ export interface Config extends VersionConfigBase {
   /** Runtime override (see VersionRunOptions.prereleaseScope), always set together with `isPrerelease`.
    *  Empty with `isPrerelease` set shifts every package. */
   prereleaseScope?: string[];
-  /** Engine-populated: every discovered package, before release-set filtering. Not user config. */
-  allWorkspacePackages?: Array<{ name: string; dir: string }>;
-  /** Engine-populated: includes packages this run doesn't target. Not user config. */
-  releasablePackageDirs?: string[];
   mismatchStrategy?: 'error' | 'warn' | 'ignore' | 'prefer-package' | 'prefer-git';
   allowFirstBump?: boolean;
   /** Pre-1.0 inferred-breaking bump policy. See docs/configuration.md#versionzeromajor. */

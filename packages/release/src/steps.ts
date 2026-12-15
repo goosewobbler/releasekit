@@ -1,4 +1,5 @@
 import type { ReleaseType, VersionOutput } from '@releasekit/core';
+import type { Workspace } from '@releasekit/version';
 import type { ReleaseOptions, ReleaseOutput } from './types.js';
 
 export interface NotesStepResult {
@@ -7,7 +8,8 @@ export interface NotesStepResult {
   files: string[];
 }
 
-export async function runVersionStep(options: ReleaseOptions): Promise<VersionOutput> {
+/** A `workspace` loaded from the same project and config is used instead of discovering it again. */
+export async function runVersionStep(options: ReleaseOptions, workspace?: Workspace): Promise<VersionOutput> {
   const { loadConfig, VersionEngine, enableJsonOutput, getJsonData } = await import('@releasekit/version');
 
   enableJsonOutput(options.dryRun);
@@ -32,7 +34,7 @@ export async function runVersionStep(options: ReleaseOptions): Promise<VersionOu
     skipReleasedAfter: options.skipReleasedAfter,
   };
 
-  const engine = new VersionEngine(config, runOptions);
+  const engine = new VersionEngine(config, runOptions, workspace);
   const pkgsResult = await engine.getWorkspacePackages();
   const resolvedCount = pkgsResult.packages.length;
 

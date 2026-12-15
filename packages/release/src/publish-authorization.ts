@@ -214,8 +214,9 @@ async function authorizeMergedPublish(
       );
     }
 
-    const { getWorkspacePackageDirs } = await import('@releasekit/version');
-    const packageDirs = await getWorkspacePackageDirs({ cwd, configPath: request.configPath });
+    const { loadWorkspace } = await import('@releasekit/version');
+    const { releasable } = loadWorkspace({ cwd, configPath: request.configPath });
+    const packageDirs = Object.fromEntries(releasable.map((p) => [p.packageJson.name, p.dir]));
     await assertManifestMatchesSource(manifest, packageDirs, cwd, prNumber);
     await assertManifestCoversMerge(manifest, pr, packageDirs, cwd, prNumber);
     return { manifest, pr };

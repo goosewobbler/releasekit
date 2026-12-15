@@ -72,7 +72,13 @@ describe('Version Engine', () => {
     it('should pass the config to versionPackages', async () => {
       await new VersionEngine(defaultConfig as Config).run(mockPackages);
 
-      expect(versionPackages).toHaveBeenCalledWith(defaultConfig, mockPackages, expect.anything(), [], []);
+      expect(versionPackages).toHaveBeenCalledWith(
+        defaultConfig,
+        mockPackages,
+        expect.anything(),
+        [],
+        expect.anything(),
+      );
     });
 
     it('should not mutate the caller config when runOptions are provided', () => {
@@ -267,6 +273,19 @@ describe('Version Engine', () => {
       await engine.getWorkspacePackages();
 
       expect(getPackagesSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('should release from a workspace it is given without discovering one', async () => {
+      const workspace = { root: '/given', discovered: [], candidates: [], releasable: mockPackages.packages };
+      const result = await new VersionEngine(
+        defaultConfig as Config,
+        { exclude: ['package-b'] },
+        workspace,
+      ).getWorkspacePackages();
+
+      expect(result.packages.map((p) => p.packageJson.name)).toEqual(['package-a']);
+      expect(result.root).toBe('/given');
+      expect(getPackagesSync).not.toHaveBeenCalled();
     });
 
     it('should drop excluded packages from the release set as the final filter', async () => {
@@ -542,14 +561,26 @@ describe('Version Engine', () => {
     it('should get workspace packages and call versionPackages', async () => {
       const engine = new VersionEngine(defaultConfig as Config);
       await engine.run(mockPackages);
-      expect(versionPackages).toHaveBeenCalledWith(expect.anything(), mockPackages, expect.anything(), [], []);
+      expect(versionPackages).toHaveBeenCalledWith(
+        expect.anything(),
+        mockPackages,
+        expect.anything(),
+        [],
+        expect.anything(),
+      );
     });
 
     it('should pass targets to versionPackages', async () => {
       const engine = new VersionEngine(defaultConfig as Config);
       const targets = ['package-a'];
       await engine.run(mockPackages, targets);
-      expect(versionPackages).toHaveBeenCalledWith(expect.anything(), mockPackages, expect.anything(), targets, []);
+      expect(versionPackages).toHaveBeenCalledWith(
+        expect.anything(),
+        mockPackages,
+        expect.anything(),
+        targets,
+        expect.anything(),
+      );
     });
 
     it('should propagate errors thrown by versionPackages', async () => {
@@ -590,132 +621,89 @@ describe('Version Engine', () => {
         workspace,
         expect.anything(),
         [],
-        mockPackages.packages,
+        expect.objectContaining({ candidates: mockPackages.packages }),
       );
     });
   });
 
   describe('Package discovery', () => {
+    /** Writes `files` under a temp root that discovery runs from, then removes it. */
+    async function inWorkspace(files: Record<string, string>, run: (root: string) => Promise<void>) {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rk-discovery-'));
+      try {
+        for (const [file, content] of Object.entries(files)) {
+          fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          fs.writeFileSync(path.join(root, file), content);
+        }
+        vi.mocked(mockCwd, { partial: true }).mockReturnValue(root);
+        await run(root);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    const crate = (name: string) => `[package]\nname = "${name}"\nversion = "0.1.0"\n`;
+
     it('should discover pure Rust packages with Cargo.toml only', async () => {
-      const discoverSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverCargoTomlPackages');
-      discoverSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [
-          {
-            dir: '/test/workspace/packages/test-rust-package',
-            packageJson: {
-              name: 'test-rust-package',
-              version: '0.1.0',
-            },
-          },
-        ],
+      await inWorkspace({ 'packages/test-rust-package/Cargo.toml': crate('test-rust-package') }, async (root) => {
+        vi.mocked(getPackagesSync).mockReturnValue({ root, packages: [] });
+
+        const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
+
+        expect(result.packages).toHaveLength(1);
+        expect(result.packages[0].packageJson).toEqual({ name: 'test-rust-package', version: '0.1.0' });
+        expect(result.packages[0].dir).toBe(path.join(root, 'packages/test-rust-package'));
       });
-
-      vi.mocked(getPackagesSync).mockReturnValue({
-        root: '/test/workspace',
-        packages: [],
-      });
-
-      const config = { ...defaultConfig, sync: false } as Config;
-      const engine = new VersionEngine(config);
-
-      const result = await engine.getWorkspacePackages();
-
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('test-rust-package');
-      expect(result.packages[0].packageJson.version).toBe('0.1.0');
-      expect(result.packages[0].dir).toBe('/test/workspace/packages/test-rust-package');
-
-      discoverSpy.mockRestore();
     });
 
     it('should merge NPM and Rust packages without duplicates', async () => {
-      const discoverSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverCargoTomlPackages');
-      discoverSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [
-          {
-            dir: '/test/workspace/packages/pure-rust',
-            packageJson: {
-              name: 'pure-rust-package',
-              version: '0.1.0',
-            },
-          },
-        ],
-      });
+      await inWorkspace(
+        { 'packages/pure-rust/Cargo.toml': crate('pure-rust-package'), 'packages/hybrid/Cargo.toml': crate('hybrid') },
+        async (root) => {
+          const hybrid = path.join(root, 'packages/hybrid');
+          fs.writeFileSync(path.join(hybrid, 'package.json'), '{}');
+          vi.mocked(getPackagesSync).mockReturnValue({
+            root,
+            packages: [{ dir: hybrid, packageJson: { name: 'hybrid-package', version: '1.0.0' } }],
+          });
 
-      vi.mocked(getPackagesSync).mockReturnValue({
-        root: '/test/workspace',
-        packages: [
-          {
-            dir: '/test/workspace/packages/hybrid',
-            packageJson: { name: 'hybrid-package', version: '1.0.0' },
-          },
-        ],
-      });
+          const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-      const config = { ...defaultConfig, sync: false } as Config;
-      const engine = new VersionEngine(config);
-
-      const result = await engine.getWorkspacePackages();
-
-      expect(result.packages).toHaveLength(2);
-
-      const hybridPkg = result.packages.find((p) => p.packageJson.name === 'hybrid-package');
-      const rustPkg = result.packages.find((p) => p.packageJson.name === 'pure-rust-package');
-
-      expect(hybridPkg).toBeDefined();
-      expect(rustPkg).toBeDefined();
-      expect(rustPkg?.packageJson.version).toBe('0.1.0');
-
-      discoverSpy.mockRestore();
+          expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual([
+            'hybrid-package',
+            'pure-rust-package',
+          ]);
+        },
+      );
     });
 
     it('should skip Rust packages in build directories', async () => {
-      const discoverSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverCargoTomlPackages');
-      discoverSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [], // target dir skipped
+      await inWorkspace({ 'target/debug/build/Cargo.toml': crate('built') }, async (root) => {
+        vi.mocked(getPackagesSync).mockReturnValue({ root, packages: [] });
+
+        const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
+
+        expect(result.packages).toHaveLength(0);
       });
-
-      vi.mocked(getPackagesSync).mockReturnValue({
-        root: '/test/workspace',
-        packages: [],
-      });
-
-      const config = { ...defaultConfig, sync: false } as Config;
-      const engine = new VersionEngine(config);
-
-      const result = await engine.getWorkspacePackages();
-
-      expect(result.packages).toHaveLength(0);
-
-      discoverSpy.mockRestore();
     });
 
     it('should merge pure Dart/Flutter packages alongside npm and Rust', async () => {
-      const cargoSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverCargoTomlPackages');
-      cargoSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [{ dir: '/test/workspace/crates/rusty', packageJson: { name: 'rusty', version: '0.1.0' } }],
-      });
-      const pubSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverPubspecPackages');
-      pubSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [{ dir: '/test/workspace/packages/darty', packageJson: { name: 'darty', version: '1.2.3' } }],
-      });
-      vi.mocked(getPackagesSync).mockReturnValue({
-        root: '/test/workspace',
-        packages: [{ dir: '/test/workspace/packages/npmy', packageJson: { name: 'npmy', version: '1.0.0' } }],
-      });
+      await inWorkspace(
+        {
+          'crates/rusty/Cargo.toml': crate('rusty'),
+          'packages/darty/pubspec.yaml': 'name: darty\nversion: 1.2.3\n',
+        },
+        async (root) => {
+          vi.mocked(getPackagesSync).mockReturnValue({
+            root,
+            packages: [{ dir: path.join(root, 'packages/npmy'), packageJson: { name: 'npmy', version: '1.0.0' } }],
+          });
 
-      const engine = new VersionEngine({ ...defaultConfig, sync: false } as Config);
-      const result = await engine.getWorkspacePackages();
+          const result = await new VersionEngine({ ...defaultConfig, sync: false } as Config).getWorkspacePackages();
 
-      expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual(['darty', 'npmy', 'rusty']);
-
-      cargoSpy.mockRestore();
-      pubSpy.mockRestore();
+          expect(result.packages.map((p) => p.packageJson.name).sort()).toEqual(['darty', 'npmy', 'rusty']);
+        },
+      );
     });
 
     it('should discover a pubspec-only package from the filesystem (no package.json)', async () => {
@@ -928,9 +916,9 @@ describe('Version Engine', () => {
 
         expect(result.packages).toEqual([]);
         // Still listed, so a commit in its directory isn't read as repo-level.
-        expect((engine as unknown as { config: Config }).config.allWorkspacePackages).toEqual([
-          { name: 'core', dir: crateDir },
-        ]);
+        await engine.run(result);
+        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[4];
+        expect(workspace?.discovered.map((p) => [p.packageJson.name, p.dir])).toEqual([['core', crateDir]]);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
@@ -949,40 +937,25 @@ describe('Version Engine', () => {
         const result = await engine.getWorkspacePackages();
 
         expect(result.packages).toEqual([]);
-        expect((engine as unknown as { config: Config }).config.allWorkspacePackages).toEqual([
-          { name: 'flutter_member', dir: memberDir },
-        ]);
+        await engine.run(result);
+        const workspace = vi.mocked(versionPackages).mock.calls[0]?.[4];
+        expect(workspace?.discovered.map((p) => [p.packageJson.name, p.dir])).toEqual([['flutter_member', memberDir]]);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     });
 
     it('should include a pure Rust package when explicitly named in config.packages', async () => {
-      const discoverSpy = vi.spyOn(VersionEngine.prototype as any, 'discoverCargoTomlPackages');
-      discoverSpy.mockReturnValue({
-        root: '/test/workspace',
-        packages: [
-          {
-            dir: '/test/workspace/crates/my-crate',
-            packageJson: { name: 'my-crate', version: '0.1.0' },
-          },
-        ],
+      await inWorkspace({ 'crates/my-crate/Cargo.toml': crate('my-crate') }, async (root) => {
+        vi.mocked(getPackagesSync).mockReturnValue({ root, packages: [] });
+
+        const result = await new VersionEngine({
+          ...defaultConfig,
+          packages: ['my-crate'],
+        } as Config).getWorkspacePackages();
+
+        expect(result.packages.map((p) => p.packageJson.name)).toEqual(['my-crate']);
       });
-
-      vi.mocked(getPackagesSync).mockReturnValue({
-        root: '/test/workspace',
-        packages: [],
-      });
-
-      const config = { ...defaultConfig, packages: ['my-crate'] } as Config;
-      const engine = new VersionEngine(config);
-
-      const result = await engine.getWorkspacePackages();
-
-      expect(result.packages).toHaveLength(1);
-      expect(result.packages[0].packageJson.name).toBe('my-crate');
-
-      discoverSpy.mockRestore();
     });
 
     it('should include a private npm package when explicitly named in config.packages', async () => {

@@ -97,35 +97,36 @@ vi.mock('@releasekit/config', async (importOriginal) => ({
   runFormatCommand: vi.fn(),
 }));
 
-// Resolves declared primaries against the workspace; empty (no primaries → flat render) unless a test opts in.
-const mockGetWorkspacePackageNames = vi.fn<(...args: unknown[]) => Promise<string[]>>().mockResolvedValue([]);
 // The publish path validates the manifest against the merged tree, where each package sits in
 // `/test/packages/<name>` and its manifests carry the version set here.
 let mergedVersions: Record<string, string> = {};
-// The update reads each package's current version to find the ones on a prerelease line.
-const mockGetWorkspacePackageVersions = vi
-  .fn<(...args: unknown[]) => Promise<Record<string, string>>>()
-  .mockResolvedValue({});
+const workspacePackage = (name: string, version = '1.0.0') =>
+  ({ dir: `/test/packages/${name}`, packageJson: { name, version } }) as Package;
+// The update reads the workspace's packages for their versions, primaries and dependencies; without any set, they're
+// the merged tree's.
 let workspacePackages: Package[] = [];
-vi.mock('@releasekit/version', () => ({
-  getWorkspaceDependencyGraph: async () => {
-    const { buildWorkspaceGraph } = await vi.importActual<typeof import('@releasekit/version')>('@releasekit/version');
-    return buildWorkspaceGraph(workspacePackages);
-  },
-  getWorkspacePackageNames: (...args: unknown[]) => mockGetWorkspacePackageNames(...args),
-  getWorkspacePackageVersions: (...args: unknown[]) => mockGetWorkspacePackageVersions(...args),
-  getWorkspacePackageDirs: async () =>
-    Object.fromEntries(Object.keys(mergedVersions).map((name) => [name, `/test/packages/${name}`])),
-  readManifestVersion: (file: string, content?: string) => {
-    if (content !== undefined) {
-      return JSON.parse(content).version;
-    }
-    if (path.basename(file) !== 'package.json') {
-      throw new Error(`${file} is not a package.json, Cargo.toml or pubspec.yaml`);
-    }
-    return mergedVersions[path.relative('/test/packages', path.dirname(file))];
-  },
-}));
+vi.mock('@releasekit/version', async () => {
+  const { buildWorkspaceGraph } = await vi.importActual<typeof import('@releasekit/version')>('@releasekit/version');
+  return {
+    buildWorkspaceGraph,
+    loadWorkspace: () => {
+      const releasable =
+        workspacePackages.length > 0
+          ? workspacePackages
+          : Object.entries(mergedVersions).map(([name, version]) => workspacePackage(name, version));
+      return { root: '/test', discovered: releasable, candidates: releasable, releasable };
+    },
+    readManifestVersion: (file: string, content?: string) => {
+      if (content !== undefined) {
+        return JSON.parse(content).version;
+      }
+      if (path.basename(file) !== 'package.json') {
+        throw new Error(`${file} is not a package.json, Cargo.toml or pubspec.yaml`);
+      }
+      return mergedVersions[path.relative('/test/packages', path.dirname(file))];
+    },
+  };
+});
 
 vi.mock('../../src/steps.js', () => ({
   runVersionStep: vi.fn(),
@@ -380,8 +381,8 @@ describe('runStandingPRUpdate', () => {
 
     const { loadConfig } = await import('@releasekit/config');
     vi.mocked(loadConfig).mockReturnValue(defaultConfig as ReturnType<typeof loadConfig>);
-    mockGetWorkspacePackageVersions.mockResolvedValue({});
     workspacePackages = [];
+    mergedVersions = {};
 
     // HEAD SHA defaults to 'abc123' (the status-check sha the gate assertions key on); the HEAD
     // subject defaults to a non-release commit so the skip-pattern guards pass.
@@ -992,7 +993,7 @@ describe('runStandingPRUpdate', () => {
         primaryPackages: ['@wdio/tauri-service'],
       },
     } as unknown as ReturnType<typeof import('@releasekit/config').loadConfig>);
-    mockGetWorkspacePackageNames.mockResolvedValue(['@wdio/tauri-service', '@wdio/tauri-plugin']);
+    workspacePackages = ['@wdio/tauri-service', '@wdio/tauri-plugin'].map((name) => workspacePackage(name));
   };
 
   const tauriVersionOutput = {
@@ -1087,7 +1088,9 @@ describe('runStandingPRUpdate', () => {
           primaryPackages: ['@app/x', '@app/y'],
         },
       } as unknown as ReturnType<typeof loadConfig>);
-      mockGetWorkspacePackageNames.mockResolvedValue(['@app/x', '@app/x-core', '@app/y', '@app/y-plugin', '@app/z']);
+      workspacePackages = ['@app/x', '@app/x-core', '@app/y', '@app/y-plugin', '@app/z'].map((name) =>
+        workspacePackage(name),
+      );
 
       const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
       vi.mocked(runVersionStep).mockResolvedValue({
@@ -1199,7 +1202,6 @@ describe('runStandingPRUpdate', () => {
         pkg('utils', '@zubridge/utils'),
         pkg('app', '@zubridge/app', { dependencies: { '@zubridge/types': 'workspace:*' } }),
       ];
-      mockGetWorkspacePackageNames.mockResolvedValue(workspacePackages.map((p) => p.packageJson.name));
       const fs = await import('node:fs');
       vi.mocked(fs.existsSync).mockImplementation((p) => String(p) in manifests);
       vi.mocked(fs.readFileSync).mockImplementation(((p: string) => manifests[String(p)]) as typeof fs.readFileSync);
@@ -3506,7 +3508,7 @@ describe('runStandingPRUpdate', () => {
           ),
         },
       } as unknown as ReturnType<typeof loadConfig>);
-      mockGetWorkspacePackageVersions.mockResolvedValue(opts.versions);
+      workspacePackages = Object.entries(opts.versions).map(([name, version]) => workspacePackage(name, version));
 
       const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
       vi.mocked(runVersionStep).mockImplementation(
@@ -3563,6 +3565,18 @@ describe('runStandingPRUpdate', () => {
       expect(manifest().versionOutput.updates.map((u) => u.packageName)).toEqual(['a']);
       expect(forge.commitStatuses.at(-1)?.state).toBe('success');
       expect(forge.createdLabels.some((l) => l.name === 'graduate:c')).toBe(true);
+    });
+
+    it('should run both dry runs on one workspace, and the write after the reset on its own', async () => {
+      await setup({ versions: { a: '1.0.0', c: '2.1.0-next.3' }, queued: [{ packageName: 'a', newVersion: '1.1.0' }] });
+
+      await run();
+
+      const { runVersionStep } = await import('../../src/steps.js');
+      const [queue, rows, write] = vi.mocked(runVersionStep).mock.calls.map(([, workspace]) => workspace);
+      expect(queue?.releasable.map((p) => p.packageJson.name)).toEqual(['a', 'c']);
+      expect(rows).toBe(queue);
+      expect(write).toBeUndefined();
     });
 
     it('should graduate a ticked row and publish its stable version from the manifest', async () => {
@@ -4011,7 +4025,9 @@ describe('runStandingPRUpdate', () => {
 
       it('should close instead of offering the checkbox when only a package the release skips is a prerelease', async () => {
         const { body } = await setup({ versions: { a: '1.2.0', b: '1.2.0' }, sync: true, open: true });
-        mockGetWorkspacePackageVersions.mockResolvedValue({ a: '1.2.0', b: '1.2.0', skipped: '0.1.0-dev.0' });
+        workspacePackages = Object.entries({ a: '1.2.0', b: '1.2.0', skipped: '0.1.0-dev.0' }).map(([name, version]) =>
+          workspacePackage(name, version),
+        );
 
         const result = await run();
 
@@ -4665,7 +4681,6 @@ describe('runStandingPRUpdate', () => {
       vi.mocked(runPublishStep).mockResolvedValue({
         git: { committed: true, tags: [], pushed: true },
       } as unknown as Awaited<ReturnType<typeof runPublishStep>>);
-      mockGetWorkspacePackageVersions.mockResolvedValue({ '@scope/core': '1.2.3' });
       // The merged tree carries the package at the version the manifest lists, so the publish-path
       // validation against the source passes.
       mergedVersions = { '@scope/core': '1.2.3' };

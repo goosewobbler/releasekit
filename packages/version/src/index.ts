@@ -5,6 +5,7 @@ export { loadConfig } from './config.js';
 export { isGroupMode } from './core/groupResolution.js';
 export { calculateVersion } from './core/versionCalculator.js';
 export { VersionEngine } from './core/versionEngine.js';
+export type { Workspace } from './core/workspace.js';
 export { buildWorkspaceGraph } from './core/workspaceGraph.js';
 export { BaseVersionError } from './errors/baseError.js';
 export { createVersionError, VersionErrorCode } from './errors/versionError.js';
@@ -21,9 +22,4 @@ export {
   type VersionActionInput,
   type VersionActionResult,
 } from './utils/versionAction.js';
-export {
-  getWorkspaceDependencyGraph,
-  getWorkspacePackageDirs,
-  getWorkspacePackageNames,
-  getWorkspacePackageVersions,
-} from './workspace.js';
+export { loadWorkspace } from './workspace.js';

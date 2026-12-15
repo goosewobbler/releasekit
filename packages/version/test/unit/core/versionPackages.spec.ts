@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cargoHandler from '../../../src/cargo/cargoHandler.js';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
-import type { PackagesWithRoot } from '../../../src/core/versionEngine.js';
 import { strategyLabel, versionPackages } from '../../../src/core/versionPackages.js';
+import type { PackagesWithRoot } from '../../../src/core/workspace.js';
+import { workspaceOf } from '../../../src/core/workspace.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
 import * as pubHandler from '../../../src/pub/pubHandler.js';
@@ -88,8 +89,14 @@ describe('versionPackages', () => {
     tagTemplate: '${' + 'prefix}${' + 'version}',
   };
 
-  const run = (config: Partial<Config>, packages = mockPackages, targets?: string[], discovered?: Package[]) =>
-    versionPackages(config as Config, packages, record, targets, discovered);
+  const run = (config: Partial<Config>, packages = mockPackages, targets?: string[], candidates?: Package[]) =>
+    versionPackages(
+      config as Config,
+      packages,
+      record,
+      targets,
+      candidates && { ...workspaceOf(packages), candidates },
+    );
 
   beforeEach(() => {
     vi.resetAllMocks();

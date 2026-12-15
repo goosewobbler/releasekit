@@ -114,7 +114,7 @@ export function createBackfillCommand(): Command {
 
       // A synced release's notes read the package's whole directory, nested packages included, so only --all needs
       // discovery then.
-      const workspace = options.all || !versionConfig.sync ? await discoverWorkspace(versionConfig) : undefined;
+      const workspace = options.all || !versionConfig.sync ? await discoverWorkspace(options.config) : undefined;
       const pathGiven = command.getOptionValueSource('path') !== 'default';
       const targets = resolveTargets(options, pathGiven, cwd, versionConfig, workspace);
       // Discovery applies the private filter and version.packages, so these are the packages that release on their own.
@@ -334,10 +334,11 @@ function countEnabledLlmTasks(tasks?: {
   return allTaskKeys.filter((k) => tasks[k] !== false).length;
 }
 
-async function discoverWorkspace(versionConfig: VersionConfig): Promise<Workspace> {
-  const { VersionEngine } = await import('@releasekit/version');
+async function discoverWorkspace(configPath: string | undefined): Promise<Workspace> {
+  const { loadWorkspace } = await import('@releasekit/version');
   try {
-    return await new VersionEngine(versionConfig).getWorkspacePackages();
+    const { root, releasable } = loadWorkspace({ cwd: process.cwd(), configPath });
+    return { root, packages: releasable };
   } catch (err) {
     error(`Could not discover workspace packages: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(EXIT_CODES.GENERAL_ERROR);

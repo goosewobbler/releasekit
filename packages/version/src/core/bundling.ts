@@ -1,4 +1,3 @@
-import type { Package } from '@manypkg/get-packages';
 import {
   isPrerelease,
   sharedPackageEntriesOf,
@@ -20,6 +19,7 @@ import { resolveCommitScope } from '../utils/commitScope.js';
 import { setBundled } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
 import { resolveGroups } from './groupResolution.js';
+import type { Workspace } from './workspace.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
 function isPlaceholder(entry: VersionChangelogEntry, version: string): boolean {
@@ -66,12 +66,13 @@ function previousReleaseAt(current: CurrentVersion, version: string): string | u
  */
 export async function recordBundledReleases(
   output: VersionOutput,
-  packages: Package[],
+  workspace: Pick<Workspace, 'root' | 'discovered' | 'releasable'>,
   config: Config,
-  repoRoot: string,
   record: VersionRecord,
   git: Git = createGitCli(),
 ): Promise<void> {
+  const { root: repoRoot, discovered: packages } = workspace;
+  const releasableDirs = workspace.releasable.map((p) => p.dir);
   const primaryPatterns = config.primaryPackages ?? [];
   // A PR preview's `baseRef` run isn't a release.
   if (primaryPatterns.length === 0 || config.baseRef) {
@@ -136,7 +137,11 @@ export async function recordBundledReleases(
     const ownRange = thisRun.get(name)?.revisionRange;
     const ownStart = ownRange?.includes('..') ? ownRange.split('..')[0] : undefined;
     // Matches the scope each strategy gives the package's own changelog.
-    const scope = resolveCommitScope(pkg.dir, config, { repoRoot, ignorePaths: output.strategy === 'group' }).scope;
+    const scope = resolveCommitScope(pkg.dir, config, {
+      repoRoot,
+      releasableDirs,
+      ignorePaths: output.strategy === 'group',
+    }).scope;
 
     const versions: string[] = [];
     for (const { version, at } of recorded) {

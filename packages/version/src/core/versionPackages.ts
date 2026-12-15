@@ -54,7 +54,7 @@ import {
 } from './groupResolution.js';
 import { computeGroup, type GroupComputation, type PackagePlan } from './groupVersion.js';
 import { calculateVersion } from './versionCalculator.js';
-import type { PackagesWithRoot } from './versionEngine.js';
+import { type PackagesWithRoot, type Workspace, workspaceOf } from './workspace.js';
 
 type ChangelogEntry = VersionChangelogEntry;
 
@@ -87,6 +87,7 @@ interface RunContext {
   warnedCommits: Set<string>;
   /** Group mode bumps only a package's own manifests, so it ignores `cargo.paths` and `pub.paths`. */
   ignorePaths: boolean;
+  releasableDirs: string[];
   newestRelease: () => Promise<string>;
   shared?: SharedEntryScopes;
 }
@@ -103,13 +104,13 @@ export async function versionPackages(
   packages: PackagesWithRoot,
   record: VersionRecord,
   targets: string[] = [],
-  candidates: Package[] = packages.packages,
+  workspace: Workspace = workspaceOf(packages),
 ): Promise<void> {
   const label = strategyLabel(config);
   setVersioningStrategy(label);
   log(`Versioning ${packages.packages.length} package(s) as ${label}`, 'info');
 
-  const ctx = await createContext(config, packages, record, label);
+  const ctx = await createContext(config, packages, record, label, workspace);
   if (config.baseRef && !(await inHistory(config.baseRef, ctx.repoRoot))) {
     throw new Error(
       `The base commit ${config.baseRef} isn't in this checkout's history. Fetch it, or the full history.`,
@@ -125,7 +126,7 @@ export async function versionPackages(
   let sharedVersion: string | undefined;
   for (const group of resolution.groups) {
     if (group.implicit) {
-      const result = await releaseSyncGroup(ctx, packages, candidates);
+      const result = await releaseSyncGroup(ctx, packages, workspace.candidates);
       if (result) {
         released.push(...result.released);
         sharedVersion = result.version;
@@ -164,14 +165,16 @@ async function createContext(
   packages: PackagesWithRoot,
   record: VersionRecord,
   label: StrategyLabel,
+  workspace: Workspace,
 ): Promise<RunContext> {
   const repoRoot = packages.root ?? process.cwd();
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
-  const shared = label === 'sync' ? undefined : sharedEntryScopes(config, packages.packages, repoRoot);
+  const shared = label === 'sync' ? undefined : sharedEntryScopes(config, workspace.discovered, repoRoot);
   return {
     config,
     record,
     repoRoot,
+    releasableDirs: workspace.releasable.map((p) => p.dir),
     formattedPrefix,
     recordCommits: once(() => recordCommits(versionRecordPath(repoRoot), repoRoot)),
     // Only feeds a warning, so a failure here mustn't stop the release.
@@ -189,17 +192,15 @@ async function createContext(
   };
 }
 
-function sharedEntryScopes(config: Config, packages: Package[], repoRoot: string): SharedEntryScopes {
-  // The full workspace, so a commit touching only a non-releasing package isn't misread as repo-level.
-  // Falls back to the release set when the engine didn't populate it (e.g. tests).
-  const workspace = config.allWorkspacePackages ?? packages.map((p) => ({ name: p.packageJson.name, dir: p.dir }));
+/** From every discovered package, so a commit touching only a non-releasing package isn't misread as repo-level. */
+function sharedEntryScopes(config: Config, discovered: Package[], repoRoot: string): SharedEntryScopes {
   const sharedPackagePatterns = config.sharedPackages ?? [];
   // Commits to a shared package are listed as project-wide. Nested packages are in the list themselves, so no scope
   // excludes them. The workspace root is left out, since owning it would claim every commit.
   const workspaceRoot = path.resolve(repoRoot);
   const ownedDirs = (shared: boolean) =>
-    workspace
-      .filter((p) => shouldMatchPackageTargets(p.name, sharedPackagePatterns) === shared)
+    discovered
+      .filter((p) => shouldMatchPackageTargets(p.packageJson.name, sharedPackagePatterns) === shared)
       .flatMap((p) => resolveCommitScope(p.dir, config, { repoRoot, releasableDirs: [] }).scope)
       .filter((dir) => dir !== workspaceRoot);
   return {
@@ -293,6 +294,7 @@ async function planPackage(ctx: RunContext, pkg: Package, current: CurrentVersio
   const { config, formattedPrefix } = ctx;
   const { scope: commitScope, pathsError } = resolveCommitScope(pkg.dir, config, {
     repoRoot: ctx.repoRoot,
+    releasableDirs: ctx.releasableDirs,
     ignorePaths: ctx.ignorePaths,
   });
   const revisionRange = rangeOf(config, current);
@@ -553,8 +555,9 @@ export async function planGroupReleases(
   packages: PackagesWithRoot,
   record: VersionRecord,
   targets: string[],
+  workspace: Workspace = workspaceOf(packages),
 ): Promise<string[]> {
-  const ctx = await createContext(config, packages, record, 'group');
+  const ctx = await createContext(config, packages, record, 'group', workspace);
   const resolution = resolveGroups(config, packages.packages);
   const expanded = expandTargetsForAtomicGroups(resolution, targets).targets;
   const targeted = (pkg: Package): boolean =>
