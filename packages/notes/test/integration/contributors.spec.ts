@@ -30,7 +30,7 @@ vi.mock('../../src/llm/index.js', async (importOriginal) => ({
 
 interface PrSeed {
   number: number;
-  login: string;
+  username: string;
   association?: string;
   type?: string;
 }
@@ -107,14 +107,14 @@ describe('notes CLI contributors', () => {
   function seedPrs(prs: PrSeed[]): FakeForge {
     state.forge = createFakeForge({
       issues: Object.fromEntries(
-        prs.map(({ number, login, association = 'CONTRIBUTOR', type = 'User' }) => [
+        prs.map(({ number, username, association = 'CONTRIBUTOR', type = 'User' }) => [
           number,
           {
             title: `PR ${number}`,
             body: `Body ${number}`,
             labels: [],
             isPullRequest: true,
-            author: { login, type },
+            author: { login: username, type },
             authorAssociation: association,
           },
         ]),
@@ -147,11 +147,11 @@ describe('notes CLI contributors', () => {
 
   it('should thank external authors before refs and list each credited author once', async () => {
     const forge = seedPrs([
-      { number: 1, login: 'alice' },
-      { number: 2, login: 'alice' },
-      { number: 3, login: 'bob' },
-      { number: 4, login: 'dependabot[bot]', type: 'Bot' },
-      { number: 5, login: 'excluded-user' },
+      { number: 1, username: 'alice' },
+      { number: 2, username: 'alice' },
+      { number: 3, username: 'bob' },
+      { number: 4, username: 'dependabot[bot]', type: 'Bot' },
+      { number: 5, username: 'excluded-user' },
     ]);
     const getIssue = vi.spyOn(forge, 'getIssue');
 
@@ -178,8 +178,8 @@ describe('notes CLI contributors', () => {
     expect(getIssue).toHaveBeenCalledTimes(5);
   });
 
-  it('should read an exclude pattern as a literal login glob, not a negation', async () => {
-    seedPrs([{ number: 1, login: 'bob' }]);
+  it('should read an exclude pattern as a literal username glob, not a negation', async () => {
+    seedPrs([{ number: 1, username: 'bob' }]);
 
     const notes = await generate([entry('A fix', 1)], { exclude: ['!alice'] });
 
@@ -187,7 +187,7 @@ describe('notes CLI contributors', () => {
   });
 
   it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])('should list but not thank a %s author', async (association) => {
-    seedPrs([{ number: 1, login: 'maintainer', association }]);
+    seedPrs([{ number: 1, username: 'maintainer', association }]);
 
     const notes = await generate([entry('Maintainer fix', 1)]);
 
@@ -197,7 +197,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should let thanks and list be disabled independently', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
 
     const withoutThanks = await generate([entry('A fix', 1)], { thanks: false });
     expect(withoutThanks).not.toContain('thank you @alice');
@@ -209,7 +209,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should use custom thanks text and list title', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
 
     const notes = await generate([entry('A fix', 1)], {
       thanks: { text: ' — thanks ${author}!' },
@@ -221,7 +221,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should warn and render no credits without a token', async () => {
-    const forge = seedPrs([{ number: 1, login: 'alice' }]);
+    const forge = seedPrs([{ number: 1, username: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');
     vi.stubEnv('GITHUB_TOKEN', '');
 
@@ -234,7 +234,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should warn and render no credits without a GitHub repository URL', async () => {
-    const forge = seedPrs([{ number: 1, login: 'alice' }]);
+    const forge = seedPrs([{ number: 1, username: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');
     const input = versionOutput([entry('A fix', 1)]);
     const changelog = input.changelogs[0];
@@ -251,8 +251,8 @@ describe('notes CLI contributors', () => {
 
   it('should warn when a PR lookup fails, rather than credit nobody silently', async () => {
     const forge = seedPrs([
-      { number: 1, login: 'alice' },
-      { number: 2, login: 'bob' },
+      { number: 1, username: 'alice' },
+      { number: 2, username: 'bob' },
     ]);
     const getIssue = forge.getIssue.bind(forge);
     vi.spyOn(forge, 'getIssue').mockImplementation(async (number) => {
@@ -270,7 +270,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should share each PR lookup with LLM context', async () => {
-    const forge = seedPrs([{ number: 1, login: 'alice' }]);
+    const forge = seedPrs([{ number: 1, username: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');
     vi.mocked(createProvider).mockReturnValue(provider('Polished fix'));
 
@@ -287,7 +287,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should thank categorized entries and put contributors before links', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
     vi.mocked(createProvider).mockReturnValue(
       provider(JSON.stringify({ entries: [{ index: 0, category: 'New', scope: null }] })),
     );
@@ -306,7 +306,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should append the contributor list to LLM prose', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
     vi.mocked(createProvider).mockReturnValue(provider('Generated release prose.'));
 
     const notes = await generate(
@@ -322,7 +322,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should credit project-wide entries', async () => {
-    seedPrs([{ number: 8, login: 'shared-author' }]);
+    seedPrs([{ number: 8, username: 'shared-author' }]);
     const input = {
       ...versionOutput([entry('Own fix')]),
       sharedEntries: [{ ...entry('Shared fix', 8), sharedPackage: true }],
@@ -336,8 +336,8 @@ describe('notes CLI contributors', () => {
 
   it('should credit the union of a combined release and its bundled entries', async () => {
     seedPrs([
-      { number: 1, login: 'alice' },
-      { number: 2, login: 'bundler' },
+      { number: 1, username: 'alice' },
+      { number: 2, username: 'bundler' },
     ]);
     const notes = await generate([], {}, {}, bundledVersionOutput());
 
@@ -348,8 +348,8 @@ describe('notes CLI contributors', () => {
 
   it('should put contributors after bundled entries and before categorized links', async () => {
     seedPrs([
-      { number: 1, login: 'alice' },
-      { number: 2, login: 'bundler' },
+      { number: 1, username: 'alice' },
+      { number: 2, username: 'bundler' },
     ]);
     vi.mocked(createProvider).mockReturnValue(
       provider(JSON.stringify({ entries: [{ index: 0, category: 'New', scope: null }] })),
@@ -371,8 +371,8 @@ describe('notes CLI contributors', () => {
 
   it('should put contributors after bundled entries in LLM prose', async () => {
     seedPrs([
-      { number: 1, login: 'alice' },
-      { number: 2, login: 'bundler' },
+      { number: 1, username: 'alice' },
+      { number: 2, username: 'bundler' },
     ]);
     vi.mocked(createProvider).mockReturnValue(provider('Generated release prose.'));
 
@@ -393,7 +393,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should expose authors and contributors to custom templates', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
     const templatePath = path.join(dir, 'release.ejs');
     fs.writeFileSync(
       templatePath,
@@ -407,7 +407,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should leave CHANGELOG.md free of contributor credits', async () => {
-    seedPrs([{ number: 1, login: 'alice' }]);
+    seedPrs([{ number: 1, username: 'alice' }]);
     const inputPath = path.join(dir, 'version.json');
     const changelogPath = path.join(dir, 'CHANGELOG.md');
     fs.writeFileSync(inputPath, JSON.stringify(versionOutput([entry('A fix', 1)])));
@@ -432,7 +432,7 @@ describe('notes CLI contributors', () => {
   });
 
   it('should not fetch contributors when release notes are skipped', async () => {
-    const forge = seedPrs([{ number: 1, login: 'alice' }]);
+    const forge = seedPrs([{ number: 1, username: 'alice' }]);
     const getIssue = vi.spyOn(forge, 'getIssue');
     const input = versionOutput([entry('A fix', 1)]);
 

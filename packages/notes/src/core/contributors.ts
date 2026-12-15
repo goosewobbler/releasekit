@@ -10,22 +10,27 @@ export function ownPrNumber(entry: ChangelogEntry): number | undefined {
   return entry.prNumber ? parseIssueNumbers([entry.prNumber])[0] : undefined;
 }
 
-function isExcluded(login: string, patterns: string[]): boolean {
-  return patterns.some((pattern) => minimatch(login, pattern, { nocase: true, nonegate: true, nocomment: true }));
+function isExcluded(username: string, patterns: string[]): boolean {
+  return patterns.some((pattern) => minimatch(username, pattern, { nocase: true, nonegate: true, nocomment: true }));
 }
 
 function creditFor(
   entry: ChangelogEntry,
   cache: ReadonlyMap<number, PRContext | null>,
   exclude: string[],
-): { login: string; association?: string } | undefined {
+): { username: string; association?: string } | undefined {
   const number = ownPrNumber(entry);
   const pr = number === undefined ? undefined : cache.get(number);
-  const login = pr?.author?.login;
-  if (!login || pr?.author?.type === 'Bot' || login.toLowerCase().endsWith('[bot]') || isExcluded(login, exclude)) {
+  const username = pr?.author?.login;
+  if (
+    !username ||
+    pr?.author?.type === 'Bot' ||
+    username.toLowerCase().endsWith('[bot]') ||
+    isExcluded(username, exclude)
+  ) {
     return undefined;
   }
-  return { login, association: pr.authorAssociation };
+  return { username, association: pr.authorAssociation };
 }
 
 export function releaseEntries(context: TemplateContext): ChangelogEntry[] {
@@ -49,7 +54,7 @@ export function withContributors(
     if (!contributor) {
       return entry;
     }
-    const author = `@${contributor.login}`;
+    const author = `@${contributor.username}`;
     const isMaintainer = MAINTAINER_ASSOCIATIONS.has(contributor.association ?? '');
     return {
       ...entry,
