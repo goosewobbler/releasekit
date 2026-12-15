@@ -68,6 +68,8 @@ export interface PublishConfig {
   verify: VerifyConfig;
   /** `notes.changelog.refs`, for release bodies built from changelog entries. */
   changelogRefs: ChangelogRefsMode;
+  /** `version.tagTemplate`, which says how a tag names its package. */
+  tagTemplate?: string;
 }
 
 export interface PublishCliOptions {
@@ -164,7 +166,10 @@ export function getDefaultConfig(): PublishConfig {
   return toPublishConfig(PublishConfigSchema.parse({}));
 }
 
-export function toPublishConfig(config: BasePublishConfig, changelogRefs: ChangelogRefsMode = 'link'): PublishConfig {
+export function toPublishConfig(
+  config: BasePublishConfig,
+  { changelogRefs = 'link', tagTemplate }: { changelogRefs?: ChangelogRefsMode; tagTemplate?: string } = {},
+): PublishConfig {
   // Zod shallow-clones defaults, so nested default objects would otherwise be shared between configs.
   const { npm, cargo, pub, git, githubRelease, verify } = structuredClone(config);
   return {
@@ -184,5 +189,6 @@ export function toPublishConfig(config: BasePublishConfig, changelogRefs: Change
     githubRelease,
     verify,
     changelogRefs,
+    tagTemplate,
   };
 }

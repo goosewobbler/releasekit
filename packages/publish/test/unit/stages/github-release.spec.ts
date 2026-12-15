@@ -318,12 +318,37 @@ describe('github-release stage', () => {
       },
       releaseNotes: { '@scope/pkg': 'Notes for pkg', '@scope/other': 'Notes for other' },
     });
+    ctx.config.tagTemplate = `\${unscopedPackageName}-v\${version}`;
 
     await runGithubReleaseStage(ctx);
 
     const args = vi.mocked(execCommand).mock.calls[0]?.[1] as string[];
     expect(args[args.indexOf('--title') + 1]).toBe('@scope/pkg: v1.2.4');
     expect(notesFiles.get(args)).toBe('Notes for pkg');
+  });
+
+  it("should prefer a package's full name over another's unscoped name when both match a tag", async () => {
+    const { execCommand } = await import('../../../src/utils/exec.js');
+
+    const ctx = createContext({
+      input: { dryRun: false, updates: [], changelogs: [], tags: ['pkg@1.0.0'] },
+      output: {
+        dryRun: false,
+        git: { committed: true, tags: ['pkg@1.0.0'], pushed: true },
+        npm: [],
+        cargo: [],
+        verification: [],
+        githubReleases: [],
+      },
+      releaseNotes: { '@scope/pkg': 'Notes for the npm package', pkg: 'Notes for the crate' },
+    });
+    ctx.config.tagTemplate = `\${unscopedPackageName}@\${version}`;
+
+    await runGithubReleaseStage(ctx);
+
+    const args = vi.mocked(execCommand).mock.calls[0]?.[1] as string[];
+    expect(args[args.indexOf('--title') + 1]).toBe('pkg: 1.0.0');
+    expect(notesFiles.get(args)).toBe('Notes for the crate');
   });
 
   it('should match sanitized tag to release notes keyed by scoped package name', async () => {
@@ -695,30 +720,40 @@ describe('github-release stage', () => {
       expect(args).toEqual(expect.arrayContaining(['release', 'create', 'pkg-public@v1.0.0']));
     });
 
-    it.each(['pkg-v1.2.4', 'pkg@1.2.4', '@scope/pkg-v1.2.4'])(
-      'should skip a listed package by the tag %s when no update carries it',
-      async (tag) => {
-        const { execCommand } = await import('../../../src/utils/exec.js');
-        const config = getDefaultConfig();
-        config.githubRelease.skipPackages = ['@scope/pkg'];
+    function ownerlessRelease(tag: string, tagTemplate: string, skipPackages: string[]): PipelineContext {
+      const config = getDefaultConfig();
+      config.githubRelease.skipPackages = skipPackages;
+      config.tagTemplate = tagTemplate;
+      return createContext({
+        config,
+        input: {
+          dryRun: false,
+          updates: [{ packageName: '@scope/pkg', newVersion: '1.2.4', filePath: '/package.json' }],
+          changelogs: [],
+          tags: [tag],
+        },
+        output: {
+          dryRun: false,
+          git: { committed: true, tags: [tag], pushed: true },
+          npm: [],
+          cargo: [],
+          verification: [],
+          githubReleases: [],
+        },
+      });
+    }
 
-        const ctx = createContext({
-          config,
-          input: {
-            dryRun: false,
-            updates: [{ packageName: '@scope/pkg', newVersion: '1.2.4', filePath: '/package.json' }],
-            changelogs: [],
-            tags: [tag],
-          },
-          output: {
-            dryRun: false,
-            git: { committed: true, tags: [tag], pushed: true },
-            npm: [],
-            cargo: [],
-            verification: [],
-            githubReleases: [],
-          },
-        });
+    it.each([
+      ['pkg-v1.2.4', `\${unscopedPackageName}-v\${version}`, '@scope/pkg'],
+      ['pkg@1.2.4', `\${unscopedPackageName}@\${version}`, '@scope/pkg'],
+      ['@scope/pkg-v1.2.4', `\${fullPackageName}-v\${version}`, '@scope/pkg'],
+      ['pkg-v1.2.4', `\${unscopedPackageName}-v\${version}`, 'scope-pkg'],
+      ['@scope/pkg@1.2.4', `\${fullPackageName}@\${version}`, 'scope-pkg'],
+    ])(
+      'should skip the tag %s from %s, which no update carries, when %s is listed',
+      async (tag, tagTemplate, listed) => {
+        const { execCommand } = await import('../../../src/utils/exec.js');
+        const ctx = ownerlessRelease(tag, tagTemplate, [listed]);
 
         await runGithubReleaseStage(ctx);
 
@@ -726,6 +761,16 @@ describe('github-release stage', () => {
         expect(ctx.output.githubReleases).toHaveLength(0);
       },
     );
+
+    it("should not skip a tag that only starts with a listed package's unscoped name when tagTemplate doesn't use it", async () => {
+      const { execCommand } = await import('../../../src/utils/exec.js');
+      const ctx = ownerlessRelease('pkg-v1.2.4', `pkg-v\${version}`, ['@scope/pkg']);
+
+      await runGithubReleaseStage(ctx);
+
+      expect(execCommand).toHaveBeenCalledTimes(1);
+      expect(ctx.output.githubReleases[0]?.success).toBe(true);
+    });
   });
 
   describe('GitHub release pre-existence check', () => {

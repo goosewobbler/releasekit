@@ -9,5 +9,9 @@ import { getDefaultConfig, type PublishConfig, toPublishConfig } from './types.j
 export { getDefaultConfig, type LoadOptions, type PublishConfig, toPublishConfig };
 
 export function loadConfig(options?: LoadOptions): PublishConfig {
-  return toPublishConfig(loadPublishConfig(options), configuredRefsMode(loadReleaseKitConfig(options).notes));
+  const releaseKitConfig = loadReleaseKitConfig(options);
+  return toPublishConfig(loadPublishConfig(options), {
+    changelogRefs: configuredRefsMode(releaseKitConfig.notes),
+    tagTemplate: releaseKitConfig.version?.tagTemplate,
+  });
 }
