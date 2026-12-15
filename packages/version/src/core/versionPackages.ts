@@ -416,7 +416,9 @@ async function collectEntries(
       { skip: await ctx.recordCommits(), onSkipped: (hashes) => warnRecordEdits(ctx, hashes) },
     );
     // Emitted once on VersionOutput rather than duplicated into every package changelog.
-    shared.entries.push(...unlistedEntries(repoLevelEntries, shared.entries));
+    for (const entry of unlistedEntries(repoLevelEntries, shared.entries)) {
+      shared.entries.push(entry);
+    }
 
     // The package's own range, so a shared-package change its previous release listed doesn't come back. A shared
     // package's own dirs are left out too: its changelog already lists those commits.
