@@ -13,6 +13,7 @@ import {
   sanitizePackageName,
   startsWithVersion,
   success,
+  unscopedPackageName,
   warn,
   writeReleaseNotesFile,
 } from '@releasekit/core';
@@ -28,6 +29,8 @@ interface ReleaseTag {
   /** A sync release's tag, or one several updates carry. */
   shared: boolean;
   input: VersionOutput;
+  /** Whether tagTemplate uses `${unscopedPackageName}`. */
+  unscopedNames: boolean;
 }
 
 function resolveNotes(
@@ -96,39 +99,39 @@ interface TagResolution {
   version: string;
 }
 
-function resolveTagPackage(tag: string, packageNames: string[]): TagResolution | null {
-  // Longest sanitized name first, to resolve prefix ambiguity.
-  const sorted = [...packageNames].sort((a, b) => sanitizePackageName(b).length - sanitizePackageName(a).length);
-  for (const packageName of sorted) {
-    // Raw, unsanitized name: "@scope/pkg@v1.0.0"
-    const atPrefix = `${packageName}@`;
-    if (tag.startsWith(atPrefix)) {
-      return { packageName, version: tag.slice(atPrefix.length) };
+/**
+ * Finds the package whose name, followed by "@" or "-", starts the tag. The longest name wins, so "pkg-utils-v1.0.0"
+ * is pkg-utils's, not pkg's; on a tie, a full name beats a sanitized one, which beats an unscoped one.
+ */
+function resolveTagPackage(tag: string, packageNames: string[], unscopedNames: boolean): TagResolution | null {
+  let best: { resolution: TagResolution; length: number; rank: number } | null = null;
+  for (const packageName of packageNames) {
+    const names = [packageName, sanitizePackageName(packageName)];
+    if (unscopedNames) {
+      names.push(unscopedPackageName(packageName));
     }
-    const sanitized = sanitizePackageName(packageName);
-    // Sanitized name, "@" separator: "scope-pkg@v1.0.0", from tagTemplate "${packageName}@v${version}" on a
-    // scoped name. Unscoped names collapse to `atPrefix` above.
-    const sanitizedAtPrefix = `${sanitized}@`;
-    if (sanitizedAtPrefix !== atPrefix && tag.startsWith(sanitizedAtPrefix)) {
-      const versionPart = tag.slice(sanitizedAtPrefix.length);
-      if (startsWithVersion(versionPart)) {
-        return { packageName, version: versionPart };
+    for (const [rank, name] of names.entries()) {
+      if (best && (name.length < best.length || (name.length === best.length && rank >= best.rank))) {
+        continue;
       }
-    }
-    // Sanitized name, "-" separator: "scope-pkg-v1.0.0"
-    const dashPrefix = `${sanitized}-`;
-    if (tag.startsWith(dashPrefix)) {
-      const versionPart = tag.slice(dashPrefix.length);
-      if (startsWithVersion(versionPart)) {
-        return { packageName, version: versionPart };
+      for (const separator of ['@', '-']) {
+        const prefix = `${name}${separator}`;
+        if (!tag.startsWith(prefix)) {
+          continue;
+        }
+        const version = tag.slice(prefix.length);
+        // "<full name>@" is the package's own tag whatever follows it.
+        if ((rank === 0 && separator === '@') || startsWithVersion(version)) {
+          best = { resolution: { packageName, version }, length: name.length, rank };
+        }
       }
     }
   }
-  return null;
+  return best?.resolution ?? null;
 }
 
 function startsWithPackageName(tag: string, packageName: string): boolean {
-  return [packageName, sanitizePackageName(packageName)].some(
+  return [packageName, sanitizePackageName(packageName), unscopedPackageName(packageName)].some(
     (name) => tag.startsWith(name) && /^[^a-z0-9]/i.test(tag.slice(name.length)),
   );
 }
@@ -139,6 +142,7 @@ function getTitleFromTag(
   owner: VersionPackageUpdate | undefined,
   packageNames: string[],
   titleTemplate: string,
+  unscopedNames: boolean,
 ): string {
   const applyTemplate = (packageName: string, version: string): string =>
     titleTemplate.replace(/\$\{packageName\}/g, packageName).replace(/\$\{version\}/g, version);
@@ -150,7 +154,7 @@ function getTitleFromTag(
     return applyTemplate(owner.packageName, tagHasV ? withV : owner.newVersion);
   }
   if (packageNames.length > 0) {
-    const resolved = resolveTagPackage(tag, packageNames);
+    const resolved = resolveTagPackage(tag, packageNames, unscopedNames);
     if (resolved) {
       return applyTemplate(resolved.packageName, resolved.version);
     }
@@ -168,7 +172,7 @@ function getTitleFromTag(
  * filled key, unless that package has a different tag.
  */
 function resolveTagKey(
-  { tag, owner, shared, input }: ReleaseTag,
+  { tag, owner, shared, input, unscopedNames }: ReleaseTag,
   keys: string[],
   filled: string[],
 ): string | undefined {
@@ -179,7 +183,7 @@ function resolveTagKey(
   if (owner) {
     return keys.includes(owner.packageName) ? owner.packageName : undefined;
   }
-  const parsed = resolveTagPackage(tag, keys)?.packageName;
+  const parsed = resolveTagPackage(tag, keys, unscopedNames)?.packageName;
   if (parsed !== undefined) {
     return parsed;
   }
@@ -275,8 +279,13 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
 
   const skipPackages = config.githubRelease.skipPackages ?? [];
   const syncTag = ctx.input.updates.length > 0 && ctx.input.updates.every((u) => !u.tag);
+  const unscopedNames = config.tagTemplate?.includes('${unscopedPackageName}') ?? false;
   const titlePackageNames = [
     ...new Set([...ctx.input.changelogs.map((c) => c.packageName), ...Object.keys(ctx.releaseNotes ?? {})]),
+  ];
+  // A skipPackages entry may be sanitized, so the tag is matched against the real names first.
+  const skipCandidates = [
+    ...new Set([...ctx.input.updates.map((u) => u.packageName), ...titlePackageNames, ...skipPackages]),
   ];
 
   for (const tag of tagsToRelease) {
@@ -302,9 +311,8 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
 
     // Tags are still created (the next release's changelog range needs them) and npm publish still runs.
     if (skipPackages.length > 0) {
-      const skipped = owner
-        ? skipPackages.find((name) => matchesPackageName(name, owner.packageName))
-        : resolveTagPackage(tag, skipPackages)?.packageName;
+      const tagPackage = owner?.packageName ?? resolveTagPackage(tag, skipCandidates, unscopedNames)?.packageName;
+      const skipped = tagPackage && skipPackages.find((name) => matchesPackageName(name, tagPackage));
       if (skipped) {
         debug(`Skipping GitHub release for ${skipped} (listed in githubRelease.skipPackages)`);
         continue;
@@ -329,7 +337,10 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
     };
 
     const ghArgs = ['release', 'create', tag];
-    ghArgs.push('--title', getTitleFromTag(tag, owner, titlePackageNames, config.githubRelease.titleTemplate));
+    ghArgs.push(
+      '--title',
+      getTitleFromTag(tag, owner, titlePackageNames, config.githubRelease.titleTemplate, unscopedNames),
+    );
 
     if (config.githubRelease.draft) {
       ghArgs.push('--draft');
@@ -342,7 +353,13 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
     const releaseNotesEnabled = !!(ctx.releaseNotes && Object.keys(ctx.releaseNotes).length > 0);
     const { body, useGithubNotes } = resolveNotes(
       config.githubRelease.body,
-      { tag, owner, shared: owners.length > 1 || (owners.length === 0 && syncTag), input: ctx.input },
+      {
+        tag,
+        owner,
+        shared: owners.length > 1 || (owners.length === 0 && syncTag),
+        input: ctx.input,
+        unscopedNames,
+      },
       releaseNotesEnabled,
       changelogFallback,
       config.changelogRefs,

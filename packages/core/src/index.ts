@@ -121,7 +121,7 @@ export type {
   VersionPackageChangelog,
   VersionPackageUpdate,
 } from './types.js';
-export { assertNotOption, matchesPackageName, sanitizePackageName } from './utils.js';
+export { assertNotOption, matchesPackageName, sanitizePackageName, unscopedPackageName } from './utils.js';
 export {
   compareVersions,
   containsVersion,

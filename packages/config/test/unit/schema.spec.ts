@@ -83,11 +83,13 @@ describe('VersionConfigSchema', () => {
     expect(() => VersionConfigSchema.parse({ zeroMajor: 'always' })).toThrow();
   });
 
-  it('should accept packageSpecificTags with no tagTemplate or one containing ${packageName}', () => {
+  it('should accept packageSpecificTags with no tagTemplate or one containing a package-name variable', () => {
     expect(() => VersionConfigSchema.parse({ packageSpecificTags: true })).not.toThrow();
-    expect(() =>
-      VersionConfigSchema.parse({ packageSpecificTags: true, tagTemplate: '${' + 'packageName}-${' + 'version}' }),
-    ).not.toThrow();
+    for (const variable of ['packageName', 'fullPackageName', 'unscopedPackageName']) {
+      expect(() =>
+        VersionConfigSchema.parse({ packageSpecificTags: true, tagTemplate: `\${${variable}}-\${version}` }),
+      ).not.toThrow();
+    }
   });
 
   it('should accept a baselineTagTemplate that contains ${version}', () => {
