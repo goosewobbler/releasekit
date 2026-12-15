@@ -658,7 +658,7 @@ export const ContributorsConfigSchema = z.strictObject({
       z.strictObject({
         text: z.string().optional().describe(
           // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-          "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by @login. Default: ', thank you ${author}'.",
+          "Text appended after a credited non-maintainer's entry description and before its refs. Supports ${author}, replaced by the author's @username. Default: ', thank you ${author}'.",
         ),
       }),
     ])
