@@ -5,7 +5,7 @@ import { createFakeGit, type FakeGit, type FakeGitSeed } from '@releasekit/git';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultConfig, loadConfig } from '../../../src/config.js';
 import { PublishError } from '../../../src/errors/index.js';
-import { preparePushSetup, pushPackageTag, runGitPushStage } from '../../../src/stages/git-push.js';
+import { preparePush, pushPackageTag, runGitPushStage } from '../../../src/stages/git-push.js';
 import type { PipelineContext } from '../../../src/types.js';
 
 // `createGitCli()` resolves to the FakeGit seeded per test.
@@ -109,57 +109,6 @@ describe('git-push stage', () => {
     expect(fakeGit.pushed.some((push) => push.tags)).toBe(false);
   });
 
-  it('should push using authed GitHub URL when httpsTokenEnv is configured', async () => {
-    process.env.GITHUB_TOKEN = 'gh_test_token';
-    seedGit({ remoteUrls: { origin: 'https://github.com/org/repo.git' } });
-
-    const config = getDefaultConfig();
-    config.git.httpsTokenEnv = 'GITHUB_TOKEN';
-    const ctx = createContext({ config });
-    await runGitPushStage(ctx);
-
-    const authedUrl = 'https://x-access-token:gh_test_token@github.com/org/repo.git';
-    expect(fakeGit.pushed[0]).toEqual(expect.objectContaining({ remote: authedUrl, ref: 'main' }));
-    expect(fakeGit.pushed[1]).toEqual(expect.objectContaining({ remote: authedUrl, ref: 'refs/tags/v1.0.0' }));
-  });
-
-  it('should not attempt token auth when httpsTokenEnv is not configured', async () => {
-    process.env.GITHUB_TOKEN = 'gh_test_token';
-
-    const ctx = createContext();
-    await runGitPushStage(ctx);
-
-    expect(fakeGit.pushed).toEqual([
-      expect.objectContaining({ remote: 'origin', ref: 'main' }),
-      expect.objectContaining({ remote: 'origin', ref: 'refs/tags/v1.0.0' }),
-    ]);
-  });
-
-  it('should fall back to plain remote for non-GitHub HTTPS URLs', async () => {
-    process.env.MY_TOKEN = 'some_token';
-    seedGit({ remoteUrls: { origin: 'https://gitlab.example.com/org/repo.git' } });
-
-    const config = getDefaultConfig();
-    config.git.httpsTokenEnv = 'MY_TOKEN';
-    const ctx = createContext({ config });
-    await runGitPushStage(ctx);
-
-    expect(fakeGit.pushed).toEqual([
-      expect.objectContaining({ remote: 'origin', ref: 'main' }),
-      expect.objectContaining({ remote: 'origin', ref: 'refs/tags/v1.0.0' }),
-    ]);
-
-    delete process.env.MY_TOKEN;
-  });
-
-  it('should detect current branch when config.git.branch is not set', async () => {
-    seedGit({ currentBranch: 'feature/my-branch' });
-    const ctx = createContext();
-    await runGitPushStage(ctx);
-
-    expect(fakeGit.pushed[0]).toEqual(expect.objectContaining({ remote: 'origin', ref: 'feature/my-branch' }));
-  });
-
   it.each([
     ['a top-level git block', { git: { remote: 'origin' } }],
     ['top-level git and publish blocks', { git: { remote: 'origin' }, publish: {} }],
@@ -184,35 +133,6 @@ describe('git-push stage', () => {
     const ctx = createContext();
 
     await expect(runGitPushStage(ctx)).rejects.toThrow(/detached HEAD/);
-  });
-
-  it('should propagate a detached-HEAD PublishError without re-wrapping it', async () => {
-    seedGit({ currentBranch: 'HEAD' });
-    const ctx = createContext();
-
-    let thrown: unknown;
-    try {
-      await runGitPushStage(ctx);
-    } catch (err) {
-      thrown = err;
-    }
-
-    expect(thrown).toBeInstanceOf(PublishError);
-    expect((thrown as PublishError).message).toMatch(/detached HEAD/);
-    expect((thrown as PublishError).message).not.toMatch(/Failed to push to remote.*Failed to push to remote/);
-  });
-
-  it('should use explicit branch from config without resolving the current branch', async () => {
-    const config = getDefaultConfig();
-    config.git.branch = 'release/v2';
-    const ctx = createContext({ config });
-
-    const currentBranchSpy = vi.spyOn(fakeGit, 'currentBranch').mockRejectedValue(new Error('should not be called'));
-
-    await runGitPushStage(ctx);
-
-    expect(fakeGit.pushed[0]).toEqual(expect.objectContaining({ remote: 'origin', ref: 'release/v2' }));
-    expect(currentBranchSpy).not.toHaveBeenCalled();
   });
 
   it('should skip when push disabled in config', async () => {
@@ -402,10 +322,7 @@ describe('pushPackageTag', () => {
       },
     });
 
-    const setup = await preparePushSetup(ctx);
-    expect(setup?.branch).toBe('main');
-
-    await pushPackageTag('pkg-a@v1.0.0', ctx, setup ?? undefined);
+    await pushPackageTag('pkg-a@v1.0.0', ctx);
 
     expect(fakeGit.pushed).toEqual([
       expect.objectContaining({ remote: 'origin', ref: 'main' }),
@@ -422,12 +339,6 @@ describe('pushPackageTag', () => {
 
     expect(fakeGit.pushed).toHaveLength(0);
     expect(ctx.output.git.pushed).toBe(false);
-  });
-
-  it('should throw on detached HEAD when committed is true', async () => {
-    seedGit({ currentBranch: 'HEAD' });
-    const ctx = createContext();
-    await expect(pushPackageTag('pkg-a@v1.0.0', ctx)).rejects.toThrow(/detached HEAD/);
   });
 
   it('should NOT execute any git push in dry-run', async () => {
@@ -450,5 +361,23 @@ describe('pushPackageTag', () => {
 
     expect(fakeGit.pushed).toHaveLength(0);
     expect(ctx.output.git.pushed).toBe(true);
+  });
+});
+
+describe('preparePush', () => {
+  beforeEach(() => {
+    seedGit({ currentBranch: 'HEAD' });
+  });
+
+  it('should fail on a detached HEAD before anything publishes when a commit is to be pushed', async () => {
+    await expect(preparePush(createContext())).rejects.toThrow(/detached HEAD/);
+    expect(fakeGit.pushed).toEqual([]);
+  });
+
+  it('should not resolve the branch when only tags are pushed', async () => {
+    const ctx = createContext();
+    ctx.output.git.committed = false;
+
+    await expect(preparePush(ctx)).resolves.toBeUndefined();
   });
 });

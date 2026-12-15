@@ -90,7 +90,6 @@ vi.mock('@releasekit/publish', async (importOriginal) => {
     createPublishError: actual.createPublishError,
     runPipeline: (...args: unknown[]) => mockPublishRunPipeline(...args),
     loadConfig: (...args: unknown[]) => mockPublishLoadConfig(...args),
-    resolvePushRemote: async (git: { remote: string }) => git.remote,
   };
 });
 

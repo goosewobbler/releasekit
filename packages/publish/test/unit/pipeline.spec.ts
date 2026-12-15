@@ -23,12 +23,7 @@ vi.mock('../../src/stages/verify.js', () => ({
 vi.mock('../../src/stages/git-push.js', () => ({
   runGitPushStage: vi.fn().mockResolvedValue(undefined),
   pushPackageTag: vi.fn().mockResolvedValue(undefined),
-  preparePushSetup: vi.fn().mockResolvedValue({
-    pushRemote: 'origin',
-    remote: 'origin',
-    branch: 'main',
-    dryRun: false,
-  }),
+  preparePush: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../src/stages/github-release.js', () => ({
   runGithubReleaseStage: vi.fn().mockResolvedValue(undefined),
@@ -143,47 +138,15 @@ describe('pipeline', () => {
     expect(runVerifyStage).not.toHaveBeenCalled();
   });
 
-  it('should skip git-commit stage but pre-populate output when skipGitCommit is set', async () => {
+  it('should tag through the git-commit stage and push only tags when skipGitCommit is set', async () => {
     const { runGitCommitStage } = await import('../../src/stages/git-commit.js');
     const { runGitPushStage } = await import('../../src/stages/git-push.js');
 
-    const inputWithCommit: VersionOutput = {
-      dryRun: false,
-      updates: [],
-      changelogs: [],
-      commitMessage: 'chore: release v1.0.0',
-      tags: ['v1.0.0', 'pkg-a@v1.0.0'],
-    };
+    const result = await runPipeline(minimalInput, getDefaultConfig(), { ...defaultOptions, skipGitCommit: true });
 
-    const result = await runPipeline(inputWithCommit, getDefaultConfig(), {
-      ...defaultOptions,
-      skipGitCommit: true,
-    });
-
-    expect(runGitCommitStage).not.toHaveBeenCalled();
+    expect(runGitCommitStage).toHaveBeenCalledOnce();
     expect(runGitPushStage).toHaveBeenCalled();
-    // The standing-PR merge already landed the commit on the remote, so only tags are pushed.
     expect(result.git.committed).toBe(false);
-    expect(result.git.tags).toEqual(['v1.0.0', 'pkg-a@v1.0.0']);
-  });
-
-  it('should merge baselineTags into pre-populated git.tags when skipGitCommit is set', async () => {
-    // Baseline tags are pushed too; only consumer tags get a GitHub Release.
-    const inputWithBaseline: VersionOutput = {
-      dryRun: false,
-      updates: [],
-      changelogs: [],
-      commitMessage: 'chore: release v1.0.0',
-      tags: ['v1.0.0'],
-      baselineTags: ['release/v1.0.0'],
-    };
-
-    const result = await runPipeline(inputWithBaseline, getDefaultConfig(), {
-      ...defaultOptions,
-      skipGitCommit: true,
-    });
-
-    expect(result.git.tags).toEqual(['v1.0.0', 'release/v1.0.0']);
   });
 
   it('should skip github release when --skip-github-release', async () => {

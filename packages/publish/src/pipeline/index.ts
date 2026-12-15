@@ -5,9 +5,10 @@ import { cargoRegistry, cratePathDeps } from '../registry/cargo.js';
 import { npmRegistry, readNpmWorkspaceDeps } from '../registry/npm.js';
 import { pubRegistry } from '../registry/pub.js';
 import type { RegistryId, RegistryTarget } from '../registry/types.js';
+import { createReleaseRepo } from '../release-repo.js';
 import { runCargoPublishStage } from '../stages/cargo-publish.js';
 import { runGitCommitStage } from '../stages/git-commit.js';
-import { preparePushSetup, pushPackageTag, runGitPushStage } from '../stages/git-push.js';
+import { preparePush, pushPackageTag, runGitPushStage } from '../stages/git-push.js';
 import { runGithubReleaseStage } from '../stages/github-release.js';
 import { runNpmPublishStage } from '../stages/npm-publish.js';
 import { runPrepareStage } from '../stages/prepare.js';
@@ -139,6 +140,7 @@ export async function runPipeline(
     cwd,
     releaseNotes: options.releaseNotes,
     additionalFiles: mergeFiles(options.additionalFiles, input.additionalFiles),
+    repo: createReleaseRepo({ gitConfig: config.git, cwd, dryRun: options.dryRun }),
     output: {
       dryRun: options.dryRun,
       git: { committed: false, tags: [], pushed: false },
@@ -158,13 +160,7 @@ export async function runPipeline(
   try {
     await runPrepareStage(ctx);
 
-    if (options.skipGitCommit && !options.skipGit) {
-      // The caller already created the commit and tags, and the standing-PR squash merge put the commit on the
-      // remote. `committed` stays false so the push stage pushes only tags: a branch push is at best a no-op and at
-      // worst races a concurrent push whose rejection would strand the tags & GitHub release behind it. Baseline
-      // tags are pushed too; github-release filters back to consumer tags via `ctx.input.tags`.
-      ctx.output.git.tags = [...input.tags, ...(input.baselineTags ?? [])];
-    } else if (!options.skipGit) {
+    if (!options.skipGit) {
       await runGitCommitStage(ctx);
     }
 
@@ -181,7 +177,9 @@ export async function runPipeline(
           await runPubPublishStage(ctx);
         }
       } else if (!options.skipPublish) {
-        const pushSetup = !options.skipGit ? await preparePushSetup(ctx) : null;
+        if (!options.skipGit) {
+          await preparePush(ctx);
+        }
 
         for (const update of await orderPerPackageUpdates(ctx)) {
           const singleCtx: PipelineContext = {
@@ -224,7 +222,7 @@ export async function runPipeline(
 
           // Tag only after a clean publish.
           if (!options.skipGit && update.tag && singleCtx.output.publishSucceeded) {
-            await pushPackageTag(update.tag, ctx, pushSetup || undefined);
+            await pushPackageTag(update.tag, ctx);
           }
         }
       }
