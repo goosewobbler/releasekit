@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type CargoManifest, isCratePublishable } from '@releasekit/config';
-import { type CargoLockBump, findCargoPathDependencies, listCargoManifests } from '@releasekit/core';
+import { type CargoLockBump, findCargoPathDependencies, listCargoManifests, satisfiesRange } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
-import semver from 'semver';
 import * as TOML from 'smol-toml';
 import { readPendingWrite, writeVersionFile } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
@@ -117,7 +116,7 @@ export function cargoRequirementAccepts(requirement: string, version: string): b
     .map((comparator) => comparator.trim())
     .map((comparator) => (/^\d+(\.\d+){0,2}([-+]|$)/.test(comparator) ? `^${comparator}` : comparator))
     .join(' ');
-  return semver.satisfies(version, range);
+  return satisfiesRange(version, range);
 }
 
 /** Keeps a single comparator's operator; anything else becomes a plain (caret) requirement. */

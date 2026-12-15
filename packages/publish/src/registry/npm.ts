@@ -4,10 +4,10 @@ import { buildDependencyGraph, debug, type GraphPackage, isPrivatePackageJson } 
 import { createPublishError, PublishErrorCode } from '../errors/index.js';
 import type { PipelineContext } from '../types.js';
 import { detectNpmAuth } from '../utils/auth.js';
+import { getDistTag } from '../utils/dist-tag.js';
 import { execCommand, execCommandSafe } from '../utils/exec.js';
 import { createNpmSubprocessIsolation, type NpmEnvIsolation } from '../utils/npm-env.js';
 import { buildPublishCommand, buildViewCommand } from '../utils/package-manager.js';
-import { getDistTag } from '../utils/semver.js';
 import type { Registry, RegistryTarget, SkipDecision } from './types.js';
 
 const ALREADY_PUBLISHED_PATTERN = /EPUBLISHCONFLICT|cannot publish over (?:the )?previously published versions?/i;

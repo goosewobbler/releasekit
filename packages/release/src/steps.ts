@@ -1,4 +1,4 @@
-import type { VersionOutput } from '@releasekit/core';
+import type { ReleaseType, VersionOutput } from '@releasekit/core';
 import type { ReleaseOptions, ReleaseOutput } from './types.js';
 
 export interface NotesStepResult {
@@ -17,7 +17,7 @@ export async function runVersionStep(options: ReleaseOptions): Promise<VersionOu
   const targets: string[] = options.target ? options.target.split(',').map((t) => t.trim()) : [];
 
   const runOptions = {
-    bump: options.bump as import('semver').ReleaseType | undefined,
+    bump: options.bump as ReleaseType | undefined,
     prerelease: options.prerelease,
     stable: options.stable,
     graduate: options.graduate,

@@ -1,5 +1,6 @@
 import type { Package } from '@manypkg/get-packages';
 import {
+  isPrerelease,
   sharedPackageEntriesOf,
   shouldMatchPackageTargets,
   shownBundledEntries,
@@ -10,7 +11,6 @@ import {
   type WorkspaceDependencyGraph,
 } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
-import semver from 'semver';
 import { changelogEntriesOf, readCommitRange, recordCommits } from '../changelog/commitParser.js';
 import { recordedReleases } from '../record/history.js';
 import type { VersionRecord } from '../record/recordFile.js';
@@ -54,7 +54,7 @@ function bundledPackageNames(
  * `undefined` on a first release.
  */
 function previousReleaseAt(current: CurrentVersion, version: string): string | undefined {
-  if (!current.recorded || semver.prerelease(version) || !semver.prerelease(current.version)) {
+  if (!current.recorded || isPrerelease(version) || !isPrerelease(current.version)) {
     return current.at;
   }
   return current.lastStable?.at ?? current.at;

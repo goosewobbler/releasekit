@@ -8,6 +8,7 @@ import {
   rkPreMarker,
   rkSelMarker,
   shouldMatchPackageTargets,
+  stableBase,
   wrapSelectionRegion,
 } from '@releasekit/core';
 import { getDistTag } from '@releasekit/publish';
@@ -301,10 +302,6 @@ export interface ChannelToggleConfig {
   prereleaseIdentifier?: string;
 }
 
-function stableBase(version: string): string {
-  return version.split('-')[0] ?? version;
-}
-
 function attachChannelToggle(
   lines: string[],
   update: Update,
@@ -325,7 +322,7 @@ function attachChannelToggle(
   } else {
     const ticked = channel.graduated.has(name);
     lines.push(
-      `${indent}- ${checkbox(ticked)} graduate to stable → \`${stableBase(update.newVersion)}\` ${rkGradMarker(name)}`,
+      `${indent}- ${checkbox(ticked)} graduate to stable → \`${stableBase(update.newVersion) ?? update.newVersion}\` ${rkGradMarker(name)}`,
     );
   }
 }

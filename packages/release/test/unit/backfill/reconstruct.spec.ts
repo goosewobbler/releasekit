@@ -1,7 +1,7 @@
 import { FakeGit } from '@releasekit/git';
 import * as version from '@releasekit/version';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { reconstructChangelogs, versionFromTag } from '../../../src/backfill/reconstruct.js';
+import { reconstructChangelogs } from '../../../src/backfill/reconstruct.js';
 
 vi.mock('@releasekit/version', async (importOriginal) => ({
   globalTagPrefix: (await importOriginal<typeof import('@releasekit/version')>()).globalTagPrefix,
@@ -145,19 +145,5 @@ describe('reconstructChangelogs', () => {
     const result = await reconstructChangelogs({ packageName: 'pkg', pkgPath: '/p', preset: 'conventionalcommits' });
 
     expect(result).toEqual([]);
-  });
-});
-
-describe('versionFromTag', () => {
-  it('should extract the semver from common tag shapes', () => {
-    expect(versionFromTag('pkg@v1.2.0')).toBe('1.2.0');
-    expect(versionFromTag('v1.2.0-next.0')).toBe('1.2.0-next.0');
-    expect(versionFromTag('scope-pkg-v2.0.0')).toBe('2.0.0');
-    expect(versionFromTag('1.0.0')).toBe('1.0.0');
-  });
-
-  it('should return null for tags without a semver', () => {
-    expect(versionFromTag('latest')).toBeNull();
-    expect(versionFromTag('release-candidate')).toBeNull();
   });
 });

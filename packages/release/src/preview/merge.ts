@@ -1,5 +1,4 @@
-import type { VersionPackageChangelog } from '@releasekit/core';
-import semver from 'semver';
+import { isValidVersion, type VersionPackageChangelog, versionGt } from '@releasekit/core';
 
 export interface MergedRow {
   packageName: string;
@@ -45,18 +44,18 @@ export function mergeForPreview(
       });
       continue;
     }
-    if (semver.valid(cl.version)) {
+    if (isValidVersion(cl.version)) {
       existing.current = cl.version;
     }
-    // semver.gt throws on malformed versions (older manifests, unexpected calculator output), which would abort the
+    // versionGt throws on malformed versions (older manifests, unexpected calculator output), which would abort the
     // whole preview, so treat them as 'unchanged'.
-    const bothValid = semver.valid(cl.version) && existing.standing && semver.valid(existing.standing);
-    if (bothValid && existing.standing && semver.gt(cl.version, existing.standing)) {
+    const bothValid = isValidVersion(cl.version) && existing.standing && isValidVersion(existing.standing);
+    if (bothValid && existing.standing && versionGt(cl.version, existing.standing)) {
       existing.afterMerge = cl.version;
       existing.status = 'escalated';
     } else {
       existing.status = 'unchanged';
-      if (semver.valid(cl.version) && existing.standing && !semver.valid(existing.standing)) {
+      if (isValidVersion(cl.version) && existing.standing && !isValidVersion(existing.standing)) {
         existing.afterMerge = cl.version;
       }
     }

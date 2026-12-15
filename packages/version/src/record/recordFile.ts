@@ -1,6 +1,6 @@
 import type { Package } from '@manypkg/get-packages';
+import { isPrerelease, normalizeVersion, versionGt } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
-import semver from 'semver';
 import type { Config, CurrentVersion } from '../types.js';
 import { writeVersionFile } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
@@ -117,8 +117,8 @@ export class VersionRecord {
     if (fallback) {
       return fallback.recorded ? { ...fallback, inherited: true } : fallback;
     }
-    const manifestVersion = semver.valid(getVersionFromManifests(pkg.dir, config).version);
-    return { version: manifestVersion ?? INITIAL_VERSION, recorded: false };
+    const { version } = getVersionFromManifests(pkg.dir, config);
+    return { version: (version && normalizeVersion(version)) || INITIAL_VERSION, recorded: false };
   }
 
   /**
@@ -130,7 +130,7 @@ export class VersionRecord {
     const recorded = currents.filter((current) => current.recorded);
     const candidates = recorded.length > 0 ? recorded : currents;
     const highest = candidates.reduce<CurrentVersion | undefined>(
-      (max, current) => (!max || semver.gt(current.version, max.version) ? current : max),
+      (max, current) => (!max || versionGt(current.version, max.version) ? current : max),
       undefined,
     );
     if (!highest) {
@@ -139,7 +139,7 @@ export class VersionRecord {
     const at = await this.newest(recorded.flatMap((current) => current.at ?? []));
     // A member whose entry is stable is its own last stable release.
     const stables = recorded.flatMap((current) => {
-      if (semver.prerelease(current.version)) {
+      if (isPrerelease(current.version)) {
         return current.lastStable ?? [];
       }
       return current.at ? [{ version: current.version, at: current.at }] : [];

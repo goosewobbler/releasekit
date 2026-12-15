@@ -1,4 +1,4 @@
-import type { VersionOutput } from '@releasekit/core';
+import { trailingVersion, type VersionOutput } from '@releasekit/core';
 
 /** Excludes the sync-mode workspace-root bump, unless that's the only update (a single-package repo). */
 export function publishableUpdates(versionOutput: VersionOutput): VersionOutput['updates'] {
@@ -12,13 +12,9 @@ export function syncVersionDisplay(versionOutput: VersionOutput): string {
   return sharedTag ?? publishableUpdates(versionOutput)[0]?.newVersion ?? '';
 }
 
-/**
- * `previousVersion` is persisted as the consumer tag, for compare URLs. End-anchored so a numeric package name stays
- * safe: `package2@v1.0.0` → `1.0.0`, not `2.0.0`.
- */
+/** `previousVersion` is persisted as the consumer tag, for compare URLs. */
 export function toDisplayVersion(tagOrVersion: string): string {
-  const match = tagOrVersion.match(/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/);
-  return match?.[1] ?? tagOrVersion;
+  return trailingVersion(tagOrVersion) ?? tagOrVersion;
 }
 
 export function syncVersionRange(versionOutput: VersionOutput): string {

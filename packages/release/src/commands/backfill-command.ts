@@ -1,10 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { VersionOutput } from '@releasekit/core';
-import { EXIT_CODES, error, info, matchesPackageName, success, warn } from '@releasekit/core';
+import { EXIT_CODES, error, info, isValidVersion, matchesPackageName, success, warn } from '@releasekit/core';
 import type { Config as VersionConfig } from '@releasekit/version';
 import { Command } from 'commander';
-import semver from 'semver';
 import { decideReleaseUpdate, editReleaseBody, getReleaseInfo, withMarker } from '../backfill/github-release.js';
 import { reconstructChangelogs } from '../backfill/reconstruct.js';
 import { normalizeRepoUrl } from '../backfill/repo-url.js';
@@ -58,12 +57,12 @@ export function createBackfillCommand(): Command {
     .option('--apply', 'Apply changes (default: dry-run preview)', false)
     .option('-c, --config <path>', 'Config file path')
     .action(async (options, command: Command) => {
-      // reconstructChangelogs feeds these to semver.lt/gt, which throw a bare TypeError on non-semver input.
+      // reconstructChangelogs feeds these to versionLt/versionGt, which throw a bare TypeError on non-semver input.
       for (const [flag, value] of [
         ['--from', options.from],
         ['--to', options.to],
       ] as const) {
-        if (value !== undefined && semver.valid(value) === null) {
+        if (value !== undefined && !isValidVersion(value)) {
           error(`${flag} must be a valid semver version (got "${value}").`);
           process.exit(EXIT_CODES.GENERAL_ERROR);
         }

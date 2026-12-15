@@ -60,16 +60,6 @@ export type VersionAction = 'first-release' | 'graduated' | 'bumped';
 export type ReleaseChannel = 'stable' | 'prerelease';
 
 /**
- * Hand-rolled because core doesn't depend on semver. Build metadata (after `+`) may itself contain `-`, so only the
- * part before it is checked.
- */
-export function deriveReleaseChannel(version: string): ReleaseChannel {
-  const buildIdx = version.indexOf('+');
-  const core = buildIdx === -1 ? version : version.slice(0, buildIdx);
-  return core.includes('-') ? 'prerelease' : 'stable';
-}
-
-/**
  * The `data` of @releasekit/version's `--json` envelope, passed between pipeline stages and persisted in standing-PR
  * manifests. Open PRs carry old manifests, so new fields must be optional and consumers must tolerate their absence.
  */

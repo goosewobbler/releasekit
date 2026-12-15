@@ -3,6 +3,7 @@ import {
   assertNotOption,
   debug,
   info,
+  isPrerelease,
   matchesPackageName,
   PROJECT_WIDE_HEADING,
   renderBundledBlocks,
@@ -10,13 +11,13 @@ import {
   renderChangelogSections,
   resolvePackageNotes,
   sanitizePackageName,
+  startsWithVersion,
   success,
   warn,
   writeReleaseNotesFile,
 } from '@releasekit/core';
 import type { GitHubReleaseResult, PipelineContext } from '../types.js';
 import { execCommand, execCommandSafe } from '../utils/exec.js';
-import { isPrerelease } from '../utils/semver.js';
 
 type BodySource = 'auto' | 'releaseNotes' | 'changelog' | 'generated' | 'none';
 
@@ -90,10 +91,6 @@ function resolveNotes(
   return { useGithubNotes: true };
 }
 
-function isVersionOnlyTag(tag: string): boolean {
-  return /^v?\d+\.\d+\.\d+/.test(tag);
-}
-
 interface TagResolution {
   packageName: string;
   version: string;
@@ -114,7 +111,7 @@ function resolveTagPackage(tag: string, packageNames: string[]): TagResolution |
     const sanitizedAtPrefix = `${sanitized}@`;
     if (sanitizedAtPrefix !== atPrefix && tag.startsWith(sanitizedAtPrefix)) {
       const versionPart = tag.slice(sanitizedAtPrefix.length);
-      if (isVersionOnlyTag(versionPart)) {
+      if (startsWithVersion(versionPart)) {
         return { packageName, version: versionPart };
       }
     }
@@ -122,7 +119,7 @@ function resolveTagPackage(tag: string, packageNames: string[]): TagResolution |
     const dashPrefix = `${sanitized}-`;
     if (tag.startsWith(dashPrefix)) {
       const versionPart = tag.slice(dashPrefix.length);
-      if (isVersionOnlyTag(versionPart)) {
+      if (startsWithVersion(versionPart)) {
         return { packageName, version: versionPart };
       }
     }
@@ -190,7 +187,7 @@ function resolveTagKey(
   if (sole === undefined || input.updates.some((u) => u.packageName === sole && u.tag && u.tag !== tag)) {
     return undefined;
   }
-  return shared || isVersionOnlyTag(tag) ? sole : undefined;
+  return shared || startsWithVersion(tag) ? sole : undefined;
 }
 
 function findNotesForTag(release: ReleaseTag, notes: Record<string, string>): string | undefined {

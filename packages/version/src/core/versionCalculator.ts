@@ -1,7 +1,12 @@
-import { shouldMatchPackageTargets } from '@releasekit/core';
+import {
+  isPrerelease,
+  parseVersion,
+  prereleaseIdOf,
+  type ReleaseType,
+  shouldMatchPackageTargets,
+  stableBase,
+} from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
-import type { ReleaseType } from 'semver';
-import semver from 'semver';
 import type { Config, VersionOptions } from '../types.js';
 import { log } from '../utils/logging.js';
 import { bumpVersion, normalizePrereleaseIdentifier, STANDARD_BUMP_TYPES } from '../utils/versionUtils.js';
@@ -22,15 +27,6 @@ function toPrereleaseLineBump(bumpType: ReleaseType): ReleaseType {
     default:
       return bumpType;
   }
-}
-
-/**
- * Advancing along a channel keeps the *current* line's identifier, so callers prefer this over the
- * configured one - switching lines is a deliberate config change.
- */
-function prereleaseIdOf(version: string): string | undefined {
-  const pre = semver.prerelease(version);
-  return pre && typeof pre[0] === 'string' ? pre[0] : undefined;
 }
 
 /**
@@ -130,13 +126,12 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
     log(`StableOnly mode activated`, 'debug');
     const currentVer = current.version;
     log(`Current version in stableOnly: ${currentVer}`, 'debug');
-    if (semver.prerelease(currentVer)) {
+    if (isPrerelease(currentVer)) {
       log(`Current version is prerelease, graduating`, 'debug');
       // Graduation is bump-less - any bump label magnitude is ignored.
-      const parsed = semver.parse(currentVer);
-      if (parsed) {
-        const stableVersion = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
-        log(`Parsed version: ${parsed.major}.${parsed.minor}.${parsed.patch}`, 'debug');
+      const stableVersion = stableBase(currentVer);
+      if (stableVersion) {
+        log(`Parsed version: ${stableVersion}`, 'debug');
         log(`Graduating ${name || 'package'} from ${currentVer} to ${stableVersion}`, 'info');
         return stableVersion;
       } else {
@@ -160,7 +155,7 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
     const currentVersion = current.version;
     log(`Current version for specified type: ${currentVersion}`, 'debug');
 
-    const isCurrentPrerelease = semver.prerelease(currentVersion);
+    const isCurrentPrerelease = isPrerelease(currentVersion);
     const explicitlyRequestedPrerelease = config.isPrerelease;
     log(
       `Is current prerelease: ${!!isCurrentPrerelease}, explicitly requested prerelease: ${explicitlyRequestedPrerelease}`,
@@ -175,6 +170,7 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
       !explicitlyRequestedPrerelease &&
       STANDARD_BUMP_TYPES.includes(specifiedType as 'major' | 'minor' | 'patch')
     ) {
+      // Advancing along a channel keeps the current line's identifier: switching lines is a deliberate config change.
       const channelId = prereleaseIdOf(currentVersion) ?? normalizedPrereleaseId;
       const channelType = toPrereleaseLineBump(specifiedType as ReleaseType);
       log(`Advancing prerelease ${currentVersion} along its channel via ${channelType} (id: ${channelId})`, 'debug');
@@ -202,7 +198,7 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
 
     log(`Non-standard or standard without prerelease condition`, 'debug');
     const isPrereleaseBumpType = ['premajor', 'preminor', 'prepatch'].includes(specifiedType);
-    const isCreatingPrerelease = specifiedType === 'prerelease' && !semver.prerelease(currentVersion);
+    const isCreatingPrerelease = specifiedType === 'prerelease' && !isPrerelease(currentVersion);
     log(`Is prerelease bump type: ${isPrereleaseBumpType}, is creating prerelease: ${isCreatingPrerelease}`, 'debug');
     const prereleaseId =
       config.isPrerelease || isPrereleaseBumpType || isCreatingPrerelease ? normalizedPrereleaseId : undefined;
@@ -239,7 +235,7 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
   // whatBump returns 'major' for any breaking change, jumping 0.x to 1.0.0; keep inferred breaks on
   // the 0.x minor instead (see docs/configuration.md).
   let effectiveReleaseType = releaseTypeFromCommits;
-  const isPre1 = semver.parse(currentVersion)?.major === 0;
+  const isPre1 = parseVersion(currentVersion)?.major === 0;
   if ((config.zeroMajor ?? 'spec') === 'spec' && isPre1 && releaseTypeFromCommits === 'major') {
     effectiveReleaseType = 'minor';
     log("Pre-1.0 breaking change: downgrading inferred 'major' to 'minor' (zeroMajor: 'spec')", 'info');
@@ -247,7 +243,7 @@ async function calculateVersionInner(config: Config, options: VersionOptions): P
 
   // Inferred bumps always increment the prerelease counter - the base is a fixed target until graduation.
   if (
-    semver.prerelease(currentVersion) !== null &&
+    isPrerelease(currentVersion) &&
     !config.stableOnly &&
     !config.isPrerelease &&
     STANDARD_BUMP_TYPES.includes(effectiveReleaseType as 'major' | 'minor' | 'patch')

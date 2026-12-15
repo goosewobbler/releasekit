@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import {
   type ChangelogRefsMode,
   type ChangelogSection,
+  containsVersion,
   groupChangelogSections,
   info,
   PROJECT_WIDE_HEADING,
@@ -223,7 +224,7 @@ const LINK_TARGET_RE = /\]\([^()[\]]*\)/g;
 
 function versionSectionsStart(markdown: string): number {
   for (const heading of markdown.matchAll(HEADING_RE)) {
-    if (/\d\.\d+\.\d/.test((heading[1] ?? '').replace(LINK_TARGET_RE, ']'))) {
+    if (containsVersion((heading[1] ?? '').replace(LINK_TARGET_RE, ']'))) {
       return heading.index;
     }
   }

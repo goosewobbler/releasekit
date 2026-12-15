@@ -1,11 +1,9 @@
-import semver from 'semver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bumpVersion, normalizePrereleaseIdentifier } from '../../../src/utils/versionUtils.js';
 
 vi.mock('node:fs');
 vi.mock('node:path');
-vi.mock('semver');
 vi.mock('smol-toml');
 vi.mock('../../../src/utils/logging.js');
 
@@ -53,282 +51,63 @@ describe('Version Utils', () => {
   });
 
   describe('bumpVersion', () => {
-    beforeEach(() => {
-      vi.mocked(semver.prerelease, { partial: true }).mockImplementation((version) => {
-        if (version === '1.0.0-beta.1') {
-          return ['beta', 1];
-        }
-        if (version === '1.0.0-beta.2') {
-          return ['beta', 2];
-        }
-        if (version === '1.0.0-alpha.3') {
-          return ['alpha', 3];
-        }
-        if (version === '1.0.0-next.0') {
-          return ['next', 0];
-        }
-        if (version === '2.0.0-alpha.3') {
-          return ['alpha', 3];
-        }
-        if (version === '2.0.0-next.0') {
-          return ['next', 0];
-        }
-        if (version === '3.0.0-rc.1') {
-          return ['rc', 1];
-        }
-        if (version === '2.1.0-next.4') {
-          return ['next', 4];
-        }
-        if (version === '3.5.0-beta.12') {
-          return ['beta', 12];
-        }
-        if (version === '4.0.1-rc.2') {
-          return ['rc', 2];
-        }
-        return null;
-      });
-
-      vi.mocked(semver.parse, { partial: true }).mockImplementation((version) => {
-        if (version === '1.0.0-next.0') {
-          return {
-            major: 1,
-            minor: 0,
-            patch: 0,
-            prerelease: ['next', 0],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '2.0.0-next.0') {
-          return {
-            major: 2,
-            minor: 0,
-            patch: 0,
-            prerelease: ['next', 0],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '1.0.0-beta.1') {
-          return {
-            major: 1,
-            minor: 0,
-            patch: 0,
-            prerelease: ['beta', 1],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '1.0.0-beta.2') {
-          return {
-            major: 1,
-            minor: 0,
-            patch: 0,
-            prerelease: ['beta', 2],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '1.0.0-alpha.3') {
-          return {
-            major: 1,
-            minor: 0,
-            patch: 0,
-            prerelease: ['alpha', 3],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '2.0.0-alpha.3') {
-          return {
-            major: 2,
-            minor: 0,
-            patch: 0,
-            prerelease: ['alpha', 3],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '3.0.0-rc.1') {
-          return {
-            major: 3,
-            minor: 0,
-            patch: 0,
-            prerelease: ['rc', 1],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '2.1.0-next.4') {
-          return {
-            major: 2,
-            minor: 1,
-            patch: 0,
-            prerelease: ['next', 4],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '3.5.0-beta.12') {
-          return {
-            major: 3,
-            minor: 5,
-            patch: 0,
-            prerelease: ['beta', 12],
-          } as unknown as semver.SemVer;
-        }
-        if (version === '4.0.1-rc.2') {
-          return {
-            major: 4,
-            minor: 0,
-            patch: 1,
-            prerelease: ['rc', 2],
-          } as unknown as semver.SemVer;
-        }
-        return null;
-      });
-
-      vi.mocked(semver.inc, { partial: true }).mockImplementation((version, releaseType, identifier) => {
-        if (version === '1.0.0' && releaseType === 'major') {
-          return '2.0.0';
-        }
-        if (version === '1.0.0' && releaseType === 'minor') {
-          return '1.1.0';
-        }
-        if (version === '1.0.0' && releaseType === 'patch') {
-          return '1.0.1';
-        }
-        if (version === '2.0.0' && releaseType === 'major') {
-          return '3.0.0';
-        }
-        if (version === '3.0.0' && releaseType === 'major') {
-          return '4.0.0';
-        }
-        if (version === '2.1.0' && releaseType === 'minor') {
-          return '2.2.0';
-        }
-        if (version === '3.5.0' && releaseType === 'minor') {
-          return '3.6.0';
-        }
-        if (version === '4.0.1' && releaseType === 'patch') {
-          return '4.0.2';
-        }
-        if (version === '4.0.1' && releaseType === 'minor') {
-          return '4.1.0';
-        }
-
-        if (version === '1.0.0' && releaseType === 'premajor' && identifier === 'alpha') {
-          return '2.0.0-alpha.0';
-        }
-
-        if (version === '1.3.0' && releaseType === 'premajor' && identifier === 'next') {
-          return '2.0.0-next.0';
-        }
-        if (version === '1.3.0' && releaseType === 'preminor' && identifier === 'next') {
-          return '1.4.0-next.0';
-        }
-        if (version === '1.3.1' && releaseType === 'prepatch' && identifier === 'next') {
-          return '1.3.2-next.0';
-        }
-
-        if (releaseType === 'prerelease' && identifier === 'next') {
-          if (version === '1.0.0-next.0') {
-            return '1.0.0-next.1';
-          }
-          if (version === '1.0.0-next.4') {
-            return '1.0.0-next.5';
-          }
-          if (version === '2.0.0-next.0') {
-            return '2.0.0-next.1';
-          }
-        }
-        if (releaseType === 'prerelease' && identifier === 'beta') {
-          if (version === '1.0.0-beta.1') {
-            return '1.0.0-beta.2';
-          }
-          if (version === '1.0.0-beta.2') {
-            return '1.0.0-beta.3';
-          }
-        }
-        if (releaseType === 'prerelease' && identifier === 'alpha') {
-          if (version === '1.0.0-alpha.3') {
-            return '1.0.0-alpha.4';
-          }
-          if (version === '2.0.0-alpha.3') {
-            return '2.0.0-alpha.4';
-          }
-        }
-
-        if (identifier === 'next' || identifier === 'alpha' || identifier === 'beta') {
-          if (version === '2.0.0' && releaseType === 'premajor') {
-            return '3.0.0-next.0';
-          }
-          if (version === '1.0.0' && releaseType === 'preminor') {
-            return '1.1.0-next.0';
-          }
-          if (version === '1.0.0' && releaseType === 'prepatch') {
-            return '1.0.1-next.0';
-          }
-        }
-
-        return `${version}.incremented`;
-      });
-    });
-
     it('should do a full major bump on a prerelease version', () => {
       const result = bumpVersion('1.0.0-beta.1', 'major');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'major');
       expect(result).toBe('2.0.0');
     });
 
     it('should do a full minor bump on a prerelease version', () => {
       const result = bumpVersion('1.0.0-beta.1', 'minor');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'minor');
       expect(result).toBe('1.1.0');
     });
 
     it('should do a full patch bump on a prerelease version', () => {
       const result = bumpVersion('1.0.0-beta.1', 'patch');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'patch');
       expect(result).toBe('1.0.1');
     });
 
     it('should do a full major bump on 1.0.0-next.0', () => {
       const result = bumpVersion('1.0.0-next.0', 'major');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'major');
       expect(result).toBe('2.0.0');
     });
 
     it('should do a full major bump on 2.0.0-alpha.3', () => {
       const result = bumpVersion('2.0.0-alpha.3', 'major');
-      expect(semver.inc).toHaveBeenCalledWith('2.0.0', 'major');
       expect(result).toBe('3.0.0');
     });
 
     it('should do a full major bump on 3.0.0-rc.1', () => {
       const result = bumpVersion('3.0.0-rc.1', 'major');
-      expect(semver.inc).toHaveBeenCalledWith('3.0.0', 'major');
       expect(result).toBe('4.0.0');
     });
 
     it('should do a full minor bump on 2.1.0-next.4', () => {
       const result = bumpVersion('2.1.0-next.4', 'minor');
-      expect(semver.inc).toHaveBeenCalledWith('2.1.0', 'minor');
       expect(result).toBe('2.2.0');
     });
 
     it('should do a full minor bump on 3.5.0-beta.12', () => {
       const result = bumpVersion('3.5.0-beta.12', 'minor');
-      expect(semver.inc).toHaveBeenCalledWith('3.5.0', 'minor');
       expect(result).toBe('3.6.0');
     });
 
     it('should do a full patch bump on 4.0.1-rc.2', () => {
       const result = bumpVersion('4.0.1-rc.2', 'patch');
-      expect(semver.inc).toHaveBeenCalledWith('4.0.1', 'patch');
       expect(result).toBe('4.0.2');
     });
 
     it('should use standard increment for minor bump on 4.0.1-rc.2 (patch prerelease)', () => {
-      vi.mocked(semver.inc, { partial: true }).mockClear();
       const result = bumpVersion('4.0.1-rc.2', 'minor');
-      expect(semver.inc).toHaveBeenCalledWith('4.0.1', 'minor');
       expect(result).toBe('4.1.0');
     });
 
     it('should use the prerelease identifier for prerelease versions', () => {
       const result = bumpVersion('1.0.0', 'prerelease', 'alpha');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'prerelease', 'alpha');
-      expect(result).toBe('1.0.0.incremented');
+      expect(result).toBe('1.0.1-alpha.0');
     });
 
     it('should use premajor for standard bump types on stable versions with identifier', () => {
       const result = bumpVersion('1.0.0', 'major', 'alpha');
-      expect(semver.inc).toHaveBeenCalledWith('1.0.0', 'premajor', 'alpha');
       expect(result).toBe('2.0.0-alpha.0');
     });
 
@@ -338,7 +117,6 @@ describe('Version Utils', () => {
         expect(prereleaseId).toBe('next');
 
         const result = bumpVersion('1.3.0', 'major', prereleaseId);
-        expect(semver.inc).toHaveBeenCalledWith('1.3.0', 'premajor', 'next');
         expect(result).toBe('2.0.0-next.0');
       });
 
@@ -347,7 +125,6 @@ describe('Version Utils', () => {
         expect(prereleaseId).toBe('next');
 
         const result = bumpVersion('1.3.0', 'minor', prereleaseId);
-        expect(semver.inc).toHaveBeenCalledWith('1.3.0', 'preminor', 'next');
         expect(result).toBe('1.4.0-next.0');
       });
 
@@ -356,44 +133,33 @@ describe('Version Utils', () => {
         expect(prereleaseId).toBe('next');
 
         const result = bumpVersion('1.3.1', 'patch', prereleaseId);
-        expect(semver.inc).toHaveBeenCalledWith('1.3.1', 'prepatch', 'next');
         expect(result).toBe('1.3.2-next.0');
       });
     });
 
     describe('prerelease increment on existing prerelease versions', () => {
       it('should increment prerelease counter with patch bump on 1.0.0-next.0', () => {
-        vi.mocked(semver.inc, { partial: true }).mockClear();
         const result = bumpVersion('1.0.0-next.0', 'patch', 'next');
-        expect(semver.inc).toHaveBeenCalledWith('1.0.0-next.0', 'prerelease', 'next');
         expect(result).toBe('1.0.0-next.1');
       });
 
       it('should increment prerelease counter with minor bump on 1.0.0-next.0', () => {
-        vi.mocked(semver.inc, { partial: true }).mockClear();
         const result = bumpVersion('1.0.0-next.0', 'minor', 'next');
-        expect(semver.inc).toHaveBeenCalledWith('1.0.0-next.0', 'prerelease', 'next');
         expect(result).toBe('1.0.0-next.1');
       });
 
       it('should increment prerelease counter with major bump on 1.0.0-next.0', () => {
-        vi.mocked(semver.inc, { partial: true }).mockClear();
         const result = bumpVersion('1.0.0-next.0', 'major', 'next');
-        expect(semver.inc).toHaveBeenCalledWith('1.0.0-next.0', 'prerelease', 'next');
         expect(result).toBe('1.0.0-next.1');
       });
 
       it('should increment prerelease counter with patch bump on 2.0.0-next.0', () => {
-        vi.mocked(semver.inc, { partial: true }).mockClear();
         const result = bumpVersion('2.0.0-next.0', 'patch', 'next');
-        expect(semver.inc).toHaveBeenCalledWith('2.0.0-next.0', 'prerelease', 'next');
         expect(result).toBe('2.0.0-next.1');
       });
 
       it('should increment prerelease counter with custom identifier', () => {
-        vi.mocked(semver.inc, { partial: true }).mockClear();
         const result = bumpVersion('1.0.0-beta.1', 'patch', 'beta');
-        expect(semver.inc).toHaveBeenCalledWith('1.0.0-beta.1', 'prerelease', 'beta');
         expect(result).toBe('1.0.0-beta.2');
       });
     });
