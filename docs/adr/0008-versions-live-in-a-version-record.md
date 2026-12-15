@@ -5,6 +5,7 @@ Date: 2026-11-20
 ## Status
 
 Accepted. Implementation tracked in [#1066](https://github.com/goosewobbler/releasekit/issues/1066) and [#958](https://github.com/goosewobbler/releasekit/issues/958).
+
 ## Context
 
 ReleaseKit finds each package's current version and last release by searching git tags, falling back to the manifest. Tag names come from configurable templates, and tags get moved, sanitized or left behind by earlier tooling, so the search has many edge cases that each strategy handles differently. `mismatchStrategy`, `baselineTagTemplate` and `strictReachable` exist to work around it.
@@ -17,7 +18,7 @@ Planned tag-only ecosystems, such as Go, have no manifest version to fall back t
 
 - Each entry holds the package's version and the base-branch commit its release was computed at. A prerelease entry also holds its last stable release's version and commit. Past releases come from the record's history.
 - The version step updates the record in the release commit, alongside the manifest bumps.
-- Once a package has an entry, tags are never read to compute its next version or its commit range. Until the existing consumers (this repo, zubridge and wdio-desktop-mobile) have each released with a record, migration seeds each entry with the version and commit today's tag search resolves; then seeding goes, with the version step's tag search. Backfill still reads tags for releases made before migration, and `releasekit init` reads them once to write a new adopter's record.
+- Once a package has an entry, tags are never read to compute its next version or its commit range. Until `releasekit init` can write a record from a repo's release tags, migration seeds each entry with the version and commit today's tag search resolves; then seeding goes, with the version step's tag search, and a repo without a record runs `init`. Backfill still reads tags for releases made before migration.
 
 ## Consequences
 
