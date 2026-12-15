@@ -1,5 +1,6 @@
 import { type PublishConfig as BasePublishConfig, PublishConfigSchema } from '@releasekit/config';
 import type { ChangelogRefsMode, VersionOutput } from '@releasekit/core';
+import type { ReleaseRepo } from './release-repo.js';
 import type { PackageManager } from './utils/package-manager.js';
 
 export interface NpmConfig {
@@ -155,6 +156,8 @@ export interface PipelineContext {
   additionalFiles?: string[];
   /** HEAD was already the release commit: nothing was committed this run, but the branch still needs pushing. */
   releaseCommitReused?: boolean;
+  /** Read through {@link releaseRepoOf}. */
+  repo?: ReleaseRepo;
 }
 
 export function getDefaultConfig(): PublishConfig {

@@ -5,13 +5,13 @@ import type { VersionChangelogEntry, VersionPackageChangelog, VersionPackageUpda
 import { matchesPackageTarget } from '@releasekit/core';
 import { createFakeForge, type FakeForge, type FakeForgeSeed } from '@releasekit/forge';
 import { FakeGit, type FakeGitSeed, type GitLogOptions } from '@releasekit/git';
+import { createPublishError, PipelineError, PublishErrorCode } from '@releasekit/publish';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FAILURE_MARKER, renderFailureReport, renderResolvedReport } from '../../src/failure-report/failure-report.js';
 import { detectUnresolvedFailure } from '../../src/failure-report/post.js';
 import { extractNotesRegions, renderNotesRegion } from '../../src/standing-pr/notes-region.js';
 import type { StandingPRManifest } from '../../src/standing-pr/standing-pr.js';
 import {
-  createReleaseTags,
   fetchStandingPRSnapshot,
   findLatestMergedStandingPR,
   parseManifest,
@@ -28,8 +28,6 @@ import type { ReleaseOptions } from '../../src/types.js';
 class ControllableGit extends FakeGit {
   /** The last value sticks once drained, so a test can vary the HEAD subject across the two guard calls. */
   subjects: string[] = [];
-  tagCommitSha?: string;
-  tagResolveThrows = false;
 
   override async log(opts: GitLogOptions): Promise<string> {
     if (opts.format === '%s') {
@@ -37,11 +35,8 @@ class ControllableGit extends FakeGit {
       return this.subjects.length > 1 ? (this.subjects.shift() ?? '') : (this.subjects[0] ?? '');
     }
     if (opts.format === '%H') {
-      // createReleaseTags resolving an existing tag's commit.
-      if (this.tagResolveThrows) {
-        throw new Error('cannot resolve tag');
-      }
-      return `${this.tagCommitSha ?? (await this.headSha(opts.cwd))}\n`;
+      // getUpstreamSha: origin's tip is HEAD.
+      return `${await this.headSha(opts.cwd)}\n`;
     }
     return super.log(opts);
   }
@@ -238,88 +233,6 @@ const baseManifest: StandingPRManifest = {
   createdAt: '2024-01-01T00:00:00.000Z',
   baseSha: 'abc123',
 };
-
-describe('createReleaseTags', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    setupGit();
-  });
-
-  it('should be a no-op for an empty tag list', async () => {
-    await createReleaseTags([], '/tmp/test', 'origin');
-    expect(fakeGit.tagged).toHaveLength(0);
-  });
-
-  it('should create a tag when none exists', async () => {
-    await createReleaseTags(['v1.2.3'], '/tmp/test', 'origin');
-
-    expect(fakeGit.tagged).toContainEqual({ name: 'v1.2.3', message: 'Release v1.2.3' });
-  });
-
-  it('should skip creation when the tag already points at HEAD', async () => {
-    // The %H read defaults to the seeded HEAD SHA, so the tag resolves to HEAD.
-    fakeGit = new ControllableGit({ headSha: 'abc123', existingRefs: ['refs/tags/v1.2.3'] });
-    fakeGit.subjects = ['feat: some feature'];
-
-    await createReleaseTags(['v1.2.3'], '/tmp/test', 'origin');
-
-    expect(fakeGit.tagged).toHaveLength(0);
-  });
-
-  it("should replace a tag at a different commit that origin doesn't have", async () => {
-    fakeGit = new ControllableGit({ headSha: 'abc123', existingRefs: ['refs/tags/v1.2.3'] });
-    fakeGit.subjects = ['feat: some feature'];
-    fakeGit.tagCommitSha = 'othersha';
-
-    await createReleaseTags(['v1.2.3'], '/tmp/test', 'origin');
-
-    expect(fakeGit.tagged).toEqual([{ name: 'v1.2.3', message: 'Release v1.2.3', force: true }]);
-  });
-
-  it('should fail when replacing a stale tag fails, rather than push it at its old commit', async () => {
-    fakeGit = new ControllableGit({ headSha: 'abc123', existingRefs: ['refs/tags/v1.2.3'] });
-    fakeGit.subjects = ['feat: some feature'];
-    fakeGit.tagCommitSha = 'othersha';
-    vi.spyOn(fakeGit, 'tag').mockRejectedValue(new Error('cannot lock ref'));
-
-    await expect(createReleaseTags(['v1.2.3'], '/tmp/test', 'origin')).rejects.toThrow(
-      'Failed to create tag v1.2.3: cannot lock ref',
-    );
-  });
-
-  it('should fail without tagging when origin has a tag at a different commit', async () => {
-    fakeGit = new ControllableGit({ headSha: 'abc123', remoteTags: { origin: { 'v1.2.3': 'othersha' } } });
-
-    await expect(createReleaseTags(['v1.2.3'], '/tmp/test', 'origin')).rejects.toThrow(
-      'v1.2.3 is at othersha on the remote, so that version was already released',
-    );
-    expect(fakeGit.tagged).toHaveLength(0);
-  });
-
-  it('should process multiple tags independently', async () => {
-    // Tag 1 absent (created); tag 2 exists at HEAD (skipped).
-    fakeGit = new ControllableGit({ headSha: 'abc123', existingRefs: ['refs/tags/@scope/pkg@v1.2.3'] });
-    fakeGit.subjects = ['feat: some feature'];
-
-    await createReleaseTags(['v1.2.3', '@scope/pkg@v1.2.3'], '/tmp/test', 'origin');
-
-    expect(fakeGit.tagged).toEqual([{ name: 'v1.2.3', message: 'Release v1.2.3' }]);
-  });
-
-  it('should not throw when tag creation fails', async () => {
-    vi.spyOn(fakeGit, 'tag').mockRejectedValue(new Error('git tag failed'));
-
-    await expect(createReleaseTags(['v1.2.3'], '/tmp/test', 'origin')).resolves.toBeUndefined();
-  });
-
-  it('should not throw when HEAD lookup fails', async () => {
-    vi.spyOn(fakeGit, 'headSha').mockRejectedValue(new Error('fatal: not a git repository'));
-    const tagSpy = vi.spyOn(fakeGit, 'tag');
-
-    await expect(createReleaseTags(['v1.2.3'], '/tmp/test', 'origin')).resolves.toBeUndefined();
-    expect(tagSpy).not.toHaveBeenCalled();
-  });
-});
 
 describe('serializeManifest / parseManifest', () => {
   it('should round-trip a manifest through serialize/parse', () => {
@@ -4661,7 +4574,7 @@ describe('runStandingPRUpdate', () => {
         expect(notes).toEqual(seeded.regions);
       });
 
-      it('should tag the merged release commit without writing or committing a notes file', async () => {
+      it('should leave the merged release commit to the publish step without writing a notes file', async () => {
         const seeded = await update(output(initial));
         const commitsBeforePublish = fakeGit.committed.length;
         const { writeFileSync } = await import('node:fs');
@@ -4671,7 +4584,7 @@ describe('runStandingPRUpdate', () => {
         expect(parseManifest(seeded.manifest).notesFiles).toEqual([]);
         expect(vi.mocked(writeFileSync)).not.toHaveBeenCalled();
         expect(fakeGit.committed).toHaveLength(commitsBeforePublish);
-        expect(fakeGit.tagged.map((t) => t.name)).toEqual(output(initial).tags);
+        expect(fakeGit.tagged).toEqual([]);
       });
 
       it('should ship a region the web editor saved with CRLF line endings with LF ones', async () => {
@@ -5142,12 +5055,12 @@ describe('runStandingPRPublish', () => {
       { '@scope/core': '- regenerated at publish time' },
     );
     expect(fakeGit.committed).toEqual([]);
-    expect(fakeGit.tagged.map((t) => t.name)).toEqual(baseManifest.versionOutput.tags);
+    expect(fakeGit.tagged).toEqual([]);
     const { markFeederPreviewsStale } = await import('../../src/preview/stale.js');
     expect(vi.mocked(markFeederPreviewsStale)).toHaveBeenCalledWith(expect.objectContaining({ branch: 'main' }));
   });
 
-  it('should report a release tag origin already has at another commit on the PR, and publish nothing', async () => {
+  it('should report a release tag origin already has at another commit on the PR', async () => {
     const { readFileSync } = await import('node:fs');
     vi.mocked(readFileSync).mockReturnValue(
       JSON.stringify({
@@ -5156,15 +5069,25 @@ describe('runStandingPRPublish', () => {
     );
     const forge = await mockForge({ comments: [{ id: 1, body: serializeManifest(baseManifest) }] });
     const [tag] = baseManifest.versionOutput.tags;
-    setupGit({ remoteTags: { origin: { [tag]: 'othersha' } } });
     const { runNotesStep, runPublishStep } = await import('../../src/steps.js');
     vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
+    const collision = createPublishError(PublishErrorCode.GIT_TAG_EXISTS, `Tag ${tag} already exists on origin`);
+    const output = {
+      dryRun: false,
+      git: { committed: false, tags: [], pushed: false },
+      npm: [],
+      cargo: [],
+      pub: [],
+      verification: [],
+      githubReleases: [],
+      publishSucceeded: false,
+    };
+    vi.mocked(runPublishStep).mockRejectedValue(new PipelineError(collision.message, 'git-commit', output, collision));
 
     await expect(
       runStandingPRPublish({ projectDir: '/test', verbose: false, quiet: false, json: false }),
-    ).rejects.toThrow(`${tag} is at othersha on the remote`);
+    ).rejects.toThrow(`Tag ${tag} already exists on origin`);
 
-    expect(runPublishStep).not.toHaveBeenCalled();
     const reports = forge.comments.filter((c) => c.body.startsWith(FAILURE_MARKER));
     expect(reports).toHaveLength(1);
     expect(reports[0]?.body).toContain('Raise the version in `releasekit.versions.json`');
@@ -5236,7 +5159,6 @@ describe('runStandingPRPublish', () => {
       expect(await publish()).not.toBeNull();
 
       expect(runPublishStep).toHaveBeenCalledOnce();
-      expect(fakeGit.tagged).toEqual([{ name: '@scope/core@v1.2.3', message: 'Release @scope/core@v1.2.3' }]);
     });
 
     it('should refuse as retryable, with a report, from a checkout past the merge commit', async () => {
@@ -6019,7 +5941,7 @@ describe('publishFromManifest', () => {
       ...baseManifest,
       versionOutput: {
         ...createMockVersionOutput([]),
-        // Tag validation must not be skipped, else createReleaseTags would push these before the (no-op) publish step.
+        // Tag validation must not be skipped, else the publish step would tag and push these.
         tags: ['@scope/evil@v1.2.3'],
       },
     };

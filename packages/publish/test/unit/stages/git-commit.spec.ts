@@ -196,57 +196,6 @@ describe('git-commit stage', () => {
     expect(fakeGit.committed[0]?.skipHooks).toBe(true);
   });
 
-  describe('tag pre-existence check', () => {
-    it('should skip tag creation when tag already exists at same commit', async () => {
-      // Tag exists, and resolving it (via log) yields the same SHA as HEAD.
-      seedGit({
-        existingRefs: ['refs/tags/foo@v1.0.0'],
-        headSha: 'abc123',
-        commits: { 'foo@v1.0.0': 'abc123\n' },
-      });
-      const ctx = createContext();
-
-      await runGitCommitStage(ctx);
-
-      expect(fakeGit.tagged).toHaveLength(0);
-      expect(ctx.output.git.tags).toContain('foo@v1.0.0');
-    });
-
-    it("should throw when tag exists at a different commit and pushes are off, so the remote's tags aren't read", async () => {
-      seedGit({
-        existingRefs: ['refs/tags/foo@v1.0.0'],
-        headSha: 'newsha',
-        commits: { 'foo@v1.0.0': 'oldsha\n' },
-      });
-      const ctx = createContext();
-      ctx.config.git.push = false;
-
-      await expect(runGitCommitStage(ctx)).rejects.toThrow(/already exists at a different commit/);
-    });
-
-    it("should read the remote's tags through the authenticated URL a push uses", async () => {
-      vi.stubEnv('RK_PUSH_TOKEN', 'secret');
-      seedGit({
-        headSha: 'newsha',
-        remoteUrls: { origin: 'https://github.com/owner/repo.git' },
-        remoteTags: { 'https://x-access-token:secret@github.com/owner/repo.git': { 'foo@v1.0.0': 'oldsha' } },
-      });
-      const ctx = createContext();
-      ctx.config.git.httpsTokenEnv = 'RK_PUSH_TOKEN';
-
-      await expect(runGitCommitStage(ctx)).rejects.toThrow(/already exists on origin at a different commit/);
-    });
-
-    it('should create tag when it does not exist', async () => {
-      const ctx = createContext();
-
-      await runGitCommitStage(ctx);
-
-      expect(fakeGit.tagged).toHaveLength(1);
-      expect(ctx.output.git.tags).toContain('foo@v1.0.0');
-    });
-  });
-
   describe('release commit already at HEAD', () => {
     it('should reuse the release commit and its tag on a re-run', async () => {
       seedGit({
@@ -339,6 +288,19 @@ describe('git-commit stage', () => {
       expect(fakeGit.tagged).toHaveLength(1); // tags still created
       expect(ctx.output.git.committed).toBe(false);
       expect(ctx.output.git.tags).toContain('foo@v1.0.0');
+    });
+
+    it('should tag HEAD with the release and baseline tags without a commit message', async () => {
+      seedGit({ headSha: 'merge123' });
+      const ctx = createContext();
+      ctx.cliOptions.skipGitCommit = true;
+      ctx.input = { ...ctx.input, commitMessage: undefined, baselineTags: ['release/foo@v1.0.0'] };
+
+      await runGitCommitStage(ctx);
+
+      expect(fakeGit.tagged.map((t) => t.name)).toEqual(['foo@v1.0.0', 'release/foo@v1.0.0']);
+      expect(ctx.output.git.tags).toEqual(['foo@v1.0.0', 'release/foo@v1.0.0']);
+      expect(ctx.output.git.commitSha).toBe('merge123');
     });
   });
 });
