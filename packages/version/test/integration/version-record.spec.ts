@@ -103,6 +103,24 @@ describe('the version record', () => {
     expect(JSON.parse(readFileSync(join(tempDir, 'packages', 'pkg-a', 'package.json'), 'utf-8')).version).toBe('0.1.0');
   });
 
+  it("should write nothing when a later package's first release overshoots its manifest", () => {
+    tempDir = createWorkspaceRepo('rk-version-record-', {
+      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
+      version: '1.0.0',
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
+    });
+    const record = { 'packages/pkg-a': { name: 'pkg-a', version: '1.0.0', at: git('rev-parse', 'HEAD') } };
+    writeRecord(record);
+    commitFeature('pkg-a');
+
+    const result = executeCliCommand('--config releasekit.config.json --stable --bump major', tempDir, false);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('First-release version overshoot: pkg-b');
+    expect(JSON.parse(readFileSync(join(tempDir, 'packages', 'pkg-a', 'package.json'), 'utf-8')).version).toBe('1.0.0');
+    expect(readRecord()).toEqual(record);
+  });
+
   it('should release each package from its entry rather than its tag or manifest', () => {
     tempDir = createWorkspaceRepo('rk-version-record-', {
       packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },

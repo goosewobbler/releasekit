@@ -11,7 +11,7 @@ export interface ReleaseOptions {
   graduate?: string[];
   /** Package patterns to shift onto a prerelease line; `prerelease` shifts every package. */
   prereleaseScope?: string[];
-  /** Acknowledge a first-release bump on an already-stable manifest (silences the overshoot guard). */
+  /** Apply a first-release bump on an already-stable manifest, which otherwise fails the run. */
   allowFirstBump?: boolean;
   sync: boolean;
   target?: string;
