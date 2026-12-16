@@ -270,4 +270,34 @@ describe('initVersionRecord', { timeout: 30_000 }, () => {
 
     expect(await init()).toEqual({ source: undefined, written: [], skipped: [] });
   });
+
+  it("should add a package on a re-run where the recorded packages' tags changed shape", async () => {
+    monorepo([scoped[0]]);
+    commit('chore: release', '@scope/a@1.2.0');
+    setVersions([
+      { ...scoped[0], version: '1.3.0' },
+      { dir: 'packages/c', name: 'c', version: '1.3.0' },
+    ]);
+    const recorded = { 'packages/a': { name: '@scope/a', version: '1.3.0', at: 'recorded' } };
+    write('releasekit.versions.json', recorded);
+    const at = commit('chore: release', 'v1.3.0');
+
+    const result = await init();
+
+    expect(result.source).toBe(`v\${version}`);
+    expect(record()).toEqual({ ...recorded, 'packages/c': { name: 'c', version: '1.3.0', at } });
+  });
+
+  it("should say a package that joined since has no release tag, not that the repo's tags are unknown", async () => {
+    monorepo([scoped[0]]);
+    const at = commit('chore: release', '@scope/a@1.2.0');
+    await init();
+    write('packages/c/package.json', { name: 'c', version: '0.1.0' });
+    commit('feat: add c');
+
+    const result = await init();
+
+    expect(result.skipped).toEqual([{ name: 'c', reason: 'it has no release tag reachable from HEAD' }]);
+    expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
+  });
 });

@@ -184,12 +184,15 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   // A lone package's manifest is often stale, as semantic-release leaves it, so it doesn't pick an older tag.
   const ownVersion = (pkg: Package) => (packages.length > 1 ? manifestVersion(pkg, config) : undefined);
   const reader = await TagReader.open(root);
+  // Only the packages it writes choose the shape, so recorded ones whose tags changed shape don't stop a re-run.
   const shape =
-    missing.length > 0 ? await chooseShape(reader, packages, config, options.tagTemplate, ownVersion) : undefined;
-  const noShape =
-    reader.tags.length > 0
-      ? `none of the repo's tags, such as ${reader.tags.slice(0, 3).join(', ')}, has a shape init knows, so pass --tag-template to name it`
-      : 'the repo has no release tags';
+    missing.length > 0 ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion) : undefined;
+  let noShape = 'the repo has no release tags';
+  if (reader.tags.length > 0) {
+    noShape = searchShapes().some((known) => reader.matches(known, packages))
+      ? 'it has no release tag reachable from HEAD'
+      : `none of the repo's tags, such as ${reader.tags.slice(0, 3).join(', ')}, has a shape init knows, so pass --tag-template to name it`;
+  }
   const entries: VersionRecordEntries = { ...record };
   const result: InitRecordResult = { source: shape?.label, written: [], skipped: [] };
   for (const pkg of missing) {
