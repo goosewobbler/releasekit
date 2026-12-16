@@ -144,6 +144,18 @@ describe('backfill commit scope', () => {
     expect(vi.mocked(runPipeline).mock.calls[0]?.[0].packages[0]?.repoUrl).toBe('https://github.com/owner/repo');
   });
 
+  it.each([
+    ['${fullPackageName}@${version}', '@scope/app@'],
+    ['${unscopedPackageName}-v${version}', 'app-v'],
+  ])("should find a scoped package's tags from a tagTemplate of %s", async (tagTemplate, tagPrefix) => {
+    createRepo({ app: '@scope/app' }, { tagTemplate });
+    git(dir, 'tag', `${tagPrefix}1.0.0`);
+    commit(dir, 'packages/app/index.js', 'fix: correct a typo');
+    git(dir, 'tag', `${tagPrefix}1.1.0`);
+
+    expect(await backfilledEntries('--path', 'packages/app')).toEqual(['correct a typo']);
+  });
+
   it("should keep every workspace package's commits in a synced release's notes", async () => {
     createRepo({ app: 'app', lib: 'lib' }, { sync: true, packageSpecificTags: false, tagTemplate: 'v${version}' });
     git(dir, 'tag', 'v1.0.0');

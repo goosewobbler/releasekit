@@ -112,8 +112,7 @@ function generateCompareUrl(repoUrl: string, from: string, to: string, packageNa
     const dashVPos = from.lastIndexOf('-v');
     if (atPos > 0 && isVersionStartAt(from, atPos + 1)) {
       // Sanitized package-specific tag: "<de-scoped-name>@[v]<version>" (e.g. "scope-pkg@v1.2.3").
-      // formatTag always strips the "@scope/", so the raw package name never appears literally and
-      // the isPackageSpecific check above can't match it.
+      // tagTemplate's ${packageName} strips the "@scope/", so the isPackageSpecific check above can't match it.
       toVersion = `${from.slice(0, atPos + 1)}${from[atPos + 1] === 'v' ? 'v' : ''}${toClean}`;
     } else if (dashVPos > 0 && from.charCodeAt(dashVPos + 2) >= 48 && from.charCodeAt(dashVPos + 2) <= 57) {
       // Compound tag with "v" prefix (e.g. "scope-pkg-v1.2.3")

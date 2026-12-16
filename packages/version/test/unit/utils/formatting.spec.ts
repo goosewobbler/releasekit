@@ -45,6 +45,15 @@ describe('formatting', () => {
       expect(result).toBe('my-pkg-v1.0.0');
     });
 
+    it('should substitute the full and unscoped package names', () => {
+      expect(formatTag('1.0.0', 'v', '@scope/pkg', '${' + 'fullPackageName}@${' + 'version}', true)).toBe(
+        '@scope/pkg@1.0.0',
+      );
+      expect(
+        formatTag('1.0.0', 'v', '@scope/pkg', '${' + 'unscopedPackageName}-${' + 'prefix}${' + 'version}', true),
+      ).toBe('pkg-v1.0.0');
+    });
+
     it('should format tag with version template only', () => {
       const result = formatTag('1.0.0', 'v', undefined, 'version-${' + 'version}', false);
       expect(result).toBe('version-1.0.0');
@@ -69,13 +78,11 @@ describe('formatting', () => {
       const result = formatTag('1.0.0', 'v', null, '${' + 'packageName}@${' + 'prefix}${' + 'version}', false);
       expect(result).toBe('@v1.0.0');
       expect(logSpy).toHaveBeenCalledWith(
-        'Warning: Your tagTemplate contains ${' +
-          'packageName} but no package name is available.\n' +
+        'Warning: Your tagTemplate contains a package-name variable but no package name is available.\n' +
           'This will result in an empty package name in the tag (e.g., "@v1.0.0" instead of "my-package@v1.0.0").\n\n' +
           'To fix this:\n' +
           '• If using sync mode: Set "packageSpecificTags": true in your config to enable package names in tags\n' +
-          '• If you want global tags: Remove ${' +
-          'packageName} from your tagTemplate (e.g., use "${' +
+          '• If you want global tags: Remove the package-name variable from your tagTemplate (e.g., use "${' +
           'prefix}${' +
           'version}")\n' +
           '• If versioning packages on their own (async mode): Ensure your package.json has a valid "name" field',
@@ -124,11 +131,11 @@ describe('formatting', () => {
   });
 
   describe('formatTag with context-aware warnings', () => {
-    it('should show warning when template uses packageName but none provided', () => {
-      formatTag('1.0.0', 'v', null, '${' + 'packageName}@${' + 'prefix}${' + 'version}', false);
+    it('should show warning when template uses fullPackageName but none provided', () => {
+      formatTag('1.0.0', 'v', null, '${' + 'fullPackageName}@${' + 'prefix}${' + 'version}', false);
 
       expect(logSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Warning: Your tagTemplate contains ${' + 'packageName}'),
+        expect.stringContaining('Warning: Your tagTemplate contains a package-name variable'),
         'warning',
       );
     });

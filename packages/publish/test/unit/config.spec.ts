@@ -94,6 +94,16 @@ describe('config', () => {
       expect(config.git.remote).toBe('upstream');
     });
 
+    it('should carry version.tagTemplate', () => {
+      const dir = createTmpDir();
+      fs.writeFileSync(
+        path.join(dir, 'releasekit.config.json'),
+        JSON.stringify({ version: { tagTemplate: `\${unscopedPackageName}-v\${version}` } }),
+      );
+
+      expect(loadConfig({ cwd: dir }).tagTemplate).toBe(`\${unscopedPackageName}-v\${version}`);
+    });
+
     it('should load and parse config file', () => {
       const dir = createTmpDir();
       fs.writeFileSync(
