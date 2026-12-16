@@ -299,7 +299,7 @@ Create a default `releasekit.config.json`, then write `releasekit.versions.json`
 
 The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it after the record step has read it, or before, if it doesn't load.
 
-The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none and leaves existing entries alone, so re-running `init` adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, plus its last stable release when that tag is a prerelease.
+The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none and leaves existing entries alone, so re-running `init` adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, plus its last stable release when that tag is a prerelease. It needs the full history and tags, so it refuses a shallow clone.
 
 The tags' shape comes from `--tag-template`, or else from the default shapes of changesets, lerna, release-it, semantic-release, release-please and ReleaseKit: `@scope/pkg@1.2.3`, `pkg-v1.2.3`, `scope-pkg@v1.2.3`, `v1.2.3` and `1.2.3`. Pass `--tag-template` for tags in a custom format, such as one set in a tool's config, in none of these shapes, or in two of them that give different versions.
 

@@ -75,6 +75,12 @@ class TagReader {
   ) {}
 
   static async open(root: string, git: Git = createGitCli()): Promise<TagReader> {
+    if (await git.isShallow(root)) {
+      throw new Error(
+        'init reads the release tags from the full history, and this is a shallow clone. Fetch it in full ' +
+          '(git fetch --unshallow --tags) and run init again.',
+      );
+    }
     const hasHead = await git.refExists('HEAD', root);
     return new TagReader(root, hasHead ? await git.listTags({ merged: 'HEAD', cwd: root }) : [], git);
   }

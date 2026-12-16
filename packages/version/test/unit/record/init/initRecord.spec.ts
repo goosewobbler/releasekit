@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initVersionRecord } from '../../../../src/record/init/initRecord.js';
 
@@ -253,6 +253,20 @@ describe('initVersionRecord', { timeout: 30_000 }, () => {
 
     expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
     expect(result.skipped).toEqual([{ name: '@scope/b', reason: 'it has no release tag reachable from HEAD' }]);
+  });
+
+  it('should refuse a shallow clone, whose tags miss earlier releases', async () => {
+    write('package.json', { name: 'solo', version: '1.1.0' });
+    commit('chore: release', 'v1.0.0');
+    commit('chore: release', 'v1.1.0');
+    const clone = join(repo, '..', `${basename(repo)}-shallow`);
+    git(dirname(repo), 'clone', '-q', '--depth', '1', `file://${repo}`, clone);
+
+    try {
+      await expect(initVersionRecord({ cwd: clone })).rejects.toThrow('this is a shallow clone');
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
   });
 
   it('should add only the missing entries on a re-run', async () => {
