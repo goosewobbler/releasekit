@@ -302,16 +302,14 @@ The config step detects whether the project is a monorepo to choose the changelo
 The record step runs either way. It adds an entry for each versionable package that has none, and leaves existing entries alone, so a re-run adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, with the last stable release's tag too when that's a prerelease. The tags' shape comes from the first of:
 
 1. `--tag-template`.
-2. `--from`, the tool's config if the repo has one, else its default.
-3. The configs of changesets (`.changeset/config.json`), lerna (`lerna.json`), release-it (`.release-it.*`), semantic-release (`.releaserc*`, `release.config.*`) and release-please (`release-please-config.json`), read without running them, and an existing `releasekit.config.json` or `releasekit.config.jsonc` whose `tagTemplate`, `packageSpecificTags` and `versionPrefix` match the tags. A tool default from a JS or TS config, or from a config that doesn't parse, counts only if the tags match it. When the configs read different tags, `init` stops and asks for `--from`.
-4. Each tool's default shape that the tags match: `@scope/pkg@1.2.3`, `pkg-v1.2.3`, `scope-pkg@v1.2.3`, `v1.2.3` or `1.2.3`.
+2. The configs of changesets (`.changeset/config.json`), lerna (`lerna.json`), release-it (`.release-it.*`), semantic-release (`.releaserc*`, `release.config.*`) and release-please (`release-please-config.json`), read without running them. A tool default from a JS or TS config, or from a config that doesn't parse, counts only if the tags match it. When the configs read different tags, `init` stops: remove the config of the tool you no longer use, or pass `--tag-template`.
+3. Each tool's default shape that the tags match, ReleaseKit's included: `@scope/pkg@1.2.3`, `pkg-v1.2.3`, `scope-pkg@v1.2.3`, `v1.2.3` or `1.2.3`.
 
 A repo-wide tag, such as `v1.2.3`, gives every package the same version. A package is left out, and starts from its manifest, when it has no tag or when its manifest, or `.release-please-manifest.json`, has a different version. A placeholder manifest version (`0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`) takes the tag's. `init` lists each entry it wrote with its tag, and each package it left out with the reason. A repo with no release tags gets `{}`.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `-f, --force` | boolean | `false` | Overwrite existing config |
-| `--from <tool>` | string | — | The tool whose tags to read: `changesets`, `lerna`, `release-it`, `semantic-release`, `release-please` or `releasekit` |
 | `--tag-template <template>` | string | — | The tags' shape, in `tagTemplate`'s syntax, such as `release/${unscopedPackageName}/${prefix}${version}` |
 | `--labels` | boolean | `false` | Also run `labels sync` to create the required GitHub labels (requires a GitHub token) |
 
@@ -319,7 +317,6 @@ A repo-wide tag, such as `v1.2.3`, gives every package the same version. A packa
 
 ```bash
 releasekit init
-releasekit init --from lerna                         # two tools' configs read different tags
 releasekit init --tag-template 'release-${version}'  # tags in a shape no tool makes
 releasekit init --labels                             # also create the GitHub labels (needs GITHUB_TOKEN)
 ```

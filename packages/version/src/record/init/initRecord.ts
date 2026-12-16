@@ -18,16 +18,12 @@ import {
   versionRecordKey,
   versionRecordPath,
 } from '../versionRecord.js';
-import { detectShapes, searchShapes, type TagShape, type Tool, templateShape, toolShape } from './presets.js';
+import { detectShapes, searchShapes, type TagShape, templateShape } from './presets.js';
 
 export interface InitRecordOptions {
   cwd?: string;
-  /** Which tool's tags to read, where detection finds none or more than one. */
-  from?: Tool;
-  /** `tagTemplate`'s syntax; overrides `from` and detection. */
+  /** `tagTemplate`'s syntax; overrides detection. */
   tagTemplate?: string;
-  /** Whether the repo had a `releasekit.config.json` before this `init`. */
-  hadReleaseKitConfig: boolean;
 }
 
 export interface InitRecordResult {
@@ -134,11 +130,8 @@ async function chooseShape(
   if (options.tagTemplate) {
     return templateShape(options.tagTemplate, options.tagTemplate, formatVersionPrefix(context.config.versionPrefix));
   }
-  if (options.from) {
-    return toolShape(options.from, context);
-  }
-  // A config that couldn't be read, or a ReleaseKit config, gives a shape only the repo's tags can confirm.
-  const { shapes, unusable } = detectShapes(context, options.hadReleaseKitConfig);
+  // A tool config that couldn't be read gives a shape only the repo's tags can confirm.
+  const { shapes, unusable } = detectShapes(context.root);
   const detected = shapes.filter((shape) => shape.confirmed || reader.matches(shape, packages));
   // A tool config whose tags init can't read matters only where no other config settles them.
   if (detected.length === 0 && unusable) {
@@ -164,8 +157,8 @@ async function chooseShape(
   const labels = candidates.map((shape) => shape.label).join(', ');
   throw new Error(
     detected.length > 0
-      ? `Found the configs of more than one release tool (${labels}), and they read different tags. Pass --from to choose one.`
-      : `The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one, or --from.`,
+      ? `Found the configs of more than one release tool (${labels}), and they read different tags. Remove the one you no longer use, or pass --tag-template.`
+      : `The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`,
   );
 }
 

@@ -5,12 +5,7 @@ import { sanitizePackageName } from '@releasekit/core';
 import { type ParseError, parse as parseJsonc } from 'jsonc-parser';
 import { parse as parseToml } from 'smol-toml';
 import { parse as parseYaml } from 'yaml';
-import type { Config } from '../../types.js';
-import { formatVersionPrefix, resolveTagTemplate } from '../../utils/formatting.js';
 import { versionRecordKey } from '../versionRecord.js';
-
-export const TOOLS = ['changesets', 'lerna', 'release-it', 'semantic-release', 'release-please', 'releasekit'] as const;
-export type Tool = (typeof TOOLS)[number];
 
 /** A package's tags, each `${version}` in one of its templates, else why the tool never tagged it. */
 export type PackageTags = { templates: string[] } | { reason: string };
@@ -21,11 +16,6 @@ export interface TagShape {
   tags(pkg: Package): PackageTags;
   /** False where the tool's config couldn't be read, so its default is used only if the repo's tags match it. */
   confirmed: boolean;
-}
-
-interface ShapeContext {
-  root: string;
-  config: Config;
 }
 
 const VERSION = `\${version}`;
@@ -218,28 +208,17 @@ function releasePlease(root: string): TagShape {
   };
 }
 
-function releasekit({ config }: ShapeContext): TagShape {
-  return templateShape(
-    'releasekit',
-    resolveTagTemplate(config.tagTemplate, config.packageSpecificTags),
-    formatVersionPrefix(config.versionPrefix),
-  );
-}
-
-/** The shape `--from` names, from the tool's config if there is one, else the tool's default. */
-export function toolShape(tool: Tool, context: ShapeContext): TagShape {
-  return tool === 'releasekit' ? releasekit(context) : TOOL_SHAPES[tool](context.root);
-}
-
-const TOOL_SHAPES: Record<Exclude<Tool, 'releasekit'>, (root: string) => TagShape> = {
+const TOOL_SHAPES = {
   changesets,
   lerna,
   'release-it': releaseIt,
   'semantic-release': semanticRelease,
   'release-please': releasePlease,
-};
+} satisfies Record<string, (root: string) => TagShape>;
 
-const HAS_CONFIG: Record<Exclude<Tool, 'releasekit'>, (root: string) => boolean> = {
+type Tool = keyof typeof TOOL_SHAPES;
+
+const HAS_CONFIG: Record<Tool, (root: string) => boolean> = {
   changesets: (root) => fs.existsSync(path.join(root, CHANGESETS_CONFIG)),
   lerna: (root) => fs.existsSync(path.join(root, 'lerna.json')),
   'release-it': (root) => findConfig(root, RELEASE_IT_FILES, 'release-it') !== undefined,
@@ -247,26 +226,13 @@ const HAS_CONFIG: Record<Exclude<Tool, 'releasekit'>, (root: string) => boolean>
   'release-please': (root) => fs.existsSync(path.join(root, RELEASE_PLEASE_CONFIG)),
 };
 
-/**
- * The shapes of the tools whose configs the repo has, and the first error from a config whose tags init can't read.
- * ReleaseKit's own counts only where the repo had a config.
- */
-export function detectShapes(
-  context: ShapeContext,
-  hasReleaseKitConfig: boolean,
-): { shapes: TagShape[]; unusable?: Error } {
-  const tools = (Object.keys(HAS_CONFIG) as Array<keyof typeof HAS_CONFIG>).filter((tool) =>
-    HAS_CONFIG[tool](context.root),
-  );
-  const builders = tools.map((tool) => () => TOOL_SHAPES[tool](context.root));
-  if (hasReleaseKitConfig) {
-    builders.push(() => ({ ...releasekit(context), confirmed: false }));
-  }
+/** The shapes of the tools whose configs the repo has, and the first error from a config whose tags init can't read. */
+export function detectShapes(root: string): { shapes: TagShape[]; unusable?: Error } {
   const shapes: TagShape[] = [];
   let unusable: Error | undefined;
-  for (const build of builders) {
+  for (const tool of (Object.keys(HAS_CONFIG) as Tool[]).filter((name) => HAS_CONFIG[name](root))) {
     try {
-      shapes.push(build());
+      shapes.push(TOOL_SHAPES[tool](root));
     } catch (error) {
       unusable ??= error instanceof Error ? error : new Error(String(error));
     }

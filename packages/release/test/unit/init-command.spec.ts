@@ -11,7 +11,6 @@ vi.mock('@releasekit/notes', () => ({
   detectMonorepo: vi.fn(),
 }));
 vi.mock('@releasekit/version', () => ({
-  RELEASE_TOOLS: ['changesets'],
   initVersionRecord: vi.fn().mockResolvedValue({ written: [], skipped: [] }),
 }));
 vi.mock('../../src/commands/labels-command.js', () => ({
@@ -121,7 +120,7 @@ describe('createInitCommand', () => {
       await parseInit();
 
       expect(vi.mocked(fs.writeFileSync)).not.toHaveBeenCalled();
-      expect(vi.mocked(initVersionRecord)).toHaveBeenCalledWith(expect.objectContaining({ hadReleaseKitConfig: true }));
+      expect(vi.mocked(initVersionRecord)).toHaveBeenCalled();
     });
 
     it('should exit with an error when the record cannot be written', async () => {

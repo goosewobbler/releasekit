@@ -3,8 +3,8 @@ import * as path from 'node:path';
 import { findConfigFile, loadConfig } from '@releasekit/config';
 import { EXIT_CODES, error, info, success, warn } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
-import { initVersionRecord, RELEASE_TOOLS, type ReleaseTool } from '@releasekit/version';
-import { Command, Option } from 'commander';
+import { initVersionRecord } from '@releasekit/version';
+import { Command } from 'commander';
 import { runLabelsSync } from './labels-command.js';
 
 const CI_GUIDE_URL = 'https://goosewobbler.github.io/releasekit/ci-setup';
@@ -20,8 +20,8 @@ function printNextSteps(): void {
   info(`  4. Wire up CI — see the setup guide:          ${CI_GUIDE_URL}`);
 }
 
-async function writeRecord(options: { from?: ReleaseTool; tagTemplate?: string }, hadConfig: boolean): Promise<void> {
-  const result = await initVersionRecord({ ...options, hadReleaseKitConfig: hadConfig });
+async function writeRecord(tagTemplate: string | undefined): Promise<void> {
+  const result = await initVersionRecord({ tagTemplate });
   if (result.written.length === 0 && result.skipped.length === 0) {
     info(`${RECORD_FILE} already has an entry for every package`);
     return;
@@ -91,11 +91,6 @@ export function createInitCommand(): Command {
   return new Command('init')
     .description(`Create a default releasekit.config.json, and ${RECORD_FILE} from the repo's release tags`)
     .option('-f, --force', 'Overwrite existing config')
-    .addOption(
-      new Option('--from <tool>', 'The release tool whose tags to read, where none or several are found').choices(
-        RELEASE_TOOLS,
-      ),
-    )
     .option('--tag-template <template>', "The release tags' shape, in tagTemplate's syntax")
     .option('--labels', 'Also run `labels sync` to create the required GitHub labels (requires a GitHub token)', false)
     .action(async (options) => {
@@ -103,24 +98,15 @@ export function createInitCommand(): Command {
       const configPath = path.basename(existing ?? 'releasekit.config.json');
       const unreadable = existing && options.force ? loadError(existing) : undefined;
 
-      // A config that loads is replaced after the record step, so the record reads its tag settings. One that
-      // doesn't is replaced first, so the record step can load the config, and put back if that step fails: a
-      // config init leaves behind would count as the user's on the next run.
-      const original = existing && unreadable ? fs.readFileSync(existing, 'utf-8') : undefined;
+      // A config that loads is replaced after the record step, so the record reads its settings.
       if (unreadable) {
         warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
         writeDefaultConfig(configPath);
       }
 
       try {
-        await writeRecord(
-          { from: options.from, tagTemplate: options.tagTemplate },
-          existing !== undefined && !unreadable,
-        );
+        await writeRecord(options.tagTemplate);
       } catch (err) {
-        if (original !== undefined) {
-          fs.writeFileSync(configPath, original, 'utf-8');
-        }
         error(`Could not write ${RECORD_FILE}: ${err instanceof Error ? err.message : String(err)}`);
         process.exit(EXIT_CODES.GENERAL_ERROR);
       }

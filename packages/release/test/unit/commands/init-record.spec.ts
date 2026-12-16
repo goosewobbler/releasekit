@@ -206,7 +206,7 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('release-please-config.json has no entry for packages/d');
   });
 
-  it("should read an existing ReleaseKit config's per-package tags", async () => {
+  it("should read ReleaseKit's per-package tags and keep its config", async () => {
     write('releasekit.config.json', { version: { sync: false, packageSpecificTags: true } });
     monorepo(scoped);
     const at = commit('chore: release', 'scope-a@v1.2.0', 'scope-b@v2.0.0');
@@ -219,15 +219,12 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     });
   });
 
-  it("should read a JSONC ReleaseKit config's tag template and keep that config", async () => {
-    write(
-      'releasekit.config.jsonc',
-      `{\n  // Tags from before the migration\n  "version": { "tagTemplate": "releases/\${version}" }\n}`,
-    );
+  it('should keep a JSONC config', async () => {
+    write('releasekit.config.jsonc', `{\n  // Published by hand\n  "publish": { "npm": { "enabled": false } }\n}`);
     write('package.json', { name: 'solo', version: '1.4.0' });
     const at = commit('chore: release', 'releases/1.4.0');
 
-    await init();
+    await init('--tag-template', `releases/\${version}`);
 
     expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0', at } });
     expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(false);
@@ -243,19 +240,6 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0', at } });
     expect(JSON.parse(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8')).version).toBeUndefined();
     expect(printed()).toContain("Replacing releasekit.config.json, which doesn't load");
-  });
-
-  it('should put back a config that no longer loads when --force fails to write the record', async () => {
-    const broken = JSON.stringify({ version: { removedOption: true } });
-    write('releasekit.config.json', broken);
-    write('.changeset/config.json', {});
-    write('lerna.json', { version: '1.2.0' });
-    monorepo([{ dir: 'packages/a', name: 'a', version: '1.2.0' }]);
-    commit('chore: release', 'v1.2.0');
-
-    await expect(init('--force')).rejects.toThrow('process.exit(1)');
-
-    expect(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8')).toBe(broken);
   });
 
   it('should match a tag and manifest whose version has build metadata', async () => {
@@ -330,17 +314,18 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('the repo has no release tags');
   });
 
-  it('should ask for --from when tool configs read different tags', async () => {
+  it('should ask for the stale config to go when tool configs read different tags', async () => {
     write('.changeset/config.json', {});
     write('lerna.json', { version: '1.2.0' });
     monorepo([{ dir: 'packages/a', name: 'a', version: '1.2.0' }]);
     const at = commit('chore: release', 'v1.2.0');
 
     await expect(init()).rejects.toThrow('process.exit(1)');
-    expect(printed()).toContain('Pass --from');
+    expect(printed()).toContain('Remove the one you no longer use, or pass --tag-template');
     expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(false);
 
-    await init('--from', 'lerna');
+    rmSync(join(repo, '.changeset'), { recursive: true });
+    await init();
     expect(record()).toEqual({ 'packages/a': { name: 'a', version: '1.2.0', at } });
 
     await init();
