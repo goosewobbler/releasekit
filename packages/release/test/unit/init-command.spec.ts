@@ -10,7 +10,8 @@ vi.mock('@releasekit/core');
 vi.mock('@releasekit/notes', () => ({
   detectMonorepo: vi.fn(),
 }));
-vi.mock('@releasekit/version', () => ({
+vi.mock('@releasekit/version', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@releasekit/version')>()),
   initVersionRecord: vi.fn().mockResolvedValue({ written: [], skipped: [] }),
 }));
 vi.mock('../../src/commands/labels-command.js', () => ({

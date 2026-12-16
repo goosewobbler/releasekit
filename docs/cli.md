@@ -299,7 +299,7 @@ Create a default `releasekit.config.json`, then write `releasekit.versions.json`
 
 The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed. `--force` replaces a config that doesn't load before the record step, which then ignores its settings.
 
-The record step runs either way. It adds an entry for each versionable package that has none, and leaves existing entries alone, so a re-run adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, with the last stable release's tag too when that's a prerelease. The tags' shape comes from the first of:
+The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none, and leaves existing entries alone, so a re-run adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, with the last stable release's tag too when that's a prerelease. The tags' shape comes from the first of:
 
 1. `--tag-template`.
 2. The configs of changesets (`.changeset/config.json`), lerna (`lerna.json`), release-it (`.release-it.*`), semantic-release (`.releaserc*`, `release.config.*`) and release-please (`release-please-config.json`), read without running them. A tool default from a JS or TS config, or from a config that doesn't parse, counts only if the tags match it. When the configs read different tags, `init` stops: remove the config of the tool you no longer use, or pass `--tag-template`.

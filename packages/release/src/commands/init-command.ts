@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { findConfigFile, loadConfig } from '@releasekit/config';
 import { EXIT_CODES, error, info, success, warn } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
-import { initVersionRecord } from '@releasekit/version';
+import { BaseVersionError, initVersionRecord, VersionErrorCode } from '@releasekit/version';
 import { Command } from 'commander';
 import { runLabelsSync } from './labels-command.js';
 
@@ -107,8 +107,12 @@ export function createInitCommand(): Command {
       try {
         await writeRecord(options.tagTemplate);
       } catch (err) {
-        error(`Could not write ${RECORD_FILE}: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(EXIT_CODES.GENERAL_ERROR);
+        if (BaseVersionError.isVersionError(err) && err.code === VersionErrorCode.PACKAGES_NOT_FOUND) {
+          warn(`Not writing ${RECORD_FILE}: ${err.message}. Run init again once the project has a package.`);
+        } else {
+          error(`Could not write ${RECORD_FILE}: ${err instanceof Error ? err.message : String(err)}`);
+          process.exit(EXIT_CODES.GENERAL_ERROR);
+        }
       }
 
       if (existing && !options.force) {

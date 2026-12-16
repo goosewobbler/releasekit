@@ -238,6 +238,14 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     });
   });
 
+  it('should write the config and no record in a project with no package yet', async () => {
+    await init();
+
+    expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(true);
+    expect(existsSync(join(repo, 'releasekit.versions.json'))).toBe(false);
+    expect(printed()).toContain('Run init again once the project has a package');
+  });
+
   it('should keep a JSONC config', async () => {
     write('releasekit.config.jsonc', `{\n  // Published by hand\n  "publish": { "npm": { "enabled": false } }\n}`);
     write('package.json', { name: 'solo', version: '1.4.0' });
