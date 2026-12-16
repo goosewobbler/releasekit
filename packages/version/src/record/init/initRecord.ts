@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import { compareVersions, isBareVersion, isPrerelease, normalizeVersion, shouldProcessPackage } from '@releasekit/core';
 import { createGitCli, type Git } from '@releasekit/git';
@@ -18,7 +17,7 @@ import {
   versionRecordKey,
   versionRecordPath,
 } from '../versionRecord.js';
-import { detectShapes, searchShapes, type TagShape, templateShape } from './presets.js';
+import { searchShapes, type TagShape, templateShape } from './presets.js';
 
 export interface InitRecordOptions {
   cwd?: string;
@@ -27,7 +26,7 @@ export interface InitRecordOptions {
 }
 
 export interface InitRecordResult {
-  /** The tool or template the tags were read with, none where no shape matched the repo's tags. */
+  /** The template the tags were read with, none where no shape matched the repo's tags. */
   source?: string;
   written: Array<{ name: string; version: string; tag: string }>;
   skipped: Array<{ name: string; reason: string }>;
@@ -40,8 +39,6 @@ interface Release {
 
 type Found = { entry: VersionRecordEntry; tag: string } | { reason: string };
 
-const RELEASE_PLEASE_MANIFEST = '.release-please-manifest.json';
-
 const READ_BATCH = 16;
 
 /** `0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`. */
@@ -53,17 +50,15 @@ function sameVersion(a: string, b: string): boolean {
   return (normalizeVersion(a) ?? a) === (normalizeVersion(b) ?? b);
 }
 
-/** The versions in the tags that fill one of `templates`, highest first. */
-function releasesOf(tags: string[], templates: string[]): Release[] {
+/** The versions in the tags that fill `template`, highest first. */
+function releasesOf(tags: string[], template: string): Release[] {
   const releases: Release[] = [];
-  for (const template of templates) {
-    const [before, after] = template.split(`\${version}`);
-    for (const tag of tags) {
-      if (tag.length > before.length + after.length && tag.startsWith(before) && tag.endsWith(after)) {
-        const version = tag.slice(before.length, tag.length - after.length);
-        if (isBareVersion(version)) {
-          releases.push({ version, tag });
-        }
+  const [before, after] = template.split(`\${version}`);
+  for (const tag of tags) {
+    if (tag.length > before.length + after.length && tag.startsWith(before) && tag.endsWith(after)) {
+      const version = tag.slice(before.length, tag.length - after.length);
+      if (isBareVersion(version)) {
+        releases.push({ version, tag });
       }
     }
   }
@@ -96,20 +91,13 @@ class TagReader {
   }
 
   matches(shape: TagShape, packages: Package[]): boolean {
-    return packages.some((pkg) => {
-      const tags = shape.tags(pkg);
-      return 'templates' in tags && releasesOf(this.tags, tags.templates).length > 0;
-    });
+    return packages.some((pkg) => releasesOf(this.tags, shape.template(pkg)).length > 0);
   }
 
   /** `manifest` is the package's manifest version, which picks its release from a shared shape's tags. */
   async find(shape: TagShape, pkg: Package, manifest: string | undefined): Promise<Found> {
     const name = pkg.packageJson.name;
-    const tags = shape.tags(pkg);
-    if ('reason' in tags) {
-      return tags;
-    }
-    const releases = releasesOf(this.tags, tags.templates);
+    const releases = releasesOf(this.tags, shape.template(pkg));
     const own = shape.shared && manifest ? releases.findIndex((release) => sameVersion(release.version, manifest)) : -1;
     const index = Math.max(own, 0);
     const latest = releases[index];
@@ -131,33 +119,25 @@ class TagReader {
 async function chooseShape(
   reader: TagReader,
   packages: Package[],
-  context: { root: string; config: Config },
-  options: InitRecordOptions,
+  config: Config,
+  tagTemplate: string | undefined,
 ): Promise<TagShape | undefined> {
-  if (options.tagTemplate) {
-    return templateShape(options.tagTemplate, options.tagTemplate, formatVersionPrefix(context.config.versionPrefix));
+  if (tagTemplate) {
+    return templateShape(tagTemplate, formatVersionPrefix(config.versionPrefix));
   }
-  // A tool config that couldn't be read gives a shape only the repo's tags can confirm.
-  const { shapes, unusable } = detectShapes(context.root);
-  const detected = shapes.filter((shape) => shape.confirmed || reader.matches(shape, packages));
-  // A tool config whose tags init can't read matters only where no other config settles them.
-  if (detected.length === 0 && unusable) {
-    throw unusable;
-  }
-  const candidates = detected.length > 0 ? detected : searchShapes().filter((shape) => reader.matches(shape, packages));
+  const candidates = searchShapes().filter((shape) => reader.matches(shape, packages));
   if (candidates.length <= 1) {
     return candidates[0];
   }
-  // Tools that read the same tags, such as semantic-release and lerna's fixed mode, don't conflict.
+  // Shapes that read the same tags, such as `${fullPackageName}@v${version}` and `${packageName}@v${version}` for
+  // unscoped packages, don't conflict.
   const results: string[] = [];
   for (const shape of candidates) {
     const found: Found[] = [];
     // Each find can spawn git, so a big monorepo reads in batches.
     for (let i = 0; i < packages.length; i += READ_BATCH) {
       const batch = packages.slice(i, i + READ_BATCH);
-      found.push(
-        ...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, manifestVersion(pkg, context.config))))),
-      );
+      found.push(...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, manifestVersion(pkg, config))))));
     }
     results.push(JSON.stringify(found));
   }
@@ -165,24 +145,7 @@ async function chooseShape(
     return candidates[0];
   }
   const labels = candidates.map((shape) => shape.label).join(', ');
-  throw new Error(
-    detected.length > 0
-      ? `Found the configs of more than one release tool (${labels}), and they read different tags. Remove the one you no longer use, or pass --tag-template.`
-      : `The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`,
-  );
-}
-
-function readReleasePleaseManifest(root: string): Record<string, unknown> | undefined {
-  const file = path.join(root, RELEASE_PLEASE_MANIFEST);
-  if (!fs.existsSync(file)) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf-8'));
-  } catch {
-    // release-please can't run from a manifest that doesn't parse, so there's nothing to check the tags against.
-    return undefined;
-  }
+  throw new Error(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
 }
 
 /** A package's manifest version, none where it has none or a placeholder. */
@@ -191,21 +154,15 @@ function manifestVersion(pkg: Package, config: Config): string | undefined {
   return version && !isPlaceholder(version) ? version : undefined;
 }
 
-/** Where a package's committed version disagrees with `version`, which file has which version. */
-function disagreement(pkg: Package, version: string, config: Config, releasePlease: unknown): string | undefined {
-  const checks: Array<[string, unknown]> = [
-    ['its manifest', getVersionFromManifests(pkg.dir, config).version],
-    [RELEASE_PLEASE_MANIFEST, releasePlease],
-  ];
-  // Normalizing drops build metadata, so both sides are normalized.
-  const tagged = normalizeVersion(version) ?? version;
-  for (const [source, committed] of checks) {
-    const normalized = typeof committed === 'string' ? (normalizeVersion(committed) ?? committed) : undefined;
-    if (normalized !== undefined && !isPlaceholder(normalized) && normalized !== tagged) {
-      return `${source} has ${committed}`;
-    }
+/** The package's manifest version where it disagrees with `version`. */
+function disagreement(pkg: Package, version: string, config: Config): string | undefined {
+  const committed = getVersionFromManifests(pkg.dir, config).version;
+  if (!committed) {
+    return undefined;
   }
-  return undefined;
+  // Normalizing drops build metadata, so both sides are normalized.
+  const normalized = normalizeVersion(committed) ?? committed;
+  return !isPlaceholder(normalized) && normalized !== (normalizeVersion(version) ?? version) ? committed : undefined;
 }
 
 /**
@@ -224,13 +181,11 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   );
   const missing = packages.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]);
 
-  const releasePlease = readReleasePleaseManifest(root);
   const reader = await TagReader.open(root);
-  const context = { root, config };
-  const shape = missing.length > 0 ? await chooseShape(reader, packages, context, options) : undefined;
+  const shape = missing.length > 0 ? await chooseShape(reader, packages, config, options.tagTemplate) : undefined;
   const noShape =
     reader.tags.length > 0
-      ? "none of the repo's tags has a shape init knows, so pass --tag-template to name it"
+      ? `none of the repo's tags, such as ${reader.tags.slice(0, 3).join(', ')}, has a shape init knows, so pass --tag-template to name it`
       : 'the repo has no release tags';
   const entries: VersionRecordEntries = { ...record };
   const result: InitRecordResult = { source: shape?.label, written: [], skipped: [] };
@@ -242,11 +197,11 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
       continue;
     }
     const key = versionRecordKey(root, pkg.dir);
-    const conflict = disagreement(pkg, found.entry.version, config, releasePlease?.[key]);
-    if (conflict) {
+    const manifest = disagreement(pkg, found.entry.version, config);
+    if (manifest) {
       result.skipped.push({
         name,
-        reason: `its latest tag, ${found.tag}, has ${found.entry.version}, but ${conflict}`,
+        reason: `its latest tag, ${found.tag}, has ${found.entry.version}, but its manifest has ${manifest}`,
       });
       continue;
     }

@@ -88,8 +88,7 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     { dir: 'packages/b', name: '@scope/b', version: '2.0.0' },
   ];
 
-  it("should read a scoped changesets monorepo's tags", async () => {
-    write('.changeset/config.json', { baseBranch: 'main' });
+  it("should read a scoped monorepo's name@version tags", async () => {
     monorepo([{ ...scoped[0], version: '1.1.0' }, scoped[1]]);
     const old = commit('chore: release', '@scope/a@1.1.0', '@scope/b@2.0.0');
     setVersions(scoped);
@@ -101,25 +100,11 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
       'packages/a': { name: '@scope/a', version: '1.2.0', at },
       'packages/b': { name: '@scope/b', version: '2.0.0', at: old },
     });
-    expect(printed()).toContain('from changesets tags');
+    expect(printed()).toContain(`from \${fullPackageName}@\${version} tags`);
     expect(printed()).toContain('@scope/a: 1.2.0 (@scope/a@1.2.0)');
   });
 
-  it("should leave out a private package changesets doesn't tag", async () => {
-    write('.changeset/config.json', {});
-    write('releasekit.config.json', { version: { includePrivate: true } });
-    monorepo([scoped[0]]);
-    write('packages/p/package.json', { name: 'p', version: '1.0.0', private: true });
-    const at = commit('chore: release', '@scope/a@1.2.0', 'p@1.0.0');
-
-    await init();
-
-    expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
-    expect(printed()).toContain("changesets doesn't tag private packages");
-  });
-
-  it("should read a single-package changesets repo's v tags", async () => {
-    write('.changeset/config.json', {});
+  it("should read a single-package repo's v tags", async () => {
     write('package.json', { name: 'solo', version: '3.1.0' });
     const at = commit('chore: release', 'v3.1.0');
 
@@ -128,37 +113,7 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(record()).toEqual({ '.': { name: 'solo', version: '3.1.0', at } });
   });
 
-  it("should read lerna's independent tags with its separator", async () => {
-    write('lerna.json', { version: 'independent', command: { version: { tagVersionSeparator: '#' } } });
-    monorepo(scoped);
-    const at = commit('chore: release', '@scope/a#1.2.0', '@scope/b#2.0.0');
-
-    await init();
-
-    expect(record()).toEqual({
-      'packages/a': { name: '@scope/a', version: '1.2.0', at },
-      'packages/b': { name: '@scope/b', version: '2.0.0', at },
-    });
-  });
-
-  it("should give every package lerna's fixed version", async () => {
-    write('lerna.json', { version: '1.4.0', tagVersionPrefix: 'release-' });
-    monorepo([
-      { dir: 'packages/a', name: 'a', version: '1.4.0' },
-      { dir: 'packages/b', name: 'b', version: '1.4.0' },
-    ]);
-    const at = commit('chore: release', 'release-1.4.0');
-
-    await init();
-
-    expect(record()).toEqual({
-      'packages/a': { name: 'a', version: '1.4.0', at },
-      'packages/b': { name: 'b', version: '1.4.0', at },
-    });
-  });
-
-  it("should give a package lerna's fixed mode didn't bump the tag of its own version", async () => {
-    write('lerna.json', { version: '1.4.0' });
+  it("should give a package a repo-wide release didn't bump the tag of its own version", async () => {
     monorepo([
       { dir: 'packages/a', name: 'a', version: '1.3.0' },
       { dir: 'packages/b', name: 'b', version: '1.3.0' },
@@ -176,18 +131,7 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('b: 1.3.0 (v1.3.0)');
   });
 
-  it("should read release-it's tagName", async () => {
-    write('.release-it.json', { git: { tagName: `release/\${version}` } });
-    write('package.json', { name: 'solo', version: '1.0.1' });
-    const at = commit('chore: release', 'release/1.0.1', 'v9.0.0');
-
-    await init();
-
-    expect(record()).toEqual({ '.': { name: 'solo', version: '1.0.1', at } });
-  });
-
-  it("should confirm a JS release-it config's default from the tags", async () => {
-    write('.release-it.js', `module.exports = { git: { tagName: "\${version}" } };`);
+  it('should read bare version tags', async () => {
     write('package.json', { name: 'solo', version: '1.0.1' });
     const at = commit('chore: release', '1.0.1');
 
@@ -196,23 +140,18 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(record()).toEqual({ '.': { name: 'solo', version: '1.0.1', at } });
   });
 
-  it("should take semantic-release's tag version over a placeholder manifest version", async () => {
-    write('.releaserc', `tagFormat: rel/v\${version}\nbranches: [main]\n`);
+  it("should take the tag's version over a placeholder manifest version", async () => {
     write('package.json', { name: 'solo', version: '0.0.0-development' });
-    const at = commit('chore: release', 'rel/v4.2.0');
+    const at = commit('chore: release', 'v4.2.0');
 
     await init();
 
     expect(record()).toEqual({ '.': { name: 'solo', version: '4.2.0', at } });
   });
 
-  it("should read release-please's component tags and check its manifest", async () => {
-    write('release-please-config.json', {
-      packages: { 'packages/a': {}, 'packages/b': { component: 'bee' }, 'packages/c': {} },
-    });
-    write('.release-please-manifest.json', { 'packages/a': '1.2.0', 'packages/b': '2.0.0', 'packages/c': '3.1.0' });
-    monorepo([...scoped, { dir: 'packages/c', name: 'c', version: '3.0.0' }, { dir: 'packages/d', name: 'd' }]);
-    const at = commit('chore: release', 'a-v1.2.0', 'bee-v2.0.0', 'c-v3.0.0', 'd-v1.0.0');
+  it("should read release-please's component tags", async () => {
+    monorepo(scoped);
+    const at = commit('chore: release', 'a-v1.2.0', 'b-v2.0.0');
 
     await init();
 
@@ -220,9 +159,6 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
       'packages/a': { name: '@scope/a', version: '1.2.0', at },
       'packages/b': { name: '@scope/b', version: '2.0.0', at },
     });
-    expect(printed()).toContain('c: no entry, so it starts from its manifest');
-    expect(printed()).toContain('.release-please-manifest.json has 3.1.0');
-    expect(printed()).toContain('release-please-config.json has no entry for packages/d');
   });
 
   it("should read ReleaseKit's per-package tags and keep its config", async () => {
@@ -307,7 +243,6 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
   });
 
   it("should leave out a package whose manifest disagrees with its tag, and add it on a re-run once it's tagged", async () => {
-    write('.changeset/config.json', {});
     monorepo([scoped[0], { ...scoped[1], version: '2.1.0' }]);
     const at = commit('chore: release', '@scope/a@1.2.0', '@scope/b@2.0.0');
 
@@ -341,49 +276,36 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('the repo has no release tags');
   });
 
-  it('should ask for the stale config to go when tool configs read different tags', async () => {
-    write('.changeset/config.json', {});
-    write('lerna.json', { version: '1.2.0' });
+  it('should ask for --tag-template when the tags have more than one shape', async () => {
     monorepo([{ dir: 'packages/a', name: 'a', version: '1.2.0' }]);
-    const at = commit('chore: release', 'v1.2.0');
+    const at = commit('chore: release', 'v1.2.0', 'a@1.1.0');
 
     await expect(init()).rejects.toThrow('process.exit(1)');
-    expect(printed()).toContain('Remove the one you no longer use, or pass --tag-template');
+    expect(printed()).toContain('Pass --tag-template to choose one');
     expect(existsSync(join(repo, 'releasekit.config.json'))).toBe(false);
 
-    rmSync(join(repo, '.changeset'), { recursive: true });
-    await init();
+    await init('--tag-template', `v\${version}`);
     expect(record()).toEqual({ 'packages/a': { name: 'a', version: '1.2.0', at } });
 
     await init();
     expect(printed()).toContain('already has an entry for every package');
   });
 
-  it("should read the tags past a tool config init can't use", async () => {
-    write('.changeset/config.json', {});
-    write('.release-it.json', { git: { tagName: `\${repo.project}-v\${version}` } });
-    write('.release-please-manifest.json', '{ "packages/a": "1.2.0", }');
-    monorepo([scoped[0]]);
-    const at = commit('chore: release', '@scope/a@1.2.0');
+  it("should show tags in a shape init doesn't know, and refuse a template it can't fill in", async () => {
+    write('package.json', { name: 'solo', version: '1.2.0' });
+    commit('chore: release', 'rel_1.2.0');
 
     await init();
+    expect(record()).toEqual({});
+    expect(printed()).toContain("none of the repo's tags, such as rel_1.2.0, has a shape init knows");
 
-    expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
-  });
-
-  it("should name the tool config init can't use where no other settles the tags", async () => {
-    write('.release-it.json', { git: { tagName: `\${repo.project}-v\${version}` } });
-    monorepo([scoped[0]]);
-    commit('chore: release', 'a-v1.2.0');
-
-    await expect(init()).rejects.toThrow('process.exit(1)');
-    expect(printed()).toContain("uses ${repo.project}, which init can't fill in");
+    await expect(init('--tag-template', `\${repo}_\${version}`)).rejects.toThrow('process.exit(1)');
+    expect(printed()).toContain("uses ${repo}, which init can't fill in");
   });
 
   it("should compute the next release from init's entries", async () => {
     const remote = join(root, 'remote.git');
     git(root, 'init', '-q', '--bare', '-b', 'main', remote);
-    write('.changeset/config.json', {});
     monorepo([
       { dir: 'packages/a', name: '@scope/a' },
       { dir: 'packages/b', name: '@scope/b' },

@@ -51,7 +51,8 @@ first-class monorepo model without installing additional packages.
 
 2. **Scaffold a config.** Run `releasekit init` to generate `releasekit.config.json` in your
    project root, then port your semantic-release options into it. The init command detects
-   monorepo layouts automatically, and writes `releasekit.versions.json` from your release tags.
+   monorepo layouts automatically, and writes `releasekit.versions.json` from your release tags. If you set
+   `tagFormat`, pass it as `--tag-template`.
 
 3. **Note the key differences from semantic-release:**
    - No plugin packages to install — all behaviour is configured in `releasekit.config.json`.
@@ -178,8 +179,8 @@ Optional guardrails mirror changesets' workflow:
    }
    ```
 
-   Then run `releasekit init`, before step 6 deletes `.changeset/config.json`. It keeps this config and writes
-   `releasekit.versions.json` from your changesets tags.
+   Then run `releasekit init`. It keeps this config and writes `releasekit.versions.json` from your changesets
+   tags.
 
 3. **Pick a release trigger** (in standing-pr mode, this only affects the
    `release:immediate` bypass path — see step 6; the standing PR itself is always

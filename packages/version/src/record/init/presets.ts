@@ -1,21 +1,11 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import { sanitizePackageName } from '@releasekit/core';
-import { type ParseError, parse as parseJsonc } from 'jsonc-parser';
-import { parse as parseToml } from 'smol-toml';
-import { parse as parseYaml } from 'yaml';
-import { versionRecordKey } from '../versionRecord.js';
-
-/** A package's tags, each `${version}` in one of its templates, else why the tool never tagged it. */
-export type PackageTags = { templates: string[] } | { reason: string };
 
 export interface TagShape {
-  /** The tool, or the template, the shape came from. */
+  /** The template the shape came from. */
   label: string;
-  tags(pkg: Package): PackageTags;
-  /** False where the tool's config couldn't be read, so its default is used only if the repo's tags match it. */
-  confirmed: boolean;
+  /** The package's tags, with `${version}` in place of the version. */
+  template(pkg: Package): string;
   /**
    * Every package reads the same tags, so a package a release didn't bump keeps an older tag's version, as in lerna's
    * fixed mode.
@@ -30,230 +20,36 @@ function unscoped(name: string): string {
 }
 
 /** `tagTemplate`'s syntax, with the package-name variables `tagTemplate` takes. */
-export function templateShape(label: string, template: string, versionPrefix: string): TagShape {
+export function templateShape(template: string, versionPrefix: string): TagShape {
   if (!template.includes(VERSION)) {
     throw new Error(`The tag template "${template}" has no \${version}.`);
   }
   const unknown = template.match(/\$\{(?!(?:version|prefix|packageName|fullPackageName|unscopedPackageName)\})[^}]*\}/);
   if (unknown) {
-    throw new Error(
-      `The tag template "${template}" uses ${unknown[0]}, which init can't fill in. Pass --tag-template.`,
-    );
+    throw new Error(`The tag template "${template}" uses ${unknown[0]}, which init can't fill in.`);
   }
   return {
-    label,
-    confirmed: true,
+    label: template,
     shared: !/\$\{(?:packageName|fullPackageName|unscopedPackageName)\}/.test(template),
-    tags: (pkg) => {
+    template: (pkg) => {
       const name = pkg.packageJson.name;
-      return {
-        templates: [
-          template
-            .replace(/\$\{prefix\}/g, versionPrefix)
-            .replace(/\$\{packageName\}/g, sanitizePackageName(name))
-            .replace(/\$\{fullPackageName\}/g, name)
-            .replace(/\$\{unscopedPackageName\}/g, unscoped(name)),
-        ],
-      };
+      return template
+        .replace(/\$\{prefix\}/g, versionPrefix)
+        .replace(/\$\{packageName\}/g, sanitizePackageName(name))
+        .replace(/\$\{fullPackageName\}/g, name)
+        .replace(/\$\{unscopedPackageName\}/g, unscoped(name));
     },
   };
 }
 
-function fixedShape(label: string, templates: string[], confirmed = true): TagShape {
-  return { label, confirmed, shared: true, tags: () => ({ templates }) };
-}
-
-/** A config file's contents, `undefined` for one that can't be read without running it or doesn't parse. */
-function readConfigFile(file: string): Record<string, unknown> | undefined {
-  const text = fs.readFileSync(file, 'utf-8');
-  const ext = path.extname(file);
-  try {
-    if (ext === '.toml') {
-      return parseToml(text);
-    }
-    if (ext === '.yaml' || ext === '.yml' || ext === '') {
-      return parseYaml(text) ?? {};
-    }
-    if (ext === '.json' || ext === '.jsonc' || ext === '.json5') {
-      const errors: ParseError[] = [];
-      const parsed = parseJsonc(text, errors, { allowTrailingComma: true });
-      return errors.length === 0 ? parsed : undefined;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function readJson(file: string): Record<string, unknown> | undefined {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf-8'));
-  } catch {
-    return undefined;
-  }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-function stringOr(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback;
-}
-
-/** The first of `names` in `root`, else `package.json`'s `key`, as a found config whose contents may be unreadable. */
-function findConfig(
-  root: string,
-  names: string[],
-  packageJsonKey: string,
-): { config: Record<string, unknown> | undefined } | undefined {
-  for (const name of names) {
-    const file = path.join(root, name);
-    if (fs.existsSync(file)) {
-      return { config: readConfigFile(file) };
-    }
-  }
-  const packageJson = readJson(path.join(root, 'package.json'));
-  if (packageJson && packageJsonKey in packageJson) {
-    return { config: asRecord(packageJson[packageJsonKey]) };
-  }
-  return undefined;
-}
-
-function isMonorepo(root: string): boolean {
-  return (
-    fs.existsSync(path.join(root, 'pnpm-workspace.yaml')) ||
-    'workspaces' in (readJson(path.join(root, 'package.json')) ?? {})
-  );
-}
-
-const CHANGESETS_CONFIG = path.join('.changeset', 'config.json');
-
-function changesets(root: string): TagShape {
-  const shape = isMonorepo(root)
-    ? templateShape('changesets', `\${fullPackageName}@\${version}`, '')
-    : fixedShape('changesets', [`v\${version}`]);
-  if (asRecord(readJson(path.join(root, CHANGESETS_CONFIG))?.privatePackages).tag === true) {
-    return shape;
-  }
-  return {
-    ...shape,
-    tags: (pkg) => (pkg.packageJson.private ? { reason: "changesets doesn't tag private packages" } : shape.tags(pkg)),
-  };
-}
-
-function lerna(root: string): TagShape {
-  const read = readJson(path.join(root, 'lerna.json'));
-  const config = read ?? {};
-  const options = { ...config, ...asRecord(asRecord(config.command).version) };
-  if (config.version === 'independent') {
-    const separator = stringOr(options.tagVersionSeparator, '@');
-    return templateShape('lerna', `\${fullPackageName}${separator}\${version}`, '');
-  }
-  return fixedShape('lerna', [`${stringOr(options.tagVersionPrefix, 'v')}\${version}`], read !== undefined);
-}
-
-const RELEASE_IT_FILES = ['json', 'jsonc', 'json5', 'yaml', 'yml', 'toml', 'js', 'ts', 'mjs', 'cjs'].map(
-  (ext) => `.release-it.${ext}`,
-);
-
-function releaseIt(root: string): TagShape {
-  const found = findConfig(root, RELEASE_IT_FILES, 'release-it');
-  const tagName = asRecord(found?.config?.git).tagName;
-  if (typeof tagName === 'string') {
-    const template = tagName.replace(/\$\{(?:npm\.)?name\}/g, `\${fullPackageName}`);
-    return templateShape('release-it', template, '');
-  }
-  // Without tagName, release-it follows the latest tag's shape.
-  return fixedShape('release-it', [`v\${version}`, VERSION], found?.config !== undefined);
-}
-
-const SEMANTIC_RELEASE_FILES = [
-  '.releaserc',
-  ...['json', 'yaml', 'yml', 'js', 'ts', 'mjs', 'cjs'].map((ext) => `.releaserc.${ext}`),
-  ...['js', 'ts', 'mjs', 'cjs'].map((ext) => `release.config.${ext}`),
-  ...['', '.json', '.yaml', '.yml', '.js', '.ts', '.mjs', '.cjs'].map((ext) => `.config/releaserc${ext}`),
-];
-
-function semanticRelease(root: string): TagShape {
-  const found = findConfig(root, SEMANTIC_RELEASE_FILES, 'release');
-  const tagFormat = found?.config?.tagFormat;
-  if (typeof tagFormat === 'string') {
-    return templateShape('semantic-release', tagFormat, '');
-  }
-  return fixedShape('semantic-release', [`v\${version}`], found?.config !== undefined);
-}
-
-const RELEASE_PLEASE_CONFIG = 'release-please-config.json';
-
-function releasePlease(root: string): TagShape {
-  const file = path.join(root, RELEASE_PLEASE_CONFIG);
-  if (!fs.existsSync(file)) {
-    // The CLI's --release-type runs without a config file.
-    return fixedShape('release-please', [`v\${version}`]);
-  }
-  const read = readJson(file);
-  const config = read ?? {};
-  const packages = asRecord(config.packages);
-  return {
-    label: 'release-please',
-    confirmed: read !== undefined,
-    shared: false,
-    tags: (pkg) => {
-      const key = versionRecordKey(root, pkg.dir);
-      if (!(key in packages)) {
-        return { reason: `${RELEASE_PLEASE_CONFIG} has no entry for ${key}` };
-      }
-      const options = { ...config, ...asRecord(packages[key]) };
-      const v = options['include-v-in-tag'] === false ? '' : 'v';
-      if (options['include-component-in-tag'] === false) {
-        return { templates: [`${v}\${version}`] };
-      }
-      const component = stringOr(options.component, unscoped(stringOr(options['package-name'], pkg.packageJson.name)));
-      return { templates: [`${component}${stringOr(options['tag-separator'], '-')}${v}\${version}`] };
-    },
-  };
-}
-
-const TOOL_SHAPES = {
-  changesets,
-  lerna,
-  'release-it': releaseIt,
-  'semantic-release': semanticRelease,
-  'release-please': releasePlease,
-} satisfies Record<string, (root: string) => TagShape>;
-
-type Tool = keyof typeof TOOL_SHAPES;
-
-const HAS_CONFIG: Record<Tool, (root: string) => boolean> = {
-  changesets: (root) => fs.existsSync(path.join(root, CHANGESETS_CONFIG)),
-  lerna: (root) => fs.existsSync(path.join(root, 'lerna.json')),
-  'release-it': (root) => findConfig(root, RELEASE_IT_FILES, 'release-it') !== undefined,
-  'semantic-release': (root) => findConfig(root, SEMANTIC_RELEASE_FILES, 'release') !== undefined,
-  'release-please': (root) => fs.existsSync(path.join(root, RELEASE_PLEASE_CONFIG)),
-};
-
-/** The shapes of the tools whose configs the repo has, and the first error from a config whose tags init can't read. */
-export function detectShapes(root: string): { shapes: TagShape[]; unusable?: Error } {
-  const shapes: TagShape[] = [];
-  let unusable: Error | undefined;
-  for (const tool of (Object.keys(HAS_CONFIG) as Tool[]).filter((name) => HAS_CONFIG[name](root))) {
-    try {
-      shapes.push(TOOL_SHAPES[tool](root));
-    } catch (error) {
-      unusable ??= error instanceof Error ? error : new Error(String(error));
-    }
-  }
-  return { shapes, unusable };
-}
-
-/** Each tool's default shape, for a repo with no tool config to read. */
+/** The default tag shapes of changesets, lerna, release-it, semantic-release, release-please and ReleaseKit. */
 export function searchShapes(): TagShape[] {
   return [
     `\${fullPackageName}@\${version}`,
+    `\${fullPackageName}@v\${version}`,
     `\${unscopedPackageName}-v\${version}`,
     `\${packageName}@v\${version}`,
     `v\${version}`,
     VERSION,
-  ].map((template) => templateShape(template, template, ''));
+  ].map((template) => templateShape(template, ''));
 }
