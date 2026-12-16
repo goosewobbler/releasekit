@@ -303,6 +303,8 @@ The record step runs either way, and is skipped with a warning in a project that
 
 A repo-wide tag, such as `v1.2.3`, is shared by every package, so in a repo with more than one package, each takes the highest one whose version its manifest has: one that lerna's fixed mode didn't bump keeps an older tag's version. A package is left out, and starts from its manifest, when it has no tag or when its manifest has a different version. A placeholder manifest version (`0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`) takes the tag's. `init` lists each entry it wrote with its tag, and each package it left out with the reason. A repo with no release tags gets `{}`.
 
+The config `init` writes uses ReleaseKit's default tags, so its first release starts a new tag series, and `sync`, on by default, gives every package one version. To continue the repo's tags, set `version.tagTemplate` to the shape `init` reports reading them with, and `version.packageSpecificTags: true` where that shape has a package name. Set `version.sync: false` where the packages are versioned independently.
+
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `-f, --force` | boolean | `false` | Overwrite existing config |
