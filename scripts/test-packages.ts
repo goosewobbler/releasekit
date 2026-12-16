@@ -179,13 +179,21 @@ function testReleaseDryRun(dir: string): void {
 
   execCommand('git add -A && git commit -m "chore: initial commit"', repoDir, 'Creating initial commit');
 
+  const releasekitDist = join(dir, 'node_modules', '@releasekit', 'release', 'dist');
+  execCommand(`node "${join(releasekitDist, 'dispatcher.js')}" init`, repoDir, 'Running releasekit init');
+  execCommand(
+    'git add -A && git commit -m "chore: adopt the version record"',
+    repoDir,
+    'Committing the version record',
+  );
+
   writeFileSync(join(repoDir, 'feature.txt'), 'change');
   execCommand('git add -A && git commit -m "feat: add feature"', repoDir, 'Creating feature commit');
 
   // Run from within the git repo directory to avoid --project-dir which
   // doesn't propagate to all internal git operations. Resolve the binary
   // via node so this works cross-platform.
-  const releasekitBin = join(dir, 'node_modules', '@releasekit', 'release', 'dist', 'cli.js');
+  const releasekitBin = join(releasekitDist, 'cli.js');
   const output = execCommand(
     `node "${releasekitBin}" release --dry-run --json`,
     repoDir,

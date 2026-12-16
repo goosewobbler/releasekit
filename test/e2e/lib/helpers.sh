@@ -63,10 +63,12 @@ package_dist() {
 # for the CLI to report.
 adopt_releases() {
   [[ -f releasekit.versions.json ]] && return 0
+  # A file URL, as an import of a Windows path fails.
   node --input-type=module -e "
-    import { initVersionRecord, loadConfig } from '$(package_dist version)/index.js';
+    import { pathToFileURL } from 'node:url';
+    const { initVersionRecord, loadConfig } = await import(pathToFileURL(process.argv[1]).href);
     await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate });
-  " >/dev/null 2>&1 || true
+  " "$(package_dist version)/index.js" >/dev/null 2>&1 || true
 }
 
 run_cli() {

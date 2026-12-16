@@ -111,6 +111,9 @@ jobs:
           git add -A
           git commit -qm "chore: init"
           git tag v1.0.0
+          printf '{ "packages/rk-fixture": { "name": "rk-fixture", "version": "1.0.0", "at": "%s" } }\n' "$(git rev-parse HEAD)" > releasekit.versions.json
+          git add releasekit.versions.json
+          git commit -qm "chore: adopt the version record"
           echo '// feature' > packages/rk-fixture/index.js
           git add -A
           git commit -qm "feat: add a feature"
