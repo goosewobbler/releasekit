@@ -276,6 +276,15 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('the repo has no release tags');
   });
 
+  it('should read tags in two shapes that give the same entries', async () => {
+    write('package.json', { name: 'solo', version: '1.2.0' });
+    const at = commit('chore: release', 'v1.2.0', '1.2.0');
+
+    await init();
+
+    expect(record()).toEqual({ '.': { name: 'solo', version: '1.2.0', at } });
+  });
+
   it('should ask for --tag-template when the tags have more than one shape', async () => {
     monorepo([{ dir: 'packages/a', name: 'a', version: '1.2.0' }]);
     const at = commit('chore: release', 'v1.2.0', 'a@1.1.0');

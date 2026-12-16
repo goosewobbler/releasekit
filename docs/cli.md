@@ -295,7 +295,7 @@ releasekit labels sync --check   # CI guard: non-zero exit if labels are missing
 
 ## `releasekit init`
 
-Create a default `releasekit.config.json`, then write `releasekit.versions.json` from the repo's release tags. Review and commit both before the first release.
+Create a default `releasekit.config.json`, then write `releasekit.versions.json` from the repo's release tags. Review both before the first release, and commit `releasekit.versions.json` in a commit of its own: no commit that changes it counts towards a release.
 
 The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed. `--force` replaces a config that doesn't load before the record step, which then ignores its settings.
 

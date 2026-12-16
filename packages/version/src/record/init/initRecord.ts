@@ -129,7 +129,7 @@ async function chooseShape(
   if (candidates.length <= 1) {
     return candidates[0];
   }
-  // Shapes that give the same entries don't conflict.
+  // Shapes that give the same entries don't conflict, though their tags differ.
   const results: string[] = [];
   for (const shape of candidates) {
     const found: Found[] = [];
@@ -138,7 +138,7 @@ async function chooseShape(
       const batch = packages.slice(i, i + READ_BATCH);
       found.push(...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, manifestVersion(pkg, config))))));
     }
-    results.push(JSON.stringify(found));
+    results.push(JSON.stringify(found.map((result) => ('reason' in result ? result : result.entry))));
   }
   if (results.every((result) => result === results[0])) {
     return candidates[0];

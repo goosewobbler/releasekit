@@ -14,7 +14,7 @@ const RECORD_FILE = 'releasekit.versions.json';
 function printNextSteps(): void {
   info('');
   info('Next steps:');
-  info(`  1. Review and commit the config and ${RECORD_FILE}`);
+  info(`  1. Review the config and ${RECORD_FILE}, and commit ${RECORD_FILE} on its own`);
   info('  2. Create the labels ReleaseKit relies on:  releasekit labels sync');
   info('  3. Preview a release without publishing:     releasekit --dry-run');
   info(`  4. Wire up CI — see the setup guide:          ${CI_GUIDE_URL}`);
