@@ -42,7 +42,7 @@ Each section below covers a specific failure mode. Search for the exact message 
 
 **Cause:** The version step reads each package's last release from the [version record](./cli.md#version-record), and the project doesn't have one.
 
-**Fix:** Run `releasekit init`. It writes the record with an entry for each package it finds a release tag for, from ReleaseKit or the tool you're adopting it from; pass `--tag-template` for tags in another shape. Check the entries, then commit the file on its own.
+**Fix:** Run `releasekit init`. It writes the record with an entry for each package it finds a release tag for, from ReleaseKit or the tool you're adopting it from; pass `--tag-template` for tags in another shape, such as the template `version.baselineTagTemplate` set. Check the entries, then commit the file on its own.
 
 ---
 

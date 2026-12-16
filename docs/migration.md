@@ -259,10 +259,12 @@ diagnostic output.
 
 ### The version step needs the version record
 
-- The version step fails in a project without `releasekit.versions.json`; it no longer reads release tags to fill in
-  missing entries. Run `releasekit init` to write the record from your release tags, then commit it on its own.
 - `version.baselineTagTemplate` and `version.mismatchStrategy` are removed, and config loading fails if either is
-  set. Releases no longer create baseline tags.
+  set. Releases no longer create baseline tags. Remove both before running `releasekit init`, which loads the config.
+- The version step fails in a project without `releasekit.versions.json`; it no longer reads release tags to fill in
+  missing entries. Run `releasekit init` to write the record from your release tags, then commit it on its own. If you
+  set `baselineTagTemplate`, pass it to init, as in `releasekit init --tag-template 'release/${prefix}${version}'`:
+  the baseline tags are the ones left on the release branch.
 - A first release whose `--stable --bump` overshoots a stable manifest fails unless `version.allowFirstBump` is set;
   it used to warn.
 
