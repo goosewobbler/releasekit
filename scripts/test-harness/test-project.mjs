@@ -107,6 +107,8 @@ function createMonorepoStructure(projectDir) {
   };
 
   fs.writeFileSync(path.join(projectDir, 'releasekit.config.json'), JSON.stringify(releasekitConfig, null, 2));
+  // No releases yet, as init writes the record for a new project.
+  fs.writeFileSync(path.join(projectDir, 'releasekit.versions.json'), '{}\n');
 
   installDependencies(projectDir);
 }
@@ -312,6 +314,8 @@ function createMultiRegistryMonorepoStructure(projectDir, { npmEnabled = true } 
   };
 
   fs.writeFileSync(path.join(projectDir, 'releasekit.config.json'), JSON.stringify(releasekitConfig, null, 2));
+  // No releases yet, as init writes the record for a new project.
+  fs.writeFileSync(path.join(projectDir, 'releasekit.versions.json'), '{}\n');
 
   installDependencies(projectDir);
 }

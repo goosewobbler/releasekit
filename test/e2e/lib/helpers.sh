@@ -50,6 +50,25 @@ $config_json
 EOF
 }
 
+package_dist() {
+  if [[ -d "$RELEASEKIT_ROOT/packages/$1" ]]; then
+    echo "$RELEASEKIT_ROOT/packages/$1/dist"
+  else
+    echo "$RELEASEKIT_ROOT/@releasekit/$1/dist"
+  fi
+}
+
+# Writes a missing version record from the repo's release tags, as `releasekit init --tag-template` does when a
+# project adopts ReleaseKit, so a test's tags stand for its earlier releases. A failure leaves the record missing,
+# for the CLI to report.
+adopt_releases() {
+  [[ -f releasekit.versions.json ]] && return 0
+  node --input-type=module -e "
+    import { initVersionRecord, loadConfig } from '$(package_dist version)/index.js';
+    await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate });
+  " >/dev/null 2>&1 || true
+}
+
 run_cli() {
   local cmd="$1"
   shift
@@ -60,6 +79,10 @@ run_cli() {
     pkg_name="release"
   else
     pkg_name="${cmd#releasekit-}"
+  fi
+
+  if [[ "$pkg_name" == "release" || "$pkg_name" == "version" ]]; then
+    adopt_releases
   fi
 
   if [[ -d "$RELEASEKIT_ROOT/packages/$pkg_name" ]]; then

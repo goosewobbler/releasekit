@@ -46,7 +46,7 @@ export function initialModel(world: World): Model {
     releaseAtTip: false,
     releases: [],
     approvedLabels: new Map(),
-    nonReleaseShas: new Set([world.mainSha()]),
+    nonReleaseShas: new Set(world.subjects('main').map(({ sha }) => sha)),
     feeders: 0,
     publishedBy: new Map(),
     updates: [],

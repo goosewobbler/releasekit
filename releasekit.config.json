@@ -14,10 +14,8 @@
       "packages/publish",
       "packages/release"
     ],
-    "mismatchStrategy": "prefer-package",
     "commitMessage": "chore: release v${version} [skip ci]",
-    "prereleaseIdentifier": "next",
-    "baselineTagTemplate": "release/${prefix}${version}"
+    "prereleaseIdentifier": "next"
   },
   "notes": {
     "changelog": {

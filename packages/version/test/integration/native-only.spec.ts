@@ -114,7 +114,7 @@ describe('Rust-only repo', () => {
   it('should fail when the project directory has no package to version', () => {
     initGitRepo(tempDir);
 
-    const result = executeCliCommand('--json', tempDir);
+    const result = executeCliCommand('--json', tempDir, true, { adopt: false });
 
     expect(result.status).toBe(2);
     expect(JSON.parse(result.stdout).errors).toEqual([expect.objectContaining({ code: 'PACKAGES_NOT_FOUND' })]);

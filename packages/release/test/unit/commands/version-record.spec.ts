@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeForge } from '@releasekit/forge';
@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createReleaseCommand } from '../../../src/commands/release-command.js';
 import { createStandingPRCommand } from '../../../src/commands/standing-pr-command.js';
 import { forgeFor } from '../../../src/github.js';
-import { MANIFEST_MARKER, parseManifest, serializeManifest } from '../../../src/standing-pr/standing-pr.js';
 
 vi.mock('../../../src/github.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/github.js')>()),
@@ -140,19 +139,18 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     expect(git(repo, 'status', '--porcelain')).toBe('');
   });
 
-  it("should seed the record in a repo's first release", async () => {
+  it('should fail a release without a record, naming releasekit init, and commit nothing', async () => {
     vi.stubEnv('GITHUB_REPOSITORY', '');
     setUpRepo({ publish: { npm: { enabled: false } } }, { withRecord: false });
-    const tagged = git(repo, 'rev-parse', 'HEAD');
-    const at = changeA('feat: add a feature');
+    const head = changeA('feat: add a feature');
 
-    await release();
+    await expect(release()).rejects.toThrow('process.exit');
 
-    expect(git(repo, 'log', '-1', '--format=%s')).toMatch(/^chore: release /);
-    expect(recordAt('HEAD')).toEqual({
-      'packages/a': { name: 'a', version: '1.1.0', at },
-      'packages/b': { name: 'b', version: '1.0.0', at: tagged },
-    });
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('This project has no releasekit.versions.json. Run releasekit init'),
+    );
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(repo, 'tag', '--list', 'a@*')).toBe('a@v1.0.0');
     expect(git(repo, 'status', '--porcelain')).toBe('');
   });
 
@@ -205,31 +203,22 @@ describe('the version record in a release', { timeout: 30_000 }, () => {
     expect(git(repo, 'status', '--porcelain')).toBe('');
   });
 
-  it('should seed the record when it updates a standing PR an earlier version opened', async () => {
+  it('should fail a standing-PR update without a record, naming releasekit init, and push nothing', async () => {
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
     vi.stubEnv('GITHUB_TOKEN', 'token');
-    // A manifest a release from before the record wrote.
-    const opened = JSON.parse(readFileSync(join(import.meta.dirname, '../../fixtures/manifests/pr905.json'), 'utf-8'));
-    const forge = createFakeForge({
-      standingPR: { number: 7, url: 'https://github.com/owner/repo/pull/7', labels: [], nodeId: 'PR_7' },
-      pullRequests: { 7: { body: '', labels: [], headRef: 'release/next' } },
-      comments: [{ id: 1, body: serializeManifest(opened), prNumber: 7 }],
-    });
-    vi.mocked(forgeFor).mockReturnValue(forge);
+    vi.mocked(forgeFor).mockReturnValue(createFakeForge());
     setUpRepo({ ci: { releaseStrategy: 'standing-pr' } }, { withRecord: false });
-    const tagged = git(repo, 'rev-parse', 'HEAD');
-    const at = changeA('feat: add a feature');
+    changeA('feat: add a feature');
     git(repo, 'push', '-q', 'origin', 'main');
 
-    await createStandingPRCommand().parseAsync(['node', 'standing-pr', 'update', '--project-dir', repo]);
+    await expect(
+      createStandingPRCommand().parseAsync(['node', 'standing-pr', 'update', '--project-dir', repo]),
+    ).rejects.toThrow('process.exit');
 
-    expect(recordAt('release/next', remote)).toEqual({
-      'packages/a': { name: 'a', version: '1.1.0', at },
-      'packages/b': { name: 'b', version: '1.0.0', at: tagged },
-    });
-    const manifest = forge.comments.find((comment) => comment.body.startsWith(MANIFEST_MARKER));
-    expect(manifest).toBeDefined();
-    expect(parseManifest(manifest?.body ?? '').firstUpdatedAt).toBe(opened.firstUpdatedAt);
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('This project has no releasekit.versions.json. Run releasekit init'),
+    );
+    expect(git(remote, 'branch', '--list', 'release/next')).toBe('');
   });
 
   it('should record the base commit the standing PR was computed at on its release branch', async () => {

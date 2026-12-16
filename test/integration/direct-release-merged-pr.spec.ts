@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const RELEASE_CLI = fileURLToPath(new URL('../../packages/release/dist/cli.js', import.meta.url));
 const FAKE_GITHUB_API = new URL('./fixtures/fake-github-api.mjs', import.meta.url).href;
@@ -72,6 +73,7 @@ describe('direct release after a merged PR', () => {
     commitInPast(repo, '-qm', 'chore: init');
     git(repo, 'tag', 'rk-a@v1.0.0');
     git(repo, 'tag', 'rk-b@v1.0.0');
+    adoptReleases(repo, '${packageName}@v${version}');
     for (const name of ['a', 'b']) {
       write(join(repo, 'packages', name, 'index.js'), '// feature\n');
     }
@@ -165,6 +167,9 @@ describe('direct release after a merged PR', () => {
   it('should release a package tagged before the pushed commit when another was tagged after it', () => {
     const mergeSha = mergePR({ releaseStrategy: 'direct', releaseTrigger: 'label' }, { sync: false });
     write(join(repo, 'packages', 'a', 'package.json'), '{ "name": "rk-a", "version": "2.0.0" }\n');
+    const record = JSON.parse(readFileSync(join(repo, 'releasekit.versions.json'), 'utf-8'));
+    record['packages/a'] = { name: 'rk-a', version: '2.0.0', at: mergeSha };
+    write(join(repo, 'releasekit.versions.json'), JSON.stringify(record));
     git(repo, 'commit', '-qam', 'chore: release rk-a v2.0.0');
     git(repo, 'tag', 'rk-a@v2.0.0');
     mergeUnrelatedPR();

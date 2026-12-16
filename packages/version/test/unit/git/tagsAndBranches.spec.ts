@@ -1,13 +1,6 @@
 import { createFakeGit, type Git } from '@releasekit/git';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  getLatestStableTag,
-  getLatestStableTagForPackage,
-  getLatestTag,
-  getLatestTagForPackage,
-  listGlobalTags,
-  listPackageTags,
-} from '../../../src/git/tagsAndBranches.js';
+import { listGlobalTags, listPackageTags } from '../../../src/git/tagsAndBranches.js';
 import { log } from '../../../src/utils/logging.js';
 
 vi.mock('../../../src/utils/logging.js');
@@ -32,297 +25,6 @@ describe('tagsAndBranches', () => {
     vi.clearAllMocks();
   });
 
-  describe('getLatestTag', () => {
-    it('should return the latest semver tag', async () => {
-      const result = await getLatestTag(undefined, gitWithTags(['v1.0.0', 'v0.9.0']));
-
-      expect(result).toBe('v1.0.0');
-    });
-
-    it('should return empty string if no tags found', async () => {
-      const result = await getLatestTag(undefined, gitWithTags([]));
-
-      expect(result).toBe('');
-    });
-
-    it('should log error and return empty string if listing tags fails', async () => {
-      const result = await getLatestTag(undefined, gitThatFailsListTagsWith('fatal: not a git repository'));
-
-      expect(result).toBe('');
-      expect(log).toHaveBeenCalledWith('Failed to get latest tag: fatal: not a git repository', 'error');
-    });
-
-    it('should sort multi-segment-prefixed tags by semver (not as 0.0.0)', async () => {
-      const result = await getLatestTag('release/v', gitWithTags(['release/v0.21.0', 'release/v0.22.0']));
-
-      expect(result).toBe('release/v0.22.0');
-    });
-
-    it('should ignore tags that are not reachable from HEAD', async () => {
-      const git = createFakeGit({ tags: ['v2.0.0', 'v1.0.0'], mergedTags: { HEAD: ['v1.0.0'] } });
-
-      const result = await getLatestTag('v', git);
-
-      expect(result).toBe('v1.0.0');
-    });
-
-    it('should ignore tags without the prefix and tags that are not semver', async () => {
-      const git = gitWithTags(['pkg@v9.0.0', 'v1.0.0', 'vnext', 'release-2.0.0']);
-
-      const result = await getLatestTag('v', git);
-
-      expect(result).toBe('v1.0.0');
-    });
-  });
-
-  describe('getLatestStableTag', () => {
-    it('should return the highest stable tag, skipping prereleases', async () => {
-      const git = gitWithTags(['v2.0.0-next.1', 'v1.1.0', 'v1.2.0', 'v1.0.0']);
-
-      const result = await getLatestStableTag('v', git);
-
-      expect(result).toBe('v1.2.0');
-    });
-
-    it('should return empty string when only prereleases exist', async () => {
-      const result = await getLatestStableTag('v', gitWithTags(['v1.0.0-rc.1']));
-
-      expect(result).toBe('');
-    });
-
-    it('should log error and return empty string if listing tags fails', async () => {
-      const result = await getLatestStableTag('v', gitThatFailsListTagsWith('fatal: not a git repository'));
-
-      expect(result).toBe('');
-      expect(log).toHaveBeenCalledWith('Failed to get latest stable tag: fatal: not a git repository', 'error');
-    });
-  });
-
-  describe('getLatestTagForPackage', () => {
-    it('should find tag in format packageName-versionPrefix+version', async () => {
-      const git = gitWithTags(['test-package-v1.0.0', 'test-package-v0.9.0', 'other-package-v1.2.0']);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('test-package-v1.0.0');
-      expect(log).toHaveBeenCalledWith(
-        'Looking for tags for package test-package with prefix v, packageSpecificTags: true',
-        'debug',
-      );
-    });
-
-    it('should find tag in format versionPrefix-packageName-version', async () => {
-      const git = gitWithTags(['vtest-package-1.0.0', 'vother-package-1.2.0']);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${prefix}${packageName}-${version}' },
-        git,
-      );
-
-      expect(result).toBe('vtest-package-1.0.0');
-      expect(log).toHaveBeenCalledWith('Retrieved 2 tags', 'debug');
-      expect(log).toHaveBeenCalledWith('Found 1 package tags using configured pattern', 'debug');
-      expect(log).toHaveBeenCalledWith('Using most recently created tag: vtest-package-1.0.0', 'debug');
-    });
-
-    it('should find tag in format packageName-version when no prefix is provided', async () => {
-      const git = gitWithTags(['test-package-1.0.0', 'test-package-0.9.0', 'other-package-1.2.0']);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        undefined,
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${version}' },
-        git,
-      );
-
-      expect(result).toBe('test-package-1.0.0');
-      expect(log).toHaveBeenCalledWith(
-        'Looking for tags for package test-package with prefix none, packageSpecificTags: true',
-        'debug',
-      );
-    });
-
-    it('should handle scoped package names', async () => {
-      const git = gitWithTags(['scope-test-package-v1.0.0', 'scope-other-package-v1.2.0']);
-
-      const result = await getLatestTagForPackage(
-        '@scope/test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('scope-test-package-v1.0.0');
-    });
-
-    it('should return empty string if no tags match packageName pattern', async () => {
-      const git = gitWithTags(['other-package-v1.0.0', 'another-package-v0.9.0']);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('');
-      expect(log).toHaveBeenCalledWith('No matching tags found for configured tag pattern', 'debug');
-      expect(log).toHaveBeenCalledWith('Available tags: other-package-v1.0.0, another-package-v0.9.0', 'debug');
-    });
-
-    it('should return empty string if no tags are found at all', async () => {
-      const git = gitWithTags([]);
-
-      const result = await getLatestTagForPackage('test-package', 'v', { packageSpecificTags: true }, git);
-
-      expect(result).toBe('');
-      expect(log).toHaveBeenCalledWith('Retrieved 0 tags', 'debug');
-      expect(log).toHaveBeenCalledWith('No tags available in the repository', 'debug');
-    });
-
-    it('should log error and return empty string if getting tags fails', async () => {
-      const git = gitThatFailsListTagsWith('No names found');
-
-      const result = await getLatestTagForPackage('test-package', 'v', { packageSpecificTags: true }, git);
-
-      expect(result).toBe('');
-    });
-
-    it('should return empty string when listing fails with a non-Error value', async () => {
-      const git = createFakeGit();
-      git.listTags = async () => {
-        throw 'String error';
-      };
-
-      const result = await getLatestTagForPackage('test-package', undefined, { packageSpecificTags: true }, git);
-
-      expect(result).toBe('');
-    });
-  });
-
-  describe('getLatestTagForPackage (chronological / creatordate ordering)', () => {
-    it('should return the most recently created package tag (first in list)', async () => {
-      const git = gitWithTags([
-        'test-package-v1.0.5',
-        'test-package-v1.2.0',
-        'test-package-v1.1.0',
-        'other-package-v2.0.0',
-      ]);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('test-package-v1.0.5');
-      expect(log).toHaveBeenCalledWith('Using most recently created tag: test-package-v1.0.5', 'debug');
-    });
-
-    it('should prefer a stable patch release created after a prerelease', async () => {
-      const git = gitWithTags(['test-package-v0.2.1', 'test-package-v0.3.0-next.4', 'test-package-v0.3.0-next.3']);
-
-      const result = await getLatestTagForPackage(
-        'test-package',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('test-package-v0.2.1');
-    });
-
-    it('should return the most recently created tag even with malformed versions', async () => {
-      const git = gitWithTags(['pkg-1.0.0', 'pkg-invalid-version', 'pkg-not-a-version']);
-
-      const result = await getLatestTagForPackage(
-        'pkg',
-        undefined,
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${version}' },
-        git,
-      );
-
-      expect(result).toBe('pkg-1.0.0');
-    });
-
-    it('should handle package names with special regex characters', async () => {
-      const git = gitWithTags([
-        'scope-package-with.dots-v1.0.0',
-        'scope-package-withplus-v2.0.0',
-        'scope-other-package-v1.5.0',
-      ]);
-
-      const result = await getLatestTagForPackage(
-        '@scope/package-with.dots',
-        'v',
-        { packageSpecificTags: true, tagTemplate: '${packageName}-${prefix}${version}' },
-        git,
-      );
-
-      expect(result).toBe('scope-package-with.dots-v1.0.0');
-    });
-  });
-
-  describe('getLatestTag semantic ordering', () => {
-    it('should return semantically latest tag when misordered chronologically', async () => {
-      const result = await getLatestTag('v', gitWithTags(['v1.0.5', 'v1.2.0', 'v1.1.0', 'v1.0.0']));
-
-      expect(result).toBe('v1.2.0');
-      expect(log).toHaveBeenCalledWith(
-        'Tag ordering differs: chronological latest is v1.0.5, semantic latest is v1.2.0',
-        'debug',
-      );
-      expect(log).toHaveBeenCalledWith('Using semantic latest (v1.2.0) to handle out-of-order tag creation', 'info');
-    });
-
-    it('should treat a stable release as higher than a prerelease', async () => {
-      const result = await getLatestTag('v', gitWithTags(['v1.0.0-rc.1', 'v1.0.0', 'v1.0.0-beta.2']));
-
-      expect(result).toBe('v1.0.0');
-    });
-
-    it('should handle invalid semver versions in sorting gracefully', async () => {
-      const git = gitWithTags(['v1.0.0-invalid-semver-', 'v1.2.0', 'invalid-tag-format', 'v1.1.0']);
-
-      const result = await getLatestTag('v', git);
-
-      expect(result).toBe('v1.2.0');
-    });
-
-    it('should handle double-digit version components', async () => {
-      const result = await getLatestTag('v', gitWithTags(['v10.0.0', 'v2.0.0', 'v1.10.0', 'v1.2.10']));
-
-      expect(result).toBe('v10.0.0');
-    });
-
-    it('should match tags against a non-v version prefix', async () => {
-      const result = await getLatestTag('release-', gitWithTags(['v3.0.0', 'release-1.0.0']));
-
-      expect(result).toBe('release-1.0.0');
-    });
-
-    it('should handle an undefined version prefix', async () => {
-      const result = await getLatestTag(undefined, gitWithTags(['v1.0.0', 'v2.0.0']));
-
-      expect(result).toBe('v2.0.0');
-    });
-
-    it('should not log an ordering difference when there is only one tag', async () => {
-      const result = await getLatestTag('v', gitWithTags(['v1.0.0']));
-
-      expect(result).toBe('v1.0.0');
-      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Tag ordering differs'), 'debug');
-    });
-  });
-
   describe('listPackageTags', () => {
     it('should return matching package tags newest-first and an empty list when none match', async () => {
       const git = gitWithTags(['pkg@v1.1.0', 'pkg@v1.0.0', 'other@v9.9.9']);
@@ -338,6 +40,48 @@ describe('tagsAndBranches', () => {
       const result = await listPackageTags('pkg', 'v', { packageSpecificTags: false }, git);
 
       expect(result).toEqual([]);
+    });
+
+    it.each([
+      [
+        '${packageName}-${prefix}${version}',
+        'test-package',
+        'v',
+        ['test-package-v1.0.0', 'other-package-v1.2.0'],
+        'test-package-v1.0.0',
+      ],
+      [
+        '${prefix}${packageName}-${version}',
+        'test-package',
+        'v',
+        ['vtest-package-1.0.0', 'vother-package-1.2.0'],
+        'vtest-package-1.0.0',
+      ],
+      [
+        '${packageName}-${version}',
+        'test-package',
+        undefined,
+        ['test-package-1.0.0', 'other-package-1.2.0'],
+        'test-package-1.0.0',
+      ],
+      [
+        '${packageName}-${prefix}${version}',
+        '@scope/test-package',
+        'v',
+        ['scope-test-package-v1.0.0', 'scope-other-package-v1.2.0'],
+        'scope-test-package-v1.0.0',
+      ],
+      [
+        '${packageName}-${prefix}${version}',
+        '@scope/package-with.dots',
+        'v',
+        ['scope-package-with.dots-v1.0.0', 'scope-package-withxdots-v2.0.0'],
+        'scope-package-with.dots-v1.0.0',
+      ],
+    ])('should match %s tags for %s', async (tagTemplate, name, prefix, tags, expected) => {
+      const result = await listPackageTags(name, prefix, { packageSpecificTags: true, tagTemplate }, gitWithTags(tags));
+
+      expect(result).toEqual([expected]);
     });
   });
 
@@ -365,24 +109,6 @@ describe('tagsAndBranches', () => {
 
       expect(result).toEqual([]);
       expect(log).toHaveBeenCalledWith('Failed to list global tags: boom', 'error');
-    });
-  });
-
-  describe('getLatestStableTagForPackage', () => {
-    it('should skip prerelease tags and return the most recent stable tag', async () => {
-      const git = gitWithTags(['pkg@v1.1.0-next.0', 'pkg@v1.0.0', 'pkg@v0.9.0']);
-
-      const result = await getLatestStableTagForPackage('pkg', 'v', { packageSpecificTags: true }, git);
-
-      expect(result).toBe('pkg@v1.0.0');
-    });
-
-    it('should return an empty string when only prerelease tags exist', async () => {
-      const git = gitWithTags(['pkg@v1.0.0-next.1', 'pkg@v1.0.0-next.0']);
-
-      const result = await getLatestStableTagForPackage('pkg', 'v', { packageSpecificTags: true }, git);
-
-      expect(result).toBe('');
     });
   });
 });

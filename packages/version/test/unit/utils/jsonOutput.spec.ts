@@ -295,7 +295,6 @@ describe('JSON Output Utilities', () => {
     });
     fresh.setSharedEntries([]);
     fresh.addTag('v1.0.0');
-    fresh.addBaselineTag('baseline-v1.0.0');
     fresh.setCommitMessage('chore: release');
     fresh.printJsonOutput();
 

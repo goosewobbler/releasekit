@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Package } from '@manypkg/get-packages';
@@ -95,18 +95,18 @@ describe('version record', () => {
       });
     });
 
-    it("should create the file when it doesn't exist", () => {
-      VersionRecord.open(root, 'head').saveReleases(new Map([['a', '1.1.0']]), packages(), false);
-
-      expect(JSON.parse(readFileSync(file(), 'utf-8'))).toEqual({
-        'packages/a': { name: 'a', version: '1.1.0', at: 'head' },
-      });
+    it("should fail naming releasekit init when the file doesn't exist", () => {
+      expect(() => VersionRecord.open(root, 'head')).toThrow(
+        'This project has no releasekit.versions.json. Run releasekit init',
+      );
     });
 
     it('should write nothing when nothing was released', () => {
+      writeFileSync(file(), '{}');
+
       VersionRecord.open(root, 'head').saveReleases(new Map(), packages(), false);
 
-      expect(existsSync(file())).toBe(false);
+      expect(readFileSync(file(), 'utf-8')).toBe('{}');
     });
 
     it("should remove an entry whose name another package's entry already holds, rather than move it", () => {
@@ -126,6 +126,8 @@ describe('version record', () => {
   });
 
   describe('current versions without an entry', () => {
+    beforeEach(() => writeFileSync(file(), '{}'));
+
     const manifests = (dir: string, files: Record<string, string>) => {
       mkdirSync(join(root, dir), { recursive: true });
       for (const [name, content] of Object.entries(files)) {

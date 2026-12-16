@@ -30,7 +30,6 @@ import { formatReleaseCommitMessage, type ReleasedPackage } from '../utils/commi
 import { resolveCommitScope } from '../utils/commitScope.js';
 import { formatTag, formatVersionPrefix } from '../utils/formatting.js';
 import {
-  addBaselineTag,
   addChangelogData,
   addTag,
   setAllPackageUpdateActions,
@@ -459,14 +458,12 @@ function tagFor(ctx: RunContext, name: string, packageSpecificTags: boolean): (v
 }
 
 function recordRelease(
-  ctx: RunContext,
   plan: PackagePlan,
   version: string,
   tagOf: (version: string) => string,
   /** Collected before any write, as reading the range can fail. */
   { entries, revisionRange, previousVersion, sharedPackageEntries }: PackageEntries,
 ): string {
-  const { config, formattedPrefix } = ctx;
   const name = plan.pkg.packageJson.name;
   const tag = tagOf(version);
   addTag(tag);
@@ -485,9 +482,6 @@ function recordRelease(
     ...(sharedPackageEntries ? { sharedPackageEntries } : {}),
   });
   setPackageUpdatePreviousVersion(name, previousVersion);
-  if (config.baselineTagTemplate) {
-    addBaselineTag(formatTag(version, formattedPrefix, name, config.baselineTagTemplate, false));
-  }
   return tag;
 }
 
@@ -511,7 +505,7 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   const tagOf = tagFor(ctx, name, !!config.packageSpecificTags);
   const entries = await collectEntries(ctx, plan, version, false, tagOf);
   bumpManifests(ctx, pkg, version);
-  const tag = recordRelease(ctx, plan, version, tagOf, entries);
+  const tag = recordRelease(plan, version, tagOf, entries);
   log(
     config.dryRun
       ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
@@ -648,7 +642,7 @@ async function versionGroup(
 
     bumpManifests(ctx, plan.pkg, version);
     setPackageUpdateGroup(name, group.name);
-    const tag = recordRelease(ctx, plan, version, tagOfs[i], entries[i]);
+    const tag = recordRelease(plan, version, tagOfs[i], entries[i]);
     released.push({ name, version });
     log(
       config.dryRun
@@ -675,7 +669,7 @@ async function releaseSyncGroup(
   // `paths` entries are confined to the workspace, so nothing a synced package versions lives outside it.
   const commitScope = [repoRoot];
 
-  // mainPkgPath/Name name the changelog and baseline tag and locate the repo URL; versionSourcePath/Name
+  // mainPkgPath/Name name the changelog and locate the repo URL; versionSourcePath/Name
   // name a root-only release's package-specific tag.
   let mainPkgPath = repoRoot;
   let mainPkgName: string | undefined;
@@ -854,12 +848,6 @@ async function releaseSyncGroup(
   for (const tag of tags) {
     addTag(tag);
   }
-  const baselineTag = config.baselineTagTemplate
-    ? formatTag(nextVersion, formattedPrefix, mainPkgName, config.baselineTagTemplate, false)
-    : undefined;
-  if (baselineTag) {
-    addBaselineTag(baselineTag);
-  }
   // Link per-package tags back to their update records so the publish pipeline
   // can push each tag immediately after that package publishes.
   if (perPackage) {
@@ -871,11 +859,8 @@ async function releaseSyncGroup(
   setAllPackageUpdateActions(action, reason);
   setAllPackageUpdatePreviousVersions(previousVersion);
 
-  const allTags = baselineTag ? [...tags, baselineTag] : tags;
   log(
-    dryRun
-      ? `Would create tags: ${allTags.join(', ')}`
-      : `Version ${nextVersion} prepared (tags: ${allTags.join(', ')})`,
+    dryRun ? `Would create tags: ${tags.join(', ')}` : `Version ${nextVersion} prepared (tags: ${tags.join(', ')})`,
     dryRun ? 'info' : 'success',
   );
   return { released: workspaceNames.map((name) => ({ name, version: nextVersion })), version: nextVersion };

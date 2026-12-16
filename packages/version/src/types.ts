@@ -86,10 +86,6 @@ export interface VersionConfigBase {
 
 export interface Config extends VersionConfigBase {
   tagTemplate: string;
-  /** Secondary tag for an internal "baseline" marker on the release commit that stays on the source
-   *  branch when a downstream step (e.g. an action-dist build) force-moves the `tagTemplate` tag off
-   *  it; version-bump and changelog logic read it instead. Same substitutions as `tagTemplate`. */
-  baselineTagTemplate?: string;
   packageSpecificTags?: boolean;
   preset: Preset;
   sync: boolean;
@@ -122,7 +118,6 @@ export interface Config extends VersionConfigBase {
   /** Runtime override (see VersionRunOptions.prereleaseScope), always set together with `isPrerelease`.
    *  Empty with `isPrerelease` set shifts every package. */
   prereleaseScope?: string[];
-  mismatchStrategy?: 'error' | 'warn' | 'ignore' | 'prefer-package' | 'prefer-git';
   allowFirstBump?: boolean;
   /** Pre-1.0 inferred-breaking bump policy. See docs/configuration.md#versionzeromajor. */
   zeroMajor?: 'spec' | 'strict';
@@ -142,7 +137,6 @@ export interface Config extends VersionConfigBase {
 export function toVersionConfig(config: VersionConfig = VersionConfigSchema.parse({})): Config {
   return {
     tagTemplate: resolveTagTemplate(config.tagTemplate, config.packageSpecificTags),
-    baselineTagTemplate: config.baselineTagTemplate,
     packageSpecificTags: config.packageSpecificTags,
     preset: config.preset,
     sync: config.sync,
@@ -155,7 +149,6 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
     skip: config.skip,
     includePrivate: config.includePrivate,
     commitMessage: config.commitMessage,
-    mismatchStrategy: config.mismatchStrategy,
     allowFirstBump: config.allowFirstBump,
     zeroMajor: config.zeroMajor,
     versionPrefix: config.versionPrefix,

@@ -14,14 +14,12 @@ import * as calculator from '../../../src/core/versionCalculator.js';
 import { VersionEngine } from '../../../src/core/versionEngine.js';
 import type { Workspace } from '../../../src/core/workspace.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
-import * as tagVerification from '../../../src/git/tagVerification.js';
 import type { Config } from '../../../src/types.js';
 import { enableJsonOutput, flushPendingWrites } from '../../../src/utils/jsonOutput.js';
 import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 import { workspaceOf } from '../../utils/workspace.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
-vi.mock('../../../src/git/tagVerification.js');
 vi.mock('../../../src/core/versionCalculator.js');
 vi.mock('../../../src/changelog/commitParser.js');
 vi.mock('../../../src/utils/logging.js');
@@ -149,9 +147,6 @@ describe('Cargo.lock sync on Cargo.toml bumps', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-    vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
-    vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
     vi.mocked(commitParser.readCommitRange).mockResolvedValue(rangeOf([]));
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);

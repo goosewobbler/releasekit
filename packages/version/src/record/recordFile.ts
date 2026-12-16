@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { Package } from '@manypkg/get-packages';
 import { isPrerelease, normalizeVersion, versionGt } from '@releasekit/core';
 import { createGitCli } from '@releasekit/git';
@@ -5,7 +6,6 @@ import type { Config, CurrentVersion } from '../types.js';
 import { writeVersionFile } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
 import { getVersionFromManifests } from '../utils/manifestHelpers.js';
-import { seedMissingEntries } from './seed.js';
 import {
   readVersionRecord,
   recordRelease,
@@ -28,8 +28,14 @@ export class VersionRecord {
     private entries: VersionRecordEntries,
   ) {}
 
-  /** Reads and validates the file if there is one. `at` is the commit the run computes its release at. */
+  /** Reads and validates the file, failing when there is none. `at` is the commit the run computes its release at. */
   static open(root: string, at: string): VersionRecord {
+    if (!fs.existsSync(versionRecordPath(root))) {
+      throw new Error(
+        `This project has no ${VERSION_RECORD_FILE}. Run releasekit init to write it, with an entry for each ` +
+          'package it finds a release tag for.',
+      );
+    }
     return new VersionRecord(root, at, readVersionRecord(root));
   }
 
@@ -85,20 +91,7 @@ export class VersionRecord {
     }
   }
 
-  /** Seeds each package without an entry from its release tags, returning the names seeded and those that can't be. */
-  async seed(
-    packages: Package[],
-    config: Config,
-  ): Promise<{ seeded: string[]; unseeded: Array<{ name: string; reason: string }> }> {
-    const { record, unseeded } = await seedMissingEntries(this.entries, packages, config, this.root);
-    const seeded = Object.keys(record)
-      .filter((key) => !this.entries[key])
-      .map((key) => record[key].name);
-    this.entries = record;
-    return { seeded, unseeded };
-  }
-
-  /** Its entries as they stand: seeded, reconciled and any edits this run. */
+  /** Its entries as they stand: reconciled and any edits this run. */
   snapshot(): VersionRecordEntries {
     return { ...this.entries };
   }
@@ -175,8 +168,8 @@ export class VersionRecord {
   }
 
   /**
-   * Records each released package and writes the file, creating it if it doesn't exist yet. A run that released
-   * nothing writes nothing, and a name that isn't a package, such as a monorepo's root manifest, gets no entry.
+   * Records each released package and writes the file. A run that released nothing writes nothing, and a name that
+   * isn't a package, such as a monorepo's root manifest, gets no entry.
    */
   saveReleases(released: ReadonlyMap<string, string>, packages: Package[], dryRun: boolean): void {
     const at = this.at;

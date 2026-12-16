@@ -61,7 +61,6 @@ EOF
     "packageSpecificTags": true,
     "tagTemplate": "${packageName}@v${version}",
     "prereleaseIdentifier": "next",
-    "mismatchStrategy": "prefer-package",
     "packages": ["packages/*"]
   },
   "ci": {

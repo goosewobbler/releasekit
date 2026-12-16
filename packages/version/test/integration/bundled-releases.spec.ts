@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolvePackageNotes, type VersionOutput } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runVersionJson } from '../utils/cli.js';
+import { adoptReleases, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit } from '../utils/git.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
 import { createWorkspaceRepo, writeVersionConfig } from '../utils/workspace.js';
@@ -41,10 +41,11 @@ function writePackage(name: string, version: string, spec: PackageSpec = {}) {
   );
 }
 
+/** With `recorded` null, the repo has no record yet, as before it adopts one with init. */
 function createRepo(
   packages: Record<string, PackageSpec>,
   config: Record<string, unknown>,
-  recorded = Object.keys(packages),
+  recorded: string[] | null = Object.keys(packages),
 ) {
   tagDay = 1;
   tempDir = createWorkspaceRepo('rk-bundled-', {
@@ -57,6 +58,9 @@ function createRepo(
   }
   execFileSync('git', ['add', '-A'], { cwd: tempDir });
   execFileSync('git', ['commit', '-qm', 'chore: set up packages'], { cwd: tempDir });
+  if (!recorded) {
+    return;
+  }
   // A repo that has adopted the version record: each `recorded` package's 1.0.0 release is at the setup commit.
   const at = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tempDir, encoding: 'utf8' }).trim();
   const record = Object.fromEntries(recorded.map((name) => [`packages/${name}`, { name, version: '1.0.0', at }]));
@@ -281,14 +285,15 @@ describe('bundled releases', { timeout: 15_000 }, () => {
     expect(bundled(runVersionJson(tempDir))).toEqual({});
   });
 
-  it("should bundle a dependency's last release from before the record on the first release after upgrading", () => {
-    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'] }, []);
+  it("should bundle a dependency's last release from before the record on the first release after init", () => {
+    createRepo({ app: { dependencies: ['lib'] }, lib: {} }, { primaryPackages: ['app'] }, null);
     tag('app', '1.0.0');
     change('lib', 'fix', 'fix lib');
     writePackage('lib', '1.1.0');
     execFileSync('git', ['commit', '-qam', 'chore: release lib v1.1.0'], { cwd: tempDir });
     tag('lib', '1.1.0');
     change('app', 'feat', 'add to app');
+    adoptReleases(tempDir);
 
     const output = runVersionJson(tempDir);
 

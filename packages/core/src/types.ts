@@ -78,14 +78,7 @@ export interface VersionOutput {
    */
   bundledReleases?: VersionBundledRelease[];
   commitMessage?: string;
-  /** Consumer-facing tags from `tagTemplate`. */
   tags: string[];
-  /**
-   * Internal baseline-marker tags from `baselineTagTemplate`, pushed alongside `tags` but never given a GitHub
-   * Release. They let later runs find the previous release on the source branch when the consumer-facing tag has
-   * been force-moved off it.
-   */
-  baselineTags?: string[];
   /**
    * Files the version step wrote that no update names, such as the `Cargo.toml` of a non-releasing crate that depends
    * on a releasing crate. Absent when there are none, and in older manifests.

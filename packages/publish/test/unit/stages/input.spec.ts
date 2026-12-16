@@ -115,7 +115,7 @@ describe('input stage', () => {
       expect(result.updates).toHaveLength(0);
     });
 
-    it('should keep per-package tags and baseline tags', async () => {
+    it('should keep per-package tags', async () => {
       const result = await parseInput(
         writeInput({
           dryRun: false,
@@ -125,12 +125,10 @@ describe('input stage', () => {
           ],
           changelogs: [],
           tags: ['pkg-a@v1.1.0', 'pkg-b@v2.0.0'],
-          baselineTags: ['release/pkg-a@v1.1.0', 'release/pkg-b@v2.0.0'],
         }),
       );
 
       expect(result.updates.map((u) => u.tag)).toEqual(['pkg-a@v1.1.0', 'pkg-b@v2.0.0']);
-      expect(result.baselineTags).toEqual(['release/pkg-a@v1.1.0', 'release/pkg-b@v2.0.0']);
     });
 
     it('should reject a non-string per-package tag', async () => {
@@ -186,7 +184,6 @@ describe('input stage', () => {
         sharedEntries: [{ ...entry, scope: 'ci' }],
         commitMessage: 'chore: release @scope/a@v2.0.0 [skip ci]',
         tags: ['@scope/a@v2.0.0'],
-        baselineTags: ['release/@scope/a@v2.0.0'],
       };
 
       await expect(parseInput(writeInput(output))).resolves.toStrictEqual(output);

@@ -241,13 +241,6 @@ export class VersionEngine {
       log(`Moving ${moved.join(', ')} to the new path in ${VERSION_RECORD_FILE}`, 'info');
     }
     await record.assertAncestors();
-    const { seeded, unseeded } = await record.seed(workspace.releasable, this.config);
-    if (seeded.length > 0) {
-      log(`Seeding ${VERSION_RECORD_FILE} from release tags: ${seeded.join(', ')}`, 'debug');
-    }
-    for (const { name, reason } of unseeded) {
-      log(`Not seeding ${name} in ${VERSION_RECORD_FILE} (${reason}), so it starts from its manifest`, 'debug');
-    }
     return record;
   }
 

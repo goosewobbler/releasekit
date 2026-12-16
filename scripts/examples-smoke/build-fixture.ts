@@ -178,13 +178,19 @@ function main(): void {
   // The shipped config, so the dry run hits the same code path a consumer would.
   cpSync(join(rootDir, 'examples', 'ci', scenarioId, scenario.config), join(outDir, 'releasekit.config.json'));
 
-  // Conventional-commit history & a baseline tag so the dry run computes a bump.
+  // Conventional-commit history & a release that init adopts, so the dry run computes a bump.
   git(outDir, 'init', '-q', '-b', 'main');
   git(outDir, 'config', 'user.email', 'smoke@example.com');
   git(outDir, 'config', 'user.name', 'Smoke Test');
   git(outDir, 'add', '-A');
   git(outDir, 'commit', '-q', '-m', 'chore: scaffold smoke fixture');
   git(outDir, 'tag', 'v1.0.0');
+  execFileSync(process.execPath, [join(rootDir, 'packages', 'release', 'dist', 'dispatcher.js'), 'init'], {
+    cwd: outDir,
+    stdio: 'inherit',
+  });
+  git(outDir, 'add', 'releasekit.versions.json');
+  git(outDir, 'commit', '-q', '-m', 'chore: adopt the version record');
   writeFileSync(join(outDir, 'FEATURE.md'), 'a releasable change\n');
   git(outDir, 'add', '-A');
   git(outDir, 'commit', '-q', '-m', 'feat: add a releasable change');

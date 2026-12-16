@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const VERSION_CLI = fileURLToPath(new URL('../../packages/version/dist/cli.js', import.meta.url));
 
@@ -77,6 +78,9 @@ describe.skipIf(!cargoAvailable())('Cargo.lock sync (real cargo)', () => {
         },
       }),
     );
+    if (!existsSync(join(repo, 'releasekit.versions.json'))) {
+      adoptReleases(repo, '${packageName}@v${version}');
+    }
     const bin = join(dir, 'bin');
     if (!existsSync(bin)) {
       mkdirSync(bin);

@@ -158,6 +158,13 @@ export class World {
     for (const tag of tags) {
       this.git(this.scratch, 'tag', '-a', tag, '-m', `Release ${tag}`);
     }
+    const at = this.git(this.scratch, 'rev-parse', 'HEAD');
+    const record = Object.fromEntries(
+      PACKAGES.map((pkg) => [`packages/${pkg}`, { name: pkg, version: INITIAL_VERSION, at }]),
+    );
+    write('releasekit.versions.json', `${JSON.stringify(record, null, 2)}\n`);
+    this.git(this.scratch, 'add', '-A');
+    this.git(this.scratch, 'commit', '-qm', 'chore: adopt the version record');
     this.git(this.scratch, 'remote', 'add', 'origin', this.origin);
     this.git(this.scratch, 'push', '-q', 'origin', 'main', '--tags');
   }

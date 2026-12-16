@@ -13,7 +13,7 @@ export interface RecordedRelease {
 /**
  * Each package's releases by version, keyed as the record keys them, from every committed version of the record in
  * `HEAD`'s history and then `latest`, the run's own record. Of a package's releases from before the record, only the
- * last one seeding recorded is in it.
+ * last one init recorded is in it.
  */
 export async function recordedReleases(
   root: string,

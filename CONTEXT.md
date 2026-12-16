@@ -13,7 +13,6 @@ Conflating these is the historical source of the `fix(version)` bug cluster (#33
 ## Tags
 
 - **Consumer tag** — user-facing release tag from `tagTemplate` (e.g. `v1.2.3`); drives GitHub Releases.
-- **Baseline (marker) tag** — internal tag from `baselineTagTemplate` (e.g. `release/v1.2.3`); stays on branch history to seed the record when the consumer tag is force-moved off it.
 
 ## Release taxonomy (feature: grouped / prerequisite releases)
 

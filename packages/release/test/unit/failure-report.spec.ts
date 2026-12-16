@@ -360,13 +360,12 @@ describe('renderFailureReport', () => {
       );
     });
 
-    it("should restore the published package's tag and the baseline tag when the first per-package tag push fails", () => {
+    it("should restore only the published package's tag when the first per-package tag push fails", () => {
       const tagged = versionOutputFor([
         { name: '@scope/a', version: '1.0.0' },
         { name: '@scope/b', version: '1.0.0' },
       ]);
       tagged.updates = tagged.updates.map((u) => ({ ...u, tag: `${u.packageName}@v${u.newVersion}` }));
-      tagged.baselineTags = ['v1.0.0'];
       const body = renderFailureReport({
         versionOutput: tagged,
         publishOutput: {
@@ -384,14 +383,7 @@ describe('renderFailureReport', () => {
         recovery: { mode: 'direct' },
       });
       expect(body).toContain('Roll forward with the next release. It bumps past this release');
-      expect(body).toContain(
-        [
-          'git tag @scope/a@v1.0.0 abc1234',
-          'git tag v1.0.0 abc1234',
-          'git push origin @scope/a@v1.0.0',
-          'git push origin v1.0.0',
-        ].join('\n'),
-      );
+      expect(body).toContain(['git tag @scope/a@v1.0.0 abc1234', 'git push origin @scope/a@v1.0.0'].join('\n'));
       expect(body).not.toContain('@scope/b@v1.0.0');
       expect(body).not.toContain('Re-run failed jobs');
     });

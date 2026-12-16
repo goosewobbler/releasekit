@@ -76,11 +76,6 @@
           "pattern": "\\$\\{version\\}$",
           "description": "Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'; packages that share it get the same tags). Example: \"${packageName}-${prefix}${version}\" produces \"scope-pkg-v1.2.3\". Defaults to \"${packageName}@${prefix}${version}\" with packageSpecificTags, otherwise \"${prefix}${version}\"."
         },
-        "baselineTagTemplate": {
-          "type": "string",
-          "pattern": "\\$\\{version\\}$",
-          "description": "Optional secondary tag template for an internal 'baseline' marker that records the release commit on the source branch. Use this when tagTemplate resolves to a tag that gets force-moved off the source branch by a downstream step (e.g. a GitHub Action distributing built artifacts at the version tag) — the baseline tag stays on the release commit so future version-bump and changelog calculations can still find the previous release. Must end with ${version} so the baseline prefix can be derived. Supports the same variables as tagTemplate. Example: \"release/${prefix}${version}\" produces \"release/v1.2.3\"."
-        },
         "packageSpecificTags": {
           "type": "boolean",
           "default": false,
@@ -186,18 +181,6 @@
           "type": "string",
           "description": "Template for the release commit message. Supports ${version} (the first released version) and ${packageName} (the released packages). Default: 'chore: release ${packageName} v${version}' in sync mode; otherwise 'chore: release' followed by each released package and version."
         },
-        "mismatchStrategy": {
-          "type": "string",
-          "enum": [
-            "error",
-            "warn",
-            "ignore",
-            "prefer-package",
-            "prefer-git"
-          ],
-          "default": "warn",
-          "description": "How to handle version mismatches"
-        },
         "versionPrefix": {
           "type": "string",
           "default": "v",
@@ -210,7 +193,7 @@
         "allowFirstBump": {
           "type": "boolean",
           "default": false,
-          "description": "Acknowledge applying a bump on a first release with an already-stable manifest. On a first release (no prior tag), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, which can silently overshoot the staged first version. By default this is flagged per `mismatchStrategy` (warn, or abort under \"error\"); set true (or pass --allow-first-bump) to apply the bump silently — legitimate when importing a package with prior external version history."
+          "description": "Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history."
         },
         "zeroMajor": {
           "type": "string",

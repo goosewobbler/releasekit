@@ -258,11 +258,8 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
     return;
   }
 
-  // Baseline tags are pushed alongside consumer tags but are an internal source-branch marker, not a release
-  // point. ctx.input.tags covers callers that bypass the git-commit stage and don't populate output.git.tags.
-  const baselineSet = new Set(ctx.input.baselineTags ?? []);
-  const candidateTags = output.git.tags.length > 0 ? output.git.tags : ctx.input.tags;
-  const tags = candidateTags.filter((tag) => !baselineSet.has(tag));
+  // ctx.input.tags covers callers that bypass the git-commit stage and don't populate output.git.tags.
+  const tags = output.git.tags.length > 0 ? output.git.tags : ctx.input.tags;
 
   if (tags.length === 0) {
     info('No tags available for GitHub release');

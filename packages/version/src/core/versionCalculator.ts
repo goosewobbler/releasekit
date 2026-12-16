@@ -66,9 +66,8 @@ export function applyOverrideScope(
 
 /**
  * On a first release with an already-stable manifest, `--stable --bump <type>` applies the bump
- * (1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version. The version is left
- * unchanged - a bump is sometimes legitimate (importing a package with prior external history) - so
- * this only surfaces it per `mismatchStrategy`.
+ * (1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version. A bump is sometimes
+ * legitimate (importing a package with prior external history), so `allowFirstBump` lets it through.
  */
 function guardFirstReleaseBump(config: Config, name: string | undefined, currentVer: string, type: ReleaseType): void {
   if (config.allowFirstBump) {
@@ -76,17 +75,12 @@ function guardFirstReleaseBump(config: Config, name: string | undefined, current
   }
   const pkg = name || 'package';
   const bumped = bumpVersion(currentVer, type);
-  const message =
-    `${pkg} has no prior release and a stable manifest (${currentVer}); --bump ${type} will publish ${bumped}, not ${currentVer}. ` +
-    `To release ${currentVer}, stage the manifest at a prerelease (e.g. ${currentVer}-next.0, which graduates), ` +
-    `or set version.allowFirstBump (or pass --allow-first-bump) to apply the bump.`;
-  if ((config.mismatchStrategy ?? 'warn') === 'error') {
-    throw new Error(`First-release version overshoot: ${message}`);
-  }
-  if (config.mismatchStrategy === 'ignore') {
-    return;
-  }
-  log(message, 'warning');
+  throw new Error(
+    `First-release version overshoot: ${pkg} has no prior release and a stable manifest (${currentVer}); ` +
+      `--bump ${type} would publish ${bumped}, not ${currentVer}. To release ${currentVer}, stage the manifest at a ` +
+      `prerelease (e.g. ${currentVer}-next.0, which graduates), or set version.allowFirstBump (or pass ` +
+      `--allow-first-bump) to apply the bump.`,
+  );
 }
 
 export async function calculateVersion(config: Config, options: VersionOptions): Promise<string> {

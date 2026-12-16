@@ -33,7 +33,6 @@ describe('Config', () => {
       expect(config).toMatchObject({
         tagTemplate: '${' + 'prefix}${' + 'version}',
         versionPrefix: 'v',
-        mismatchStrategy: 'warn',
         sync: true,
         packages: [],
         preset: 'conventionalcommits',

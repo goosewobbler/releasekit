@@ -114,7 +114,7 @@ Run the full release pipeline: version, changelog, publish, git, and GitHub Rele
 | `-b, --bump <type>` | `patch` \| `minor` \| `major` \| `prerelease` | auto | Force bump type |
 | `-p, --prerelease [identifier]` | boolean \| string | - | Create prerelease version |
 | `--stable` | boolean | `false` | Graduate prerelease packages to stable without bumping |
-| `--allow-first-bump` | boolean | `false` | Acknowledge applying a bump on a first release with an already-stable manifest (silences the overshoot warning; see [`version.allowFirstBump`](./configuration.md#version)) |
+| `--allow-first-bump` | boolean | `false` | Apply a bump on a first release with an already-stable manifest, which otherwise fails the run (see [`version.allowFirstBump`](./configuration.md#version)) |
 | `-s, --sync` | boolean | `false` | Use synchronized versioning across all packages |
 | `-t, --target <packages>` | string | merged PR's `scope:*` label, else all | Target specific packages (comma-separated) |
 | `--include-prerequisites` | boolean | `false` | Also release the changed internal dependencies of `--target` packages (and the rest of their groups) |
@@ -334,7 +334,7 @@ Version a package or packages based on configuration and conventional commits. A
 | `-b, --bump <type>` | `patch` \| `minor` \| `major` \| `prerelease` | auto | Specify bump type |
 | `-p, --prerelease [identifier]` | boolean \| string | - | Create prerelease version |
 | `--stable` | boolean | `false` | Graduate prerelease packages to stable without bumping |
-| `--allow-first-bump` | boolean | `false` | Acknowledge applying a bump on a first release with an already-stable manifest (silences the overshoot warning; see [`version.allowFirstBump`](./configuration.md#version)) |
+| `--allow-first-bump` | boolean | `false` | Apply a bump on a first release with an already-stable manifest, which otherwise fails the run (see [`version.allowFirstBump`](./configuration.md#version)) |
 | `-s, --sync` | boolean | config | Use synchronized versioning across all packages |
 | `-j, --json` | boolean | `false` | Output results as JSON |
 | `--output <path>` | string | stdout | Write the JSON result to a file instead of stdout |
@@ -350,7 +350,7 @@ releasekit version --json --dry-run
 
 ### Version record
 
-Releases record each package's version in `releasekit.versions.json` at the project root, keyed by package path, in the release commit. An entry holds its `version` and `at`, the commit the release was computed from, and a prerelease entry also holds its last stable release. A package without an entry is seeded from its last release tag, with `at` the commit the tag points to, so the first release after upgrading writes a full record. A package with no tag gets no entry.
+Releases record each package's version in `releasekit.versions.json` at the project root, keyed by package path, in the release commit. An entry holds its `version` and `at`, the commit the release was computed from, and a prerelease entry also holds its last stable release. A package without an entry starts from its manifest. The version step fails in a project without the file; [`releasekit init`](#releasekit-init) writes it.
 
 ```json
 {
