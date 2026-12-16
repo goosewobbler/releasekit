@@ -2,14 +2,10 @@ import type { Package } from '@manypkg/get-packages';
 import { sanitizePackageName } from '@releasekit/core';
 
 export interface TagShape {
-  /** The template the shape came from. */
   label: string;
-  /** The package's tags, with `${version}` in place of the version. */
+  /** The package's tag, with `${version}` in place of the version. */
   template(pkg: Package): string;
-  /**
-   * Every package reads the same tags, so a package a release didn't bump keeps an older tag's version, as in lerna's
-   * fixed mode.
-   */
+  /** Every package reads the same tags. */
   shared: boolean;
 }
 
@@ -19,7 +15,7 @@ function unscoped(name: string): string {
   return name.replace(/^@[^/]+\//, '');
 }
 
-/** `tagTemplate`'s syntax, with the package-name variables `tagTemplate` takes. */
+/** A shape in `tagTemplate`'s syntax. */
 export function templateShape(template: string, versionPrefix: string): TagShape {
   if (!template.includes(VERSION)) {
     throw new Error(`The tag template "${template}" has no \${version}.`);

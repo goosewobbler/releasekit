@@ -26,13 +26,13 @@ export interface LoadOptions {
 
 const CONFIG_FILES = ['releasekit.config.json', 'releasekit.config.jsonc'] as const;
 
-/** The config file `loadConfig` reads in `cwd`, `undefined` where there is none. */
+/** The config file `loadConfig` reads in `cwd`. */
 export function findConfigFile(cwd: string): string | undefined {
   return CONFIG_FILES.map((file) => path.join(cwd, file)).find((candidate) => fs.existsSync(candidate));
 }
 
 function resolveConfigPath(cwd: string): string {
-  // The primary path where there's none, so loadConfigFile's not-found handling applies.
+  // Falls back to the primary path so loadConfigFile's not-found handling applies.
   return findConfigFile(cwd) ?? path.join(cwd, CONFIG_FILES[0]);
 }
 

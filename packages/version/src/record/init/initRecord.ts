@@ -21,12 +21,12 @@ import { searchShapes, type TagShape, templateShape } from './presets.js';
 
 export interface InitRecordOptions {
   cwd?: string;
-  /** `tagTemplate`'s syntax; overrides detection. */
+  /** In `tagTemplate`'s syntax; overrides the tag search. */
   tagTemplate?: string;
 }
 
 export interface InitRecordResult {
-  /** The template the tags were read with, none where no shape matched the repo's tags. */
+  /** The template the tags were read with. */
   source?: string;
   written: Array<{ name: string; version: string; tag: string }>;
   skipped: Array<{ name: string; reason: string }>;
@@ -41,7 +41,7 @@ type Found = { entry: VersionRecordEntry; tag: string } | { reason: string };
 
 const READ_BATCH = 16;
 
-/** `0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`. */
+/** A version that marks no release, such as semantic-release's `0.0.0-development`. */
 function isPlaceholder(version: string): boolean {
   return version === '0.0.0' || version.startsWith('0.0.0-');
 }
@@ -94,7 +94,7 @@ class TagReader {
     return packages.some((pkg) => releasesOf(this.tags, shape.template(pkg)).length > 0);
   }
 
-  /** `manifest` picks the package's release from a shared shape's tags, where a release didn't bump every package. */
+  /** With a shared shape, `manifest` picks the package's release, since a release may not have bumped every package. */
   async find(shape: TagShape, pkg: Package, manifest: string | undefined): Promise<Found> {
     const name = pkg.packageJson.name;
     const releases = releasesOf(this.tags, shape.template(pkg));
@@ -148,7 +148,7 @@ async function chooseShape(
   throw new Error(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
 }
 
-/** A package's manifest version, none where it has none or a placeholder. */
+/** A package's manifest version, unless it's missing or a placeholder. */
 function manifestVersion(pkg: Package, config: Config): string | undefined {
   const { version } = getVersionFromManifests(pkg.dir, config);
   return version && !isPlaceholder(version) ? version : undefined;
@@ -160,14 +160,14 @@ function disagreement(pkg: Package, version: string, config: Config): string | u
   if (!committed) {
     return undefined;
   }
-  // Normalizing drops build metadata, so both sides are normalized.
+  // normalizeVersion drops build metadata, so it applies to both sides.
   const normalized = normalizeVersion(committed) ?? committed;
   return !isPlaceholder(normalized) && normalized !== (normalizeVersion(version) ?? version) ? committed : undefined;
 }
 
 /**
- * Writes `releasekit.versions.json` from the repo's release tags: an entry for each versionable package that has
- * none, from its highest tag reachable from `HEAD`. Existing entries are left alone.
+ * Writes `releasekit.versions.json` from the repo's release tags, adding an entry for each versionable package that
+ * has none, from its highest tag reachable from `HEAD`.
  */
 export async function initVersionRecord(options: InitRecordOptions): Promise<InitRecordResult> {
   const config = loadConfig({ cwd: options.cwd });
@@ -184,7 +184,7 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   // A lone package's manifest is often stale, as semantic-release leaves it, so it doesn't pick an older tag.
   const ownVersion = (pkg: Package) => (packages.length > 1 ? manifestVersion(pkg, config) : undefined);
   const reader = await TagReader.open(root);
-  // Only the packages it writes choose the shape, so recorded ones whose tags changed shape don't stop a re-run.
+  // Only the packages init writes choose the shape, so recorded ones whose tags changed shape don't stop a re-run.
   const shape =
     missing.length > 0 ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion) : undefined;
   let noShape = 'the repo has no release tags';
