@@ -46,7 +46,6 @@ export function templateShape(template: string, versionPrefix: string): TagShape
 export function searchShapes(): TagShape[] {
   return [
     `\${fullPackageName}@\${version}`,
-    `\${fullPackageName}@v\${version}`,
     `\${unscopedPackageName}-v\${version}`,
     `\${packageName}@v\${version}`,
     `v\${version}`,

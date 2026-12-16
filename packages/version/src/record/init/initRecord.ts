@@ -129,8 +129,7 @@ async function chooseShape(
   if (candidates.length <= 1) {
     return candidates[0];
   }
-  // Shapes that read the same tags, such as `${fullPackageName}@v${version}` and `${packageName}@v${version}` for
-  // unscoped packages, don't conflict.
+  // Shapes that give the same entries don't conflict.
   const results: string[] = [];
   for (const shape of candidates) {
     const found: Found[] = [];
