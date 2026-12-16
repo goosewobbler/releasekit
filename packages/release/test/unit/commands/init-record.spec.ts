@@ -157,6 +157,25 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     });
   });
 
+  it("should give a package lerna's fixed mode didn't bump the tag of its own version", async () => {
+    write('lerna.json', { version: '1.4.0' });
+    monorepo([
+      { dir: 'packages/a', name: 'a', version: '1.3.0' },
+      { dir: 'packages/b', name: 'b', version: '1.3.0' },
+    ]);
+    const old = commit('chore: release', 'v1.3.0');
+    setVersions([{ dir: 'packages/a', name: 'a', version: '1.4.0' }]);
+    const at = commit('chore: release', 'v1.4.0');
+
+    await init();
+
+    expect(record()).toEqual({
+      'packages/a': { name: 'a', version: '1.4.0', at },
+      'packages/b': { name: 'b', version: '1.3.0', at: old },
+    });
+    expect(printed()).toContain('b: 1.3.0 (v1.3.0)');
+  });
+
   it("should read release-it's tagName", async () => {
     write('.release-it.json', { git: { tagName: `release/\${version}` } });
     write('package.json', { name: 'solo', version: '1.0.1' });

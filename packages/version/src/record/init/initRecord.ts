@@ -49,6 +49,10 @@ function isPlaceholder(version: string): boolean {
   return version === '0.0.0' || version.startsWith('0.0.0-');
 }
 
+function sameVersion(a: string, b: string): boolean {
+  return (normalizeVersion(a) ?? a) === (normalizeVersion(b) ?? b);
+}
+
 /** The versions in the tags that fill one of `templates`, highest first. */
 function releasesOf(tags: string[], templates: string[]): Release[] {
   const releases: Release[] = [];
@@ -98,20 +102,23 @@ class TagReader {
     });
   }
 
-  async find(shape: TagShape, pkg: Package): Promise<Found> {
+  /** `manifest` is the package's manifest version, which picks its release from a shared shape's tags. */
+  async find(shape: TagShape, pkg: Package, manifest: string | undefined): Promise<Found> {
     const name = pkg.packageJson.name;
     const tags = shape.tags(pkg);
     if ('reason' in tags) {
       return tags;
     }
     const releases = releasesOf(this.tags, tags.templates);
-    const latest = releases[0];
+    const own = shape.shared && manifest ? releases.findIndex((release) => sameVersion(release.version, manifest)) : -1;
+    const index = Math.max(own, 0);
+    const latest = releases[index];
     if (!latest) {
       return { reason: 'it has no release tag reachable from HEAD' };
     }
     const entry: VersionRecordEntry = { name, version: latest.version, at: await this.commit(latest.tag) };
     const stable = isPrerelease(latest.version)
-      ? releases.find((release) => !isPrerelease(release.version))
+      ? releases.slice(index + 1).find((release) => !isPrerelease(release.version))
       : undefined;
     if (stable) {
       entry.lastStable = { version: stable.version, at: await this.commit(stable.tag) };
@@ -147,7 +154,10 @@ async function chooseShape(
     const found: Found[] = [];
     // Each find can spawn git, so a big monorepo reads in batches.
     for (let i = 0; i < packages.length; i += READ_BATCH) {
-      found.push(...(await Promise.all(packages.slice(i, i + READ_BATCH).map((pkg) => reader.find(shape, pkg)))));
+      const batch = packages.slice(i, i + READ_BATCH);
+      found.push(
+        ...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, manifestVersion(pkg, context.config))))),
+      );
     }
     results.push(JSON.stringify(found));
   }
@@ -173,6 +183,12 @@ function readReleasePleaseManifest(root: string): Record<string, unknown> | unde
     // release-please can't run from a manifest that doesn't parse, so there's nothing to check the tags against.
     return undefined;
   }
+}
+
+/** A package's manifest version, none where it has none or a placeholder. */
+function manifestVersion(pkg: Package, config: Config): string | undefined {
+  const { version } = getVersionFromManifests(pkg.dir, config);
+  return version && !isPlaceholder(version) ? version : undefined;
 }
 
 /** Where a package's committed version disagrees with `version`, which file has which version. */
@@ -220,7 +236,7 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   const result: InitRecordResult = { source: shape?.label, written: [], skipped: [] };
   for (const pkg of missing) {
     const name = pkg.packageJson.name;
-    const found: Found = shape ? await reader.find(shape, pkg) : { reason: noShape };
+    const found: Found = shape ? await reader.find(shape, pkg, manifestVersion(pkg, config)) : { reason: noShape };
     if ('reason' in found) {
       result.skipped.push({ name, reason: found.reason });
       continue;

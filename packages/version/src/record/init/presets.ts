@@ -16,6 +16,11 @@ export interface TagShape {
   tags(pkg: Package): PackageTags;
   /** False where the tool's config couldn't be read, so its default is used only if the repo's tags match it. */
   confirmed: boolean;
+  /**
+   * Every package reads the same tags, so a package a release didn't bump keeps an older tag's version, as in lerna's
+   * fixed mode.
+   */
+  shared: boolean;
 }
 
 const VERSION = `\${version}`;
@@ -38,6 +43,7 @@ export function templateShape(label: string, template: string, versionPrefix: st
   return {
     label,
     confirmed: true,
+    shared: !/\$\{(?:packageName|fullPackageName|unscopedPackageName)\}/.test(template),
     tags: (pkg) => {
       const name = pkg.packageJson.name;
       return {
@@ -54,7 +60,7 @@ export function templateShape(label: string, template: string, versionPrefix: st
 }
 
 function fixedShape(label: string, templates: string[], confirmed = true): TagShape {
-  return { label, confirmed, tags: () => ({ templates }) };
+  return { label, confirmed, shared: true, tags: () => ({ templates }) };
 }
 
 /** A config file's contents, `undefined` for one that can't be read without running it or doesn't parse. */
@@ -192,6 +198,7 @@ function releasePlease(root: string): TagShape {
   return {
     label: 'release-please',
     confirmed: read !== undefined,
+    shared: false,
     tags: (pkg) => {
       const key = versionRecordKey(root, pkg.dir);
       if (!(key in packages)) {
