@@ -295,18 +295,30 @@ releasekit labels sync --check   # CI guard: non-zero exit if labels are missing
 
 ## `releasekit init`
 
-Create a default `releasekit.config.json`. Detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. After writing the config it prints a next-steps checklist (run `labels sync`, do a `--dry-run`, link the CI guide).
+Create a default `releasekit.config.json`, then write `releasekit.versions.json` from the repo's release tags. Review both before the first release, and commit `releasekit.versions.json` on its own: a commit that changes it doesn't count towards a release.
+
+The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it after the record step has read it, or before, if it doesn't load.
+
+The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none and leaves existing entries alone, so re-running `init` adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, plus its last stable release when that tag is a prerelease. It needs the full history and tags, so it refuses a shallow clone.
+
+The tags' shape comes from `--tag-template`, or else from the default shapes of changesets, lerna, release-it, semantic-release, release-please and ReleaseKit: `@scope/pkg@1.2.3`, `pkg-v1.2.3`, `scope-pkg@v1.2.3`, `v1.2.3` and `1.2.3`. Pass `--tag-template` for tags in a custom format, such as one set in a tool's config, in none of these shapes, or in two of them that give different versions.
+
+Repo-wide tags, such as `v1.2.3`, cover every package. In a monorepo, each package takes the highest one matching its manifest version, so a package that lerna's fixed mode didn't bump keeps its older version. A package is left out, and starts from its manifest, when it has no tag or when its manifest has a different version. A placeholder manifest version (`0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`) takes the tag's. `init` lists each entry it wrote with its tag, and each package it left out with the reason. A repo with no release tags gets `{}`.
+
+The config `init` writes uses ReleaseKit's default tags, so the first release starts a new tag series. To continue the repo's tags, set `version.tagTemplate` to the shape `init` reports, with `version.packageSpecificTags: true` if that shape includes a package name. `sync`, on by default, gives every package one version; set `version.sync: false` if the packages are versioned independently.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `-f, --force` | boolean | `false` | Overwrite existing config |
+| `--tag-template <template>` | string | — | The tags' shape, in `tagTemplate`'s syntax, such as `release/${unscopedPackageName}/${prefix}${version}` |
 | `--labels` | boolean | `false` | Also run `labels sync` to create the required GitHub labels (requires a GitHub token) |
 
 `init` stays a local generator: it never touches the remote unless `--labels` is passed (and even then it falls back to the printed instructions if no token is available).
 
 ```bash
 releasekit init
-releasekit init --labels   # also create the GitHub labels (needs GITHUB_TOKEN)
+releasekit init --tag-template 'release-${version}'  # tags in a shape no tool makes
+releasekit init --labels                             # also create the GitHub labels (needs GITHUB_TOKEN)
 ```
 
 ---

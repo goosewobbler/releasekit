@@ -10,6 +10,7 @@ export { buildWorkspaceGraph } from './core/workspaceGraph.js';
 export { BaseVersionError } from './errors/baseError.js';
 export { createVersionError, VersionErrorCode } from './errors/versionError.js';
 export { listGlobalTags, listPackageTags } from './git/tagsAndBranches.js';
+export { type InitRecordResult, initVersionRecord } from './record/init/initRecord.js';
 export type { Config, VersionConfigBase, VersionRunOptions } from './types.js';
 export { resolveCommitScope } from './utils/commitScope.js';
 export { globalTagPrefix } from './utils/formatting.js';
