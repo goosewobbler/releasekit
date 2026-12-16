@@ -131,6 +131,17 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     expect(printed()).toContain('b: 1.3.0 (v1.3.0)');
   });
 
+  it("should leave out a lone package whose manifest has an older release's version", async () => {
+    write('package.json', { name: 'solo', version: '1.0.0' });
+    commit('chore: release', 'v1.0.0');
+    commit('chore: release', 'v1.1.0');
+
+    await init();
+
+    expect(record()).toEqual({});
+    expect(printed()).toContain('its latest tag, v1.1.0, has 1.1.0, but its manifest has 1.0.0');
+  });
+
   it('should read bare version tags', async () => {
     write('package.json', { name: 'solo', version: '1.0.1' });
     const at = commit('chore: release', '1.0.1');

@@ -94,7 +94,7 @@ class TagReader {
     return packages.some((pkg) => releasesOf(this.tags, shape.template(pkg)).length > 0);
   }
 
-  /** `manifest` is the package's manifest version, which picks its release from a shared shape's tags. */
+  /** `manifest` picks the package's release from a shared shape's tags, where a release didn't bump every package. */
   async find(shape: TagShape, pkg: Package, manifest: string | undefined): Promise<Found> {
     const name = pkg.packageJson.name;
     const releases = releasesOf(this.tags, shape.template(pkg));
@@ -121,6 +121,7 @@ async function chooseShape(
   packages: Package[],
   config: Config,
   tagTemplate: string | undefined,
+  ownVersion: (pkg: Package) => string | undefined,
 ): Promise<TagShape | undefined> {
   if (tagTemplate) {
     return templateShape(tagTemplate, formatVersionPrefix(config.versionPrefix));
@@ -136,7 +137,7 @@ async function chooseShape(
     // Each find can spawn git, so a big monorepo reads in batches.
     for (let i = 0; i < packages.length; i += READ_BATCH) {
       const batch = packages.slice(i, i + READ_BATCH);
-      found.push(...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, manifestVersion(pkg, config))))));
+      found.push(...(await Promise.all(batch.map((pkg) => reader.find(shape, pkg, ownVersion(pkg))))));
     }
     results.push(JSON.stringify(found.map((result) => ('reason' in result ? result : result.entry))));
   }
@@ -180,8 +181,11 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   );
   const missing = packages.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]);
 
+  // A lone package's manifest is often stale, as semantic-release leaves it, so it doesn't pick an older tag.
+  const ownVersion = (pkg: Package) => (packages.length > 1 ? manifestVersion(pkg, config) : undefined);
   const reader = await TagReader.open(root);
-  const shape = missing.length > 0 ? await chooseShape(reader, packages, config, options.tagTemplate) : undefined;
+  const shape =
+    missing.length > 0 ? await chooseShape(reader, packages, config, options.tagTemplate, ownVersion) : undefined;
   const noShape =
     reader.tags.length > 0
       ? `none of the repo's tags, such as ${reader.tags.slice(0, 3).join(', ')}, has a shape init knows, so pass --tag-template to name it`
@@ -190,7 +194,7 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   const result: InitRecordResult = { source: shape?.label, written: [], skipped: [] };
   for (const pkg of missing) {
     const name = pkg.packageJson.name;
-    const found: Found = shape ? await reader.find(shape, pkg, manifestVersion(pkg, config)) : { reason: noShape };
+    const found: Found = shape ? await reader.find(shape, pkg, ownVersion(pkg)) : { reason: noShape };
     if ('reason' in found) {
       result.skipped.push({ name, reason: found.reason });
       continue;
