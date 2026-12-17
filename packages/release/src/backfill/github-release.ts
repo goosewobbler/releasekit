@@ -4,8 +4,7 @@ import { assertNotOption, NOTES_MARKER, warn, writeReleaseNotesFile } from '@rel
 export { NOTES_MARKER };
 
 export type UpdateDecision =
-  | { action: 'update' }
-  | { action: 'skip'; reason: 'no-release' | 'already-backfilled' | 'hand-edited' };
+  { action: 'update' } | { action: 'skip'; reason: 'no-release' | 'already-backfilled' | 'hand-edited' };
 
 /** A non-empty body without our marker is a suspected hand-edit, overwritten only with `force`. */
 export function decideReleaseUpdate(

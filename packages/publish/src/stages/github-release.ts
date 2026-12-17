@@ -276,6 +276,7 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
 
   const skipPackages = config.githubRelease.skipPackages ?? [];
   const syncTag = ctx.input.updates.length > 0 && ctx.input.updates.every((u) => !u.tag);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: matching the literal tag-template variable
   const unscopedNames = config.tagTemplate?.includes('${unscopedPackageName}') ?? false;
   const titlePackageNames = [
     ...new Set([...ctx.input.changelogs.map((c) => c.packageName), ...Object.keys(ctx.releaseNotes ?? {})]),
