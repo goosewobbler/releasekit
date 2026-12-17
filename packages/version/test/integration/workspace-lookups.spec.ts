@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -43,6 +44,15 @@ describe('loadWorkspace', () => {
       dart_core: join(repo, 'packages/dart_core'),
     });
     expect(versions).toEqual({ '@test/web': '0.1.0', engine: '2.0.0', dart_core: '3.0.0' });
+  });
+
+  it('should leave out the packages of a linked worktree inside the repo', () => {
+    const before = lookups(repo);
+    execFileSync('git', ['add', '-A'], { cwd: repo });
+    execFileSync('git', ['commit', '-q', '-m', 'add native packages'], { cwd: repo });
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', '.claude/worktrees/x'], { cwd: repo });
+
+    expect(lookups(repo)).toEqual(before);
   });
 
   it('should return the dependents of npm dependencies and Cargo path dependencies', async () => {

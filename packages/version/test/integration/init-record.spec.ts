@@ -317,4 +317,48 @@ describe('initVersionRecord', { timeout: 30_000 }, () => {
     expect(result.skipped).toEqual([{ name: 'c', reason: 'it has no release tag reachable from HEAD' }]);
     expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
   });
+
+  const crate = (name: string) => `[package]\nname = "${name}"\nversion = "1.0.0"\n`;
+  const pubspec = (name: string) => `name: ${name}\nversion: 1.0.0\n`;
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    [
+      'an npm workspace',
+      {
+        'package.json': { name: 'root', version: '0.0.0', private: true, workspaces: ['packages/*'] },
+        'package-lock.json': { lockfileVersion: 3 },
+        'packages/a/package.json': { name: 'a', version: '1.0.0' },
+      },
+      ['packages/a'],
+    ],
+    ['a single npm package', { 'package.json': { name: 'solo', version: '1.0.0' } }, ['.']],
+    [
+      'a pnpm workspace with a ** glob',
+      {
+        'package.json': { name: 'root', version: '0.0.0', private: true },
+        'pnpm-workspace.yaml': 'packages:\n  - "packages/**"\n',
+        'packages/a/package.json': { name: 'a', version: '1.0.0' },
+      },
+      ['packages/a'],
+    ],
+    [
+      'a Cargo workspace',
+      { 'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n', 'crates/a/Cargo.toml': crate('a') },
+      ['crates/a'],
+    ],
+    ['a single crate', { 'Cargo.toml': crate('solo') }, ['.']],
+    ['a crate with no root manifest', { 'crates/a/Cargo.toml': crate('a') }, ['crates/a']],
+    ['a single Dart package', { 'pubspec.yaml': pubspec('solo') }, ['.']],
+    ['a Dart package with no pnpm-workspace.yaml', { 'packages/a/pubspec.yaml': pubspec('a') }, ['packages/a']],
+  ])('should leave out a linked worktree inside %s', async (_case, files, keys) => {
+    for (const [file, content] of Object.entries(files)) {
+      write(file, content);
+    }
+    commit('chore: release', 'v1.0.0');
+    git(repo, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/x');
+
+    await init();
+
+    expect(Object.keys(record()).sort()).toEqual(keys);
+  });
 });
