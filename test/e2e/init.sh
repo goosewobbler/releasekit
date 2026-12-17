@@ -12,7 +12,7 @@ echo "=== E2E: Init Tests ==="
 
 cd "$SCRIPT_DIR"
 
-# run_cli writes the version record first, which is init's job here, and maps `releasekit` to releasekit-release.
+# Not run_cli: it writes the version record first, which is init's job here, and maps `releasekit` to releasekit-release.
 run_releasekit() {
   node "$(package_dist release)/dispatcher.js" "$@"
 }

@@ -32,7 +32,7 @@ export interface Evidence {
   tags: string[];
   /** The versions of the packages ReleaseKit versions: the record's, or the manifest's where it has no entry. */
   versions: Array<{ name: string; version: string }>;
-  /** Some of the private packages' tags in a per-package `shape`. */
+  /** Some of the private packages' tags in `shape`. */
   privateTags: string[];
   /** The private packages with no tags in that shape. */
   untaggedPrivate: string[];
@@ -114,11 +114,11 @@ export function adoptSettings(
   } else {
     result.newSeries = `ReleaseKit's tags end with their version and hold no other, which ${shape.label} doesn't`;
   }
-  // The record has entries for the private packages whatever the tags' shape, so the config versions them either way.
+  // The record has entries for the tagged private packages whatever the tags' shape, so the config must version them.
   if (privateTags.length > 0) {
     const evidence = `private packages' tags, such as ${privateTags.join(', ')}`;
     add({ key: 'includePrivate', value: true, evidence }, config.includePrivate ?? false);
-    // includePrivate takes in every private package, so the ones the tags don't show were released stay out.
+    // includePrivate takes in every private package, so skip the ones with no tags.
     if (untaggedPrivate.length > 0) {
       const skip = config.skip ?? [];
       add(

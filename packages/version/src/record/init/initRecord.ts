@@ -25,9 +25,9 @@ export interface InitRecordOptions {
   /** In `tagTemplate`'s syntax; overrides the tag search. */
   tagTemplate?: string;
   /**
-   * Read the project's config and write entries for the packages it versions, as when init keeps it. Otherwise read
-   * ReleaseKit's defaults, which the config init writes starts from, and also write entries for the private packages
-   * the tags show were released.
+   * Read the project's config and write entries only for the packages it versions, as for a config init keeps.
+   * Otherwise read ReleaseKit's defaults, as the config init writes does, and also write entries for the private
+   * packages that have tags.
    */
   followConfig?: boolean;
 }
@@ -107,7 +107,6 @@ class TagReader {
     return packages.some((pkg) => releasesOf(this.tags, shape.template(pkg)).length > 0);
   }
 
-  /** Up to two of the packages' latest tags in `shape`. */
   sample(shape: TagShape, packages: Package[]): string[] {
     const tags = packages.flatMap((pkg) => releasesOf(this.tags, shape.template(pkg)).slice(0, 1));
     return [...new Set(tags.map((release) => release.tag))].slice(0, 2);
@@ -228,8 +227,8 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     privates ??= privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
     return privates;
   };
-  // The settings need a shape even where the packages init writes have no tags, and where only private packages have
-  // them. No entry is read with it, so recorded packages whose tags changed shape don't stop init.
+  // The settings need a shape even where the packages init writes have no tags, or only private packages have them.
+  // A conflict here costs only the settings, so it doesn't stop init.
   let conflict: string | undefined;
   if (!shape) {
     try {
@@ -246,8 +245,7 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     }
   }
 
-  // A repo-wide shape tags every package alike, so it shows private packages were released only where no other
-  // package could have been.
+  // Repo-wide tags cover every package, so they show a private package's releases only where no public package exists.
   let privateTags: string[] = [];
   let untaggedPrivate: string[] = [];
   if (shape && (!shape.shared || packages.length === 0)) {

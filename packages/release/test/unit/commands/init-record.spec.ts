@@ -84,7 +84,6 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
   const config = () => JSON.parse(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8'));
   const printed = () => output.join('\n');
 
-  /** The next release's tags and previous tags, from a dry run of the version step. */
   async function nextRelease(): Promise<{ tags: string[]; previous: Array<string | undefined> }> {
     const result = join(root, 'result.json');
     await createReleaseCommand().parseAsync([

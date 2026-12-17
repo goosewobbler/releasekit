@@ -210,8 +210,8 @@ Optional guardrails mirror changesets' workflow:
 
 You can run ReleaseKit alongside the old tool for a few releases before fully switching over:
 
-- Use `version.tagTemplate` to give ReleaseKit a distinct tag prefix, so its tags don't clash
-  with the old tool's while both run: `init` keeps the old tool's tag format.
+- `init` keeps the old tool's tag format, so use `version.tagTemplate` to give ReleaseKit a
+  distinct tag prefix while both run, or their tags clash.
 - In a monorepo, use `--target` to point ReleaseKit at a subset of packages while the old
   tool continues to manage the rest.
 
@@ -228,8 +228,7 @@ ReleaseKit uses a template-based renderer (Handlebars/Liquid/EJS). Refer to the
 follows Keep a Changelog conventions.
 
 **"Tags now have a prefix I did not have before."**
-ReleaseKit's tags started a new series, because the repo had no tags in a shape `init` knows, or the tag settings
-`init` wrote were removed. Set `version.versionPrefix: ""` to strip the `v` prefix, or `"v"` to make it explicit. Use
+ReleaseKit's tags started a new series: `init` found no tags it could continue, or its tag settings were removed. Set `version.versionPrefix: ""` to strip the `v` prefix, or `"v"` to make it explicit. Use
 `version.tagTemplate` for a fully custom format (e.g. `${packageName}/${prefix}${version}` for
 monorepos).
 
