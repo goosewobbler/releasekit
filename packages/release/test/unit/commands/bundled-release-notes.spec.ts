@@ -29,7 +29,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     repo = join(root, 'repo');
     bin = join(root, 'bin');
     mkdirSync(bin);
-    // `gh` creates the GitHub releases: this one keeps each release's body as <bin>/<tag>.md.
+    // A fake `gh` that saves each GitHub release's body as <bin>/<tag>.md.
     writeFileSync(
       join(bin, 'gh'),
       [

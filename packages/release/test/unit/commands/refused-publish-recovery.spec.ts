@@ -66,7 +66,7 @@ describe('recovering from a refused standing-PR publish', { timeout: 30_000 }, (
     git(repo, 'config', 'user.email', 'test@example.com');
     git(repo, 'config', 'user.name', 'Test');
     git(repo, 'add', '-A');
-    // Tags sort by creation date, so the setup tags predate any a release would create.
+    // Tags sort by creation date, so the setup tags predate any tag a release creates.
     const date = '2020-01-01T00:00:00Z';
     execFileSync('git', ['commit', '-q', '-m', 'chore: init'], {
       cwd: repo,
@@ -131,7 +131,7 @@ describe('recovering from a refused standing-PR publish', { timeout: 30_000 }, (
     vi.spyOn(forge, 'listRecentlyClosedPullRequests').mockResolvedValue([
       { number: prNumber, mergedAt: new Date().toISOString() },
     ]);
-    // A writer's edit to the bot's manifest is a check the publish refuses on.
+    // The publish refuses a manifest that someone other than the bot edited last.
     const manifest = forge.comments.find((c) => c.body.startsWith(MANIFEST_MARKER));
     manifest?.editors.unshift({ login: 'writer', type: 'User' });
 
