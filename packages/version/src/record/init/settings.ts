@@ -3,15 +3,15 @@ import { formatVersionPrefix } from '../../utils/formatting.js';
 import type { TagShape } from './presets.js';
 
 export interface InitSetting {
-  key: 'versionPrefix' | 'tagTemplate' | 'packageSpecificTags' | 'sync' | 'includePrivate';
-  value: string | boolean;
+  key: 'versionPrefix' | 'tagTemplate' | 'packageSpecificTags' | 'sync' | 'includePrivate' | 'skip';
+  value: string | boolean | string[];
   /** What in the repo shows it, such as "tags such as @scope/a@1.2.0". */
   evidence: string;
 }
 
 export interface InitDifference extends InitSetting {
   /** For tagTemplate, the shape of the config's tags. */
-  configured: string | boolean;
+  configured: InitSetting['value'];
 }
 
 export interface InitSettings {
@@ -33,6 +33,8 @@ export interface Evidence {
   versions: Array<{ name: string; version: string }>;
   /** Some of the private packages' tags in a per-package `shape`. */
   privateTags: string[];
+  /** The private packages with no tags in that shape. */
+  untaggedPrivate: string[];
 }
 
 const VERSION = `\${version}`;
@@ -61,7 +63,10 @@ function tagSettings(pattern: string): Pick<InitSetting, 'key' | 'value'>[] | un
 }
 
 /** The settings that continue the repo's releases, from its tag shape and the record. */
-export function adoptSettings({ shape, tags, versions, privateTags }: Evidence, config: Config): InitSettings {
+export function adoptSettings(
+  { shape, tags, versions, privateTags, untaggedPrivate }: Evidence,
+  config: Config,
+): InitSettings {
   const result: InitSettings = { settings: [], differences: [], lockstep: false };
   if (!shape) {
     result.newSeries = 'the repo has no release tags in a shape init knows';
@@ -73,7 +78,7 @@ export function adoptSettings({ shape, tags, versions, privateTags }: Evidence, 
     result.newSeries = `ReleaseKit's tags end with the version, and ${shape.label} doesn't`;
     return result;
   }
-  const add = (setting: InitSetting, configured: string | boolean) => {
+  const add = (setting: InitSetting, configured: InitSetting['value']) => {
     result.settings.push(setting);
     if (configured !== setting.value) {
       result.differences.push({ ...setting, configured });
@@ -109,6 +114,14 @@ export function adoptSettings({ shape, tags, versions, privateTags }: Evidence, 
   if (privateTags.length > 0) {
     const evidence = `private packages' tags, such as ${privateTags.join(', ')}`;
     add({ key: 'includePrivate', value: true, evidence }, config.includePrivate ?? false);
+    // includePrivate takes in every private package, so the ones the tags don't show were released stay out.
+    if (untaggedPrivate.length > 0) {
+      const skip = config.skip ?? [];
+      add(
+        { key: 'skip', value: [...skip, ...untaggedPrivate], evidence: 'private packages with no release tag' },
+        skip,
+      );
+    }
   }
   return result;
 }

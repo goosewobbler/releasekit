@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { findConfigFile, loadConfig } from '@releasekit/config';
+import { findConfigFile } from '@releasekit/config';
 import { EXIT_CODES, error, info, success, warn } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
 import {
@@ -74,15 +74,6 @@ function reportDifferences(configPath: string, result: InitRecordResult): void {
   }
 }
 
-function loadError(configPath: string): string | undefined {
-  try {
-    loadConfig({ configPath });
-    return undefined;
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
-  }
-}
-
 function writeDefaultConfig(configPath: string, settings: InitSetting[] = []): void {
   let changelogMode: 'root' | 'packages' | 'both';
   try {
@@ -136,20 +127,10 @@ export function createInitCommand(): Command {
     .action(async (options) => {
       const existing = findConfigFile(process.cwd());
       const configPath = path.basename(existing ?? 'releasekit.config.json');
-      const unreadable = existing && options.force ? loadError(existing) : undefined;
-
-      if (unreadable) {
-        warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
-      }
-
       const keep = Boolean(existing && !options.force);
       let result: InitRecordResult | undefined;
       try {
-        result = await writeRecord({
-          tagTemplate: options.tagTemplate,
-          followConfig: keep,
-          ignoreConfig: Boolean(unreadable),
-        });
+        result = await writeRecord({ tagTemplate: options.tagTemplate, followConfig: keep });
       } catch (err) {
         if (BaseVersionError.isVersionError(err) && err.code === VersionErrorCode.PACKAGES_NOT_FOUND) {
           warn(`Not writing ${RECORD_FILE}: ${err.message}. Run init again once the project has a package.`);

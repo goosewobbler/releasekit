@@ -297,7 +297,7 @@ releasekit labels sync --check   # CI guard: non-zero exit if labels are missing
 
 Create a default `releasekit.config.json`, then write `releasekit.versions.json` from the repo's release tags. Review both before the first release, and commit `releasekit.versions.json` on its own: a commit that changes it doesn't count towards a release.
 
-The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it after the record step has read it. The record step ignores a config that doesn't load.
+The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it. The record step reads the config that will be in place: a kept config, or ReleaseKit's defaults for a config `init` writes.
 
 The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none and leaves existing entries alone, so re-running `init` adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, plus its last stable release when that tag is a prerelease. It needs the full history and tags, so it refuses a shallow clone.
 
@@ -315,7 +315,7 @@ The config `init` writes keeps the tags' shape, so the first release continues t
 | `@scope/pkg@1.2.3`, `pkg-v1.2.3`, or a `--tag-template` with a package name | `tagTemplate`, `packageSpecificTags: true` |
 | any other `--tag-template` | `tagTemplate` |
 
-With per-package tags, `init` also writes `sync: false` when the packages have more than one version (the record's, or the manifest's for a package without an entry), and `includePrivate: true` when a private package has tags, which gives that package an entry. When every package has one version, `sync` stays on and keeps the packages on one version; set `version.sync: false` to version them independently. Remove the tag settings to switch to ReleaseKit's tags, which start a new series, as they do in a repo with no tags in a known shape. `init` never changes an existing config: it reports where the config differs from what the tags and record show.
+With per-package tags, `init` also writes `sync: false` when the packages have more than one version (the record's, or the manifest's for a package without an entry), and `includePrivate: true` when a private package has tags, which gives that package an entry. `includePrivate` takes in every private package, so `skip` then lists the private packages that have no tags. When every package has one version, `sync` stays on and keeps the packages on one version; set `version.sync: false` to version them independently. Remove the tag settings to switch to ReleaseKit's tags, which start a new series, as they do in a repo with no tags in a known shape. `init` never changes an existing config: it reports where the config differs from what the tags and record show.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

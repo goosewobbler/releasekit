@@ -193,9 +193,10 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     expect(printed()).toContain('Every package has the same version, and sync keeps them on one');
   });
 
-  it('should include private packages that have per-package tags', async () => {
+  it('should include private packages that have per-package tags, and skip the ones that have none', async () => {
     monorepo([{ dir: 'packages/a', name: '@scope/a' }]);
     write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
+    write('packages/docs/package.json', { name: 'docs', version: '0.0.0', private: true });
     const at = commit('chore: release', '@scope/a@1.0.0', 'app@0.4.0');
 
     await init();
@@ -205,12 +206,14 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
       packageSpecificTags: true,
       sync: false,
       includePrivate: true,
+      skip: ['docs'],
     });
     expect(record()).toEqual({
       'packages/a': { name: '@scope/a', version: '1.0.0', at },
       'packages/app': { name: 'app', version: '0.4.0', at },
     });
     expect(printed()).toContain("includePrivate: true, from private packages' tags, such as app@0.4.0");
+    expect(printed()).toContain('skip: ["docs"], from private packages with no release tag');
   });
 
   it('should write the tag settings with --force once the record is complete', async () => {
@@ -227,16 +230,22 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     });
   });
 
-  it('should write each private package once with --force over a config that includes them', async () => {
-    write('releasekit.config.json', { version: { includePrivate: true } });
-    monorepo([{ dir: 'packages/a', name: '@scope/a' }]);
+  it("should read ReleaseKit's defaults with --force, not the config it replaces", async () => {
+    write('releasekit.config.json', { version: { skip: ['@scope/b'], includePrivate: true } });
+    monorepo(scoped);
     write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
-    commit('chore: release', '@scope/a@1.0.0', 'app@0.4.0');
+    commit('chore: release', '@scope/a@1.2.0', '@scope/b@2.0.0', 'app@0.4.0');
 
     await init('--force');
 
-    expect(Object.keys(record())).toEqual(['packages/a', 'packages/app']);
+    expect(Object.keys(record())).toEqual(['packages/a', 'packages/app', 'packages/b']);
     expect(printed().match(/app: 0\.4\.0/g)).toHaveLength(1);
+    expect(config().version).toEqual({
+      tagTemplate: `\${fullPackageName}@\${version}`,
+      packageSpecificTags: true,
+      sync: false,
+      includePrivate: true,
+    });
   });
 
   it("should leave an existing config as it is and report where it differs from the repo's releases", async () => {
@@ -244,6 +253,7 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     write('releasekit.config.json', existing);
     monorepo(scoped);
     write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
+    write('packages/docs/package.json', { name: 'docs', version: '0.0.0', private: true });
     commit('chore: release', '@scope/a@1.2.0', '@scope/b@2.0.0', 'app@0.4.0');
 
     await init();
@@ -256,6 +266,7 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     );
     expect(printed()).toContain('sync: false from');
     expect(printed()).toContain('includePrivate: true from');
+    expect(printed()).toContain('skip: ["docs"] from private packages with no release tag, but the config gives []');
   });
 
   it('should write the config and no record in a project with no package yet', async () => {
@@ -286,7 +297,6 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
 
     expect(record()).toEqual({ '.': { name: 'solo', version: '1.4.0', at } });
     expect(JSON.parse(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8')).version).toBeUndefined();
-    expect(printed()).toContain("Replacing releasekit.config.json, which doesn't load");
   });
 
   it("should leave out a package whose manifest disagrees with its tag, and add it on a re-run once it's tagged", async () => {

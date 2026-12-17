@@ -24,10 +24,12 @@ export interface InitRecordOptions {
   cwd?: string;
   /** In `tagTemplate`'s syntax; overrides the tag search. */
   tagTemplate?: string;
-  /** Write entries only for the packages the config versions, rather than also the private ones the tags show. */
+  /**
+   * Read the project's config and write entries for the packages it versions, as when init keeps it. Otherwise read
+   * ReleaseKit's defaults, which the config init writes starts from, and also write entries for the private packages
+   * the tags show were released.
+   */
   followConfig?: boolean;
-  /** Read with ReleaseKit's defaults instead of the project's config. */
-  ignoreConfig?: boolean;
 }
 
 export interface InitRecordResult extends InitSettings {
@@ -197,7 +199,7 @@ function privatePackages(config: Config, cwd: string | undefined, releasable: Pa
  * has none, from its highest tag reachable from `HEAD`, and works out the settings that continue those releases.
  */
 export async function initVersionRecord(options: InitRecordOptions): Promise<InitRecordResult> {
-  const config = options.ignoreConfig ? toVersionConfig() : loadConfig({ cwd: options.cwd });
+  const config = options.followConfig ? loadConfig({ cwd: options.cwd }) : toVersionConfig();
   const workspace = discoverWorkspace(config, options.cwd);
   const { root } = workspace;
   const record = readVersionRecord(root);
@@ -222,14 +224,15 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
 
   // A repo-wide shape tags every package alike, so only a per-package one shows that private packages were released.
   let privateTags: string[] = [];
+  let untaggedPrivate: string[] = [];
   if (shape && !shape.shared) {
     const privates = privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
-    privateTags = reader.sample(shape, privates);
-    if (privateTags.length > 0 && !options.followConfig) {
-      const known = new Set(packages.map((pkg) => pkg.dir));
-      const added = privates.filter((pkg) => !known.has(pkg.dir));
-      packages.push(...added);
-      missing.push(...added.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]));
+    const tagged = privates.filter((pkg) => reader.matches(shape, [pkg]));
+    privateTags = reader.sample(shape, tagged);
+    untaggedPrivate = privates.filter((pkg) => !tagged.includes(pkg)).map((pkg) => pkg.packageJson.name);
+    if (!options.followConfig) {
+      packages.push(...tagged);
+      missing.push(...tagged.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]));
     }
   }
   let noShape = 'the repo has no release tags';
@@ -276,7 +279,10 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   });
   const settings: InitSettings =
     shape || missing.length > 0 || !options.followConfig
-      ? adoptSettings({ shape, tags: shape ? reader.sample(shape, packages) : [], versions, privateTags }, config)
+      ? adoptSettings(
+          { shape, tags: shape ? reader.sample(shape, packages) : [], versions, privateTags, untaggedPrivate },
+          config,
+        )
       : { settings: [], differences: [], lockstep: false };
   return { ...result, ...settings };
 }
