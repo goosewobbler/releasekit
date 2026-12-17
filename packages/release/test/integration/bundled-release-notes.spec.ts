@@ -4,11 +4,11 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeForge } from '@releasekit/forge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createReleaseCommand } from '../../../src/commands/release-command.js';
-import { forgeFor } from '../../../src/github.js';
+import { createReleaseCommand } from '../../src/commands/release-command.js';
+import { forgeFor } from '../../src/github.js';
 
-vi.mock('../../../src/github.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/github.js')>()),
+vi.mock('../../src/github.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/github.js')>()),
   forgeFor: vi.fn(),
 }));
 
