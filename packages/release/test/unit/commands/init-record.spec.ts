@@ -27,9 +27,6 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     previousCwd = process.cwd();
     vi.stubEnv('GIT_CONFIG_GLOBAL', devNull);
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    vi.stubEnv('GITHUB_EVENT_NAME', '');
-    vi.stubEnv('GITHUB_EVENT_PATH', '');
-    vi.stubEnv('GITHUB_REPOSITORY', '');
     vi.spyOn(process, 'exit').mockImplementation((code) => {
       throw new Error(`process.exit(${code})`);
     });

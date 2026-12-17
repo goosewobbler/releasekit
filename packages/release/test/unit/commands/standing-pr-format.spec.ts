@@ -42,8 +42,6 @@ describe('git.formatCommand in a standing-PR update', { timeout: 30_000 }, () =>
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
     vi.stubEnv('GITHUB_TOKEN', 'token');
-    vi.stubEnv('GITHUB_EVENT_NAME', '');
-    vi.stubEnv('GITHUB_EVENT_PATH', '');
     forge = createFakeForge();
     vi.mocked(forgeFor).mockReturnValue(forge);
     vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
