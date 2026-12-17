@@ -102,19 +102,6 @@ const VersionConfigBaseSchema = z.strictObject({
       // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
       'Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. \'v\'), ${packageName} (sanitized package name, e.g. \'scope-pkg\'), ${fullPackageName} (e.g. \'@scope/pkg\'), ${unscopedPackageName} (e.g. \'pkg\'; packages that share it get the same tags). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}".',
     ),
-  baselineTagTemplate: z
-    .string()
-    // Pattern (not a refine) so it round-trips into the JSON Schema as `pattern`.
-    .regex(/\$\{version\}$/, {
-      message:
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting the expected placeholder syntax to the user
-        'baselineTagTemplate must end with ${version} so the prefix can be derived (e.g. "release/${prefix}${version}").',
-    })
-    .optional()
-    .describe(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-      'Optional secondary tag template for an internal \'baseline\' marker that records the release commit on the source branch. Use this when tagTemplate resolves to a tag that gets force-moved off the source branch by a downstream step (e.g. a GitHub Action distributing built artifacts at the version tag) — the baseline tag stays on the release commit so future version-bump and changelog calculations can still find the previous release. Must end with ${version} so the baseline prefix can be derived. Supports the same variables as tagTemplate. Example: "release/${prefix}${version}" produces "release/v1.2.3".',
-    ),
   packageSpecificTags: z.boolean().default(false).describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
     'Tag each package separately, e.g. "scope-pkg@v1.2.3". tagTemplate must then contain ${packageName}, ${fullPackageName} or ${unscopedPackageName}.',
@@ -178,17 +165,13 @@ const VersionConfigBaseSchema = z.strictObject({
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
     "Template for the release commit message. Supports ${version} (the first released version) and ${packageName} (the released packages). Default: 'chore: release ${packageName} v${version}' in sync mode; otherwise 'chore: release' followed by each released package and version.",
   ),
-  mismatchStrategy: z
-    .enum(['error', 'warn', 'ignore', 'prefer-package', 'prefer-git'])
-    .default('warn')
-    .describe('How to handle version mismatches'),
   versionPrefix: z.string().default('v').describe('Prefix for version tags. Set "" for tags like "1.2.3".'),
   prereleaseIdentifier: z.string().optional().describe("Identifier for prerelease versions (e.g., 'alpha', 'beta')"),
   allowFirstBump: z
     .boolean()
     .default(false)
     .describe(
-      'Acknowledge applying a bump on a first release with an already-stable manifest. On a first release (no prior tag), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, which can silently overshoot the staged first version. By default this is flagged per `mismatchStrategy` (warn, or abort under "error"); set true (or pass --allow-first-bump) to apply the bump silently — legitimate when importing a package with prior external version history.',
+      'Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history.',
     ),
   zeroMajor: z
     .enum(['spec', 'strict'])
@@ -218,15 +201,13 @@ export const VersionConfigSchema = VersionConfigBaseSchema.superRefine((cfg, ctx
         'tagTemplate must contain ${packageName}, ${fullPackageName} or ${unscopedPackageName} when packageSpecificTags is true, or every package gets the same tag. Remove tagTemplate to use "${packageName}@${prefix}${version}".',
     });
   }
-  for (const key of ['tagTemplate', 'baselineTagTemplate'] as const) {
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: checking for the literal placeholder
-    if (containsVersion(cfg[key]?.split('${version}')[0] ?? '')) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: [key],
-        message: `${key} can't contain a version before \${version}: a tag's version is read as the first one in it.`,
-      });
-    }
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: checking for the literal placeholder
+  if (containsVersion(cfg.tagTemplate?.split('${version}')[0] ?? '')) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['tagTemplate'],
+      message: `tagTemplate can't contain a version before \${version}: a tag's version is read as the first one in it.`,
+    });
   }
 });
 

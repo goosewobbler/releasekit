@@ -75,20 +75,7 @@ export function buildTagStripPatternFromTemplate(template: string, packageName: 
 
 /** The text before `${version}` in a sync or single release's tags. */
 export function globalTagPrefix(tagTemplate: string | undefined, versionPrefix = ''): string {
-  return deriveBaselineTagPrefix(resolveTagTemplate(tagTemplate, false), formatVersionPrefix(versionPrefix)) ?? '';
-}
-
-/** Narrows `getLatestTag` to a template's tag family, and recognises baseline tags when stripping them for display. */
-export function deriveBaselineTagPrefix(
-  template: string | undefined,
-  formattedPrefix: string,
-  packageName?: string,
-): string | undefined {
-  if (!template) {
-    return undefined;
-  }
-  return substitutePackageName(
-    (template.split('${' + 'version}')[0] ?? '').replace(/\$\{prefix\}/g, formattedPrefix),
-    packageName,
-  );
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: searching for literal template placeholder
+  const prefixPart = resolveTagTemplate(tagTemplate, false).split('${version}')[0] ?? '';
+  return substitutePackageName(prefixPart.replace(/\$\{prefix\}/g, formatVersionPrefix(versionPrefix)), undefined);
 }

@@ -5984,27 +5984,6 @@ describe('publishFromManifest', () => {
     expect(vi.mocked(runPublishStep)).not.toHaveBeenCalled();
   });
 
-  it('should refuse a manifest carrying a rogue baseline tag', async () => {
-    const { runPublishStep } = await import('../../src/steps.js');
-    mergedVersions = { '@scope/core': '1.2.3' };
-    const forged = {
-      ...baseManifest,
-      versionOutput: {
-        ...createMockVersionOutput([{ packageName: '@scope/core', newVersion: '1.2.3' }]),
-        tags: ['@scope/core@v1.2.3'],
-        // Baseline tags are pushed alongside `tags` and encode a version too, so they are validated
-        // identically - `release/v9.9.9` names a version not being published.
-        baselineTags: ['release/v9.9.9'],
-      },
-    };
-    await mockForge({ comments: [{ id: 77, body: serializeManifest(forged) }] });
-
-    await expect(
-      publishFromManifest(99, { projectDir: '/test', verbose: false, quiet: false, json: false }),
-    ).rejects.toThrow(/does not correspond to any package\/version being published/);
-    expect(vi.mocked(runPublishStep)).not.toHaveBeenCalled();
-  });
-
   it('should refuse to publish when the manifest comment is not authored by the bot', async () => {
     const { runPublishStep } = await import('../../src/steps.js');
     await mockForge({

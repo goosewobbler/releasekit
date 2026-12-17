@@ -52,7 +52,7 @@ For Rust projects, the tool looks for and updates the `package.version` field in
 When both `package.json` and `Cargo.toml` exist in the same directory, `releasekit-version` will:
 
 1. Update both manifest files independently with the same calculated version
-2. First check `package.json` for the current version (when no tags exist)
+2. First check `package.json` for the current version (when the package has no entry in the version record)
 3. Fall back to checking `Cargo.toml` only if `package.json` doesn't exist or doesn't have a version
 
 This allows you to maintain consistent versioning across JavaScript and Rust components in the same package.
@@ -65,40 +65,7 @@ Each package's version and last release come from its entry in `releasekit.versi
 2. The commits counted are those in the package's paths after the entry's commit. A commit that changes `releasekit.versions.json` doesn't count, since it records a release; a run warns about one that changes other files too, such as a squash-merged PR with a hand edit of the record. A stable release after prereleases counts from the last stable release, and a package without an entry counts its whole history.
 3. Ranges count a pull request's own commits, not its merge commit, so use squash or rebase merges, or give the branch's commits conventional messages. A merge commit with a conventional subject (GitHub's "Pull request title" merge message) whose branch commits aren't conventional gets a warning.
 
-Until a package has an entry, its last release tag seeds one ([#1097](https://github.com/goosewobbler/releasekit/issues/1097) removes seeding). The seeded version is the tag's, unless the mismatch rules below pick the manifest's.
-
-### Version Mismatch Detection
-
-When Git tags and manifest versions diverge significantly, it can lead to unexpected version bumps. A common scenario is when a release is reverted but its Git tag is not deleted — the tool sees the tag as the latest version and bumps from there.
-
-For example:
-```
-- Git tag: v1.0.0 (from a reverted release)
-- package.json: 1.0.0-beta.3
-- Without mismatch detection: Uses v1.0.0 as base, next release bumps to v2.0.0
-```
-
-The `mismatchStrategy` option controls how these situations are handled:
-
-| Strategy | Behavior |
-|----------|----------|
-| `"error"` (default) | Throws an error and stops execution, forcing the user to resolve the mismatch |
-| `"warn"` | Logs a warning describing the mismatch, then continues with the higher version |
-| `"prefer-package"` | Uses the package.json version as the base when a mismatch is detected |
-| `"prefer-git"` | Uses the git tag version as the base when a mismatch is detected |
-| `"ignore"` | Silently continues with the higher version (pre-v0.9.4 behavior) |
-
-Mismatches are detected in the following cases:
-- Git tag is a stable release but package.json is a prerelease of the same major version (e.g., tag `1.0.0` vs package `1.0.0-beta.3`)
-- Git tag is ahead by a major or minor version (e.g., tag `2.0.0` vs package `1.0.0`)
-- Git tag is a prerelease but package.json is a stable release (e.g., tag `1.0.0-beta.1` vs package `1.0.0`)
-
-Configure it in `releasekit.config.json`:
-```json
-{
-  "mismatchStrategy": "prefer-package"
-}
-```
+The version step fails in a project without `releasekit.versions.json`. `releasekit init` writes it, with an entry for each package it finds a release tag for.
 
 ## Package Targeting in Monorepos
 
@@ -379,9 +346,9 @@ This applies to all standard bump types:
 - `--bump minor`: 1.0.0-beta.1 -> 1.1.0 
 - `--bump patch`: 1.0.0-beta.1 -> 1.0.1
 
-### First Releases (no prior tag)
+### First Releases (no entry)
 
-When a package has no tag yet, ReleaseKit takes the version in its manifest as the **floor** and bumps **up** from it (the source selection above, with nothing on the git side to compare against). Two things on a first release surprise people:
+When a package has no entry in the version record, ReleaseKit takes the version in its manifest as the **floor** and bumps **up** from it. Two things on a first release surprise people:
 
 **Graduating to a stable `X.Y.Z`.** A stable release graduates a *prerelease* floor to its stable form and ignores the bump — but if the floor is *already* stable there is nothing to graduate, so the bump is applied and the result overshoots:
 
@@ -400,6 +367,6 @@ So to publish a first stable release as exactly `X.Y.Z`, stage the manifest at `
 | `1.0.0-next.0` | `--bump prerelease` | `1.0.0-next.1` |
 | `0.0.1` | `--bump premajor --prerelease next` | `1.0.0-next.0` |
 
-After the first publish the new tag becomes the floor; subsequent prereleases increment normally (`next.1`, `next.2`, …) and `--stable` graduates the line when ready.
+After the first release its entry becomes the floor; subsequent prereleases increment normally (`next.1`, `next.2`, …) and `--stable` graduates the line when ready.
 
-The stable-floor overshoot is currently silent in the summary (the graduate-vs-bump decision shows only under verbose logging) — staging at `X.Y.Z-next.0` avoids it. See also [`--stable`](../../../docs/cli.md) and [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor) for related pre-1.0 behaviour.
+A stable-floor overshoot fails the run unless [`version.allowFirstBump`](../../../docs/configuration.md#version) is set or `--allow-first-bump` is passed; staging at `X.Y.Z-next.0` avoids it. See also [`--stable`](../../../docs/cli.md) and [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor) for related pre-1.0 behaviour.

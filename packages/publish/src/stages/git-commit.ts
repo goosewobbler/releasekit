@@ -128,6 +128,5 @@ export async function runGitCommitStage(ctx: PipelineContext): Promise<void> {
     }
   }
 
-  // Baseline tags share the release commit but stay separate on VersionOutput so github-release can skip them.
-  await repo.createTags([...input.tags, ...(input.baselineTags ?? [])], (tag) => ctx.output.git.tags.push(tag));
+  await repo.createTags(input.tags, (tag) => ctx.output.git.tags.push(tag));
 }

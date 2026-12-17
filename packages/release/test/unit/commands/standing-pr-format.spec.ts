@@ -84,6 +84,12 @@ describe('git.formatCommand in a standing-PR update', { timeout: 30_000 }, () =>
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'chore: init');
     git(repo, 'tag', 'v1.0.0');
+    writeFileSync(
+      join(repo, 'releasekit.versions.json'),
+      JSON.stringify({ '.': { name: 'rk-pkg', version: '1.0.0', at: git(repo, 'rev-parse', 'HEAD') } }),
+    );
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'chore: adopt the version record');
     writeFileSync(join(repo, 'feature.txt'), 'feature\n');
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'feat: add a feature');

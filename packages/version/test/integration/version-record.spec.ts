@@ -72,34 +72,53 @@ describe('the version record', () => {
     });
   });
 
-  it('should write no record in a run that releases nothing', () => {
+  it('should write nothing to the record in a run that releases nothing', () => {
     tempDir = createWorkspaceRepo('rk-version-record-', {
       packages: { 'pkg-a': 'pkg-a' },
       config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
-      tags: ['pkg-a@v0.1.0'],
     });
+    writeFileSync(join(tempDir, 'releasekit.versions.json'), '{}');
     writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// tidy\n');
     createConventionalCommit(tempDir, 'chore', 'tidy up', undefined, false, ['packages/pkg-a']);
 
     const result = executeCliCommand('--config releasekit.config.json', tempDir, false);
 
     expect(result.status).toBe(0);
-    expect(existsSync(join(tempDir, 'releasekit.versions.json'))).toBe(false);
+    expect(readFileSync(join(tempDir, 'releasekit.versions.json'), 'utf-8')).toBe('{}');
   });
 
-  it("should fail to seed a package whose tag is ahead of its manifest under mismatchStrategy 'error'", () => {
+  it('should fail without a record, naming releasekit init, though the repo has release tags', () => {
     tempDir = createWorkspaceRepo('rk-version-record-', {
       packages: { 'pkg-a': 'pkg-a' },
-      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true, mismatchStrategy: 'error' },
-      tags: ['pkg-a@v0.3.0'],
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
+      tags: ['pkg-a@v0.1.0'],
     });
-    writeFileSync(join(tempDir, 'packages', 'pkg-a', 'index.js'), '// feature\n');
-    createConventionalCommit(tempDir, 'feat', 'add a feature', undefined, false, ['packages/pkg-a']);
+    commitFeature('pkg-a');
 
-    const result = executeCliCommand('--json', tempDir);
+    const result = executeCliCommand('--config releasekit.config.json', tempDir, false, { adopt: false });
 
     expect(result.status).not.toBe(0);
-    expect(result.stdout).toContain('Version mismatch detected');
+    expect(result.stderr).toContain('This project has no releasekit.versions.json. Run releasekit init to write it');
+    expect(existsSync(join(tempDir, 'releasekit.versions.json'))).toBe(false);
+    expect(JSON.parse(readFileSync(join(tempDir, 'packages', 'pkg-a', 'package.json'), 'utf-8')).version).toBe('0.1.0');
+  });
+
+  it("should write nothing when a later package's first release overshoots its manifest", () => {
+    tempDir = createWorkspaceRepo('rk-version-record-', {
+      packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
+      version: '1.0.0',
+      config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
+    });
+    const record = { 'packages/pkg-a': { name: 'pkg-a', version: '1.0.0', at: git('rev-parse', 'HEAD') } };
+    writeRecord(record);
+    commitFeature('pkg-a');
+
+    const result = executeCliCommand('--config releasekit.config.json --stable --bump major', tempDir, false);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('First-release version overshoot: pkg-b');
+    expect(JSON.parse(readFileSync(join(tempDir, 'packages', 'pkg-a', 'package.json'), 'utf-8')).version).toBe('1.0.0');
+    expect(readRecord()).toEqual(record);
   });
 
   it('should release each package from its entry rather than its tag or manifest', () => {
@@ -118,12 +137,13 @@ describe('the version record', () => {
     expect(versions(runVersionJson(tempDir))).toEqual({ monorepo: '0.4.0', 'pkg-a': '0.4.0', 'pkg-b': '0.4.0' });
   });
 
-  it("should start an async package with no tag of its own from its manifest, not the repo's latest tag", () => {
+  it("should start an async package with no entry from its manifest, not its own or the repo's latest tag", () => {
     tempDir = createWorkspaceRepo('rk-version-record-', {
       packages: { 'pkg-a': 'pkg-a', 'pkg-b': 'pkg-b' },
       config: { versionPrefix: 'v', sync: false, packageSpecificTags: true },
-      tags: ['v2.0.0', 'pkg-a@v0.1.0'],
+      tags: ['v2.0.0', 'pkg-b@v1.0.0'],
     });
+    writeRecord({ 'packages/pkg-a': { name: 'pkg-a', version: '0.1.0', at: git('rev-parse', 'HEAD') } });
     commitFeature('pkg-b');
 
     expect(versions(runVersionJson(tempDir))).toEqual({ 'pkg-b': '0.2.0' });
@@ -159,7 +179,7 @@ describe('the version record', () => {
     execFileSync('git', ['clone', '-q', '--depth', '1', `file://${tempDir}`, cloneDir]);
     symlinkNodeModules(cloneDir);
 
-    const result = executeCliCommand('--json', cloneDir);
+    const result = executeCliCommand('--json', cloneDir, true, { adopt: false });
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('this is a shallow clone');

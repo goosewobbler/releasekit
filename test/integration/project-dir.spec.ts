@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXIT_CODES } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const RELEASEKIT = fileURLToPath(new URL('../../packages/release/dist/dispatcher.js', import.meta.url));
 
@@ -33,6 +34,7 @@ function createRepo(dir: string, pkg: string): void {
   git('add', '-A');
   git('commit', '-qm', 'chore: init');
   git('tag', 'v1.0.0');
+  adoptReleases(dir, '${prefix}${version}');
   write(join(dir, 'packages', pkg, 'index.js'), '// feature\n');
   git('add', '-A');
   git('commit', '-qm', 'feat: add a feature');

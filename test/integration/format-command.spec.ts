@@ -4,6 +4,7 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const RELEASE_CLI = fileURLToPath(new URL('../../packages/release/dist/cli.js', import.meta.url));
 
@@ -90,6 +91,7 @@ describe('git.formatCommand in a direct release', () => {
     git(repo, 'add', '-A');
     git(repo, 'commit', '-qm', 'chore: init');
     git(repo, 'tag', 'rk-napi@v0.1.0');
+    adoptReleases(repo, '${packageName}@v${version}');
     write(join(repo, 'packages', 'napi', 'src', 'lib.rs'), '// napi feature\n');
     git(repo, 'commit', '-qam', 'feat: add a feature');
   }

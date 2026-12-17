@@ -30,7 +30,6 @@ import { formatReleaseCommitMessage, type ReleasedPackage } from '../utils/commi
 import { resolveCommitScope } from '../utils/commitScope.js';
 import { formatTag, formatVersionPrefix } from '../utils/formatting.js';
 import {
-  addBaselineTag,
   addChangelogData,
   addTag,
   setAllPackageUpdateActions,
@@ -124,8 +123,11 @@ export async function versionPackages(
 
   const released: ReleasedPackage[] = [];
   let sharedVersion: string | undefined;
+  // Every release is prepared before any is written, so one that fails leaves no other package's manifests bumped.
+  const writes: Array<() => ReleasedPackage[]> = [];
   for (const group of resolution.groups) {
     if (group.implicit) {
+      // Written at once: a sync group is the only group, and leaves nothing ungrouped.
       const result = await releaseSyncGroup(ctx, packages, workspace.candidates);
       if (result) {
         released.push(...result.released);
@@ -133,16 +135,22 @@ export async function versionPackages(
       }
       continue;
     }
-    released.push(...(await versionGroup(ctx, group, targeted)));
+    const write = await prepareGroup(ctx, group, targeted);
+    if (write) {
+      writes.push(write);
+    }
   }
   for (const pkg of resolution.ungrouped) {
     if (!targeted(pkg) || !shouldProcess(pkg, config)) {
       continue;
     }
-    const result = await releasePackage(ctx, pkg);
-    if (result) {
-      released.push(result);
+    const write = await preparePackage(ctx, pkg);
+    if (write) {
+      writes.push(() => [write()]);
     }
+  }
+  for (const write of writes) {
+    released.push(...write());
   }
 
   if (ctx.shared) {
@@ -459,14 +467,12 @@ function tagFor(ctx: RunContext, name: string, packageSpecificTags: boolean): (v
 }
 
 function recordRelease(
-  ctx: RunContext,
   plan: PackagePlan,
   version: string,
   tagOf: (version: string) => string,
   /** Collected before any write, as reading the range can fail. */
   { entries, revisionRange, previousVersion, sharedPackageEntries }: PackageEntries,
 ): string {
-  const { config, formattedPrefix } = ctx;
   const name = plan.pkg.packageJson.name;
   const tag = tagOf(version);
   addTag(tag);
@@ -485,21 +491,17 @@ function recordRelease(
     ...(sharedPackageEntries ? { sharedPackageEntries } : {}),
   });
   setPackageUpdatePreviousVersion(name, previousVersion);
-  if (config.baselineTagTemplate) {
-    addBaselineTag(formatTag(version, formattedPrefix, name, config.baselineTagTemplate, false));
-  }
   return tag;
 }
 
-/** Releases a package outside any group, at its own next version. */
-async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPackage | undefined> {
+/** Prepares the release of a package outside any group, at its own next version, and returns its write. */
+async function preparePackage(ctx: RunContext, pkg: Package): Promise<(() => ReleasedPackage) | undefined> {
   const { config } = ctx;
   const name = pkg.packageJson.name;
   const plan = await planPackage(ctx, pkg, ctx.record.current(pkg, config));
   if (!plan.changed) {
     return undefined;
   }
-  // Before any write for this package, so a release never bumps package.json and then fails on a native manifest.
   if (plan.pathsError) {
     throw plan.pathsError;
   }
@@ -510,15 +512,17 @@ async function releasePackage(ctx: RunContext, pkg: Package): Promise<ReleasedPa
   const version = plan.ownNext;
   const tagOf = tagFor(ctx, name, !!config.packageSpecificTags);
   const entries = await collectEntries(ctx, plan, version, false, tagOf);
-  bumpManifests(ctx, pkg, version);
-  const tag = recordRelease(ctx, plan, version, tagOf, entries);
-  log(
-    config.dryRun
-      ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
-      : `${name} prepared at ${version} (tag: ${tag})`,
-    config.dryRun ? 'info' : 'success',
-  );
-  return { name, version };
+  return () => {
+    bumpManifests(ctx, pkg, version);
+    const tag = recordRelease(plan, version, tagOf, entries);
+    log(
+      config.dryRun
+        ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
+        : `${name} prepared at ${version} (tag: ${tag})`,
+      config.dryRun ? 'info' : 'success',
+    );
+    return { name, version };
+  };
 }
 
 interface PlannedGroup {
@@ -571,22 +575,22 @@ export async function planGroupReleases(
   return releasing;
 }
 
-/** Releases a declared group's changed members, or every member of a fixed group. */
-async function versionGroup(
+/** Prepares the release of a declared group's changed members, or every member of a fixed group, and returns its write. */
+async function prepareGroup(
   ctx: RunContext,
   group: ResolvedGroup,
   targeted: (pkg: Package) => boolean,
-): Promise<ReleasedPackage[]> {
+): Promise<(() => ReleasedPackage[]) | undefined> {
   const { config } = ctx;
   const planned = await planGroup(ctx, group, targeted);
   if (!planned) {
-    return [];
+    return undefined;
   }
   const { plans, computation, currentOf } = planned;
 
   if (!computation.hasChange) {
     log(`Group "${group.name}": no releasable changes, skipping.`, 'info');
-    return [];
+    return undefined;
   }
 
   // config.skip and the target filter can leave an atomic group partial. Fixed breaks if any member is
@@ -627,37 +631,39 @@ async function versionGroup(
   const entries = await Promise.all(
     releasing.map((plan, i) => collectEntries(ctx, plan, versionOf(plan), !plan.changed, tagOfs[i])),
   );
-  const released: ReleasedPackage[] = [];
-  for (const [i, plan] of releasing.entries()) {
-    const name = plan.pkg.packageJson.name;
-    const version = versionOf(plan);
+  return () => {
+    const released: ReleasedPackage[] = [];
+    for (const [i, plan] of releasing.entries()) {
+      const name = plan.pkg.packageJson.name;
+      const version = versionOf(plan);
 
-    if (group.sync !== 'independent' && isValidVersion(plan.baseline) && versionLt(plan.baseline, version)) {
-      const singleMajorBump = incrementVersion(plan.baseline, 'major') ?? plan.baseline;
-      if (versionGt(version, singleMajorBump)) {
-        log(
-          `Group "${group.name}": ${name} adopts group version ${version} (was ${plan.baseline}). ` +
-            'This skips intermediate versions with no semver event behind the jump — time group ' +
-            'migrations to a real breaking change in the family.',
-          'warning',
-        );
-      } else if (!plan.changed) {
-        log(`Group "${group.name}": ${name} rides along to ${version} (was ${plan.baseline}).`, 'info');
+      if (group.sync !== 'independent' && isValidVersion(plan.baseline) && versionLt(plan.baseline, version)) {
+        const singleMajorBump = incrementVersion(plan.baseline, 'major') ?? plan.baseline;
+        if (versionGt(version, singleMajorBump)) {
+          log(
+            `Group "${group.name}": ${name} adopts group version ${version} (was ${plan.baseline}). ` +
+              'This skips intermediate versions with no semver event behind the jump — time group ' +
+              'migrations to a real breaking change in the family.',
+            'warning',
+          );
+        } else if (!plan.changed) {
+          log(`Group "${group.name}": ${name} rides along to ${version} (was ${plan.baseline}).`, 'info');
+        }
       }
-    }
 
-    bumpManifests(ctx, plan.pkg, version);
-    setPackageUpdateGroup(name, group.name);
-    const tag = recordRelease(ctx, plan, version, tagOfs[i], entries[i]);
-    released.push({ name, version });
-    log(
-      config.dryRun
-        ? `[DRY RUN] Group "${group.name}": would release ${name} at ${version} (tag: ${tag})`
-        : `Group "${group.name}": ${name} prepared at ${version} (tag: ${tag})`,
-      config.dryRun ? 'info' : 'success',
-    );
-  }
-  return released;
+      bumpManifests(ctx, plan.pkg, version);
+      setPackageUpdateGroup(name, group.name);
+      const tag = recordRelease(plan, version, tagOfs[i], entries[i]);
+      released.push({ name, version });
+      log(
+        config.dryRun
+          ? `[DRY RUN] Group "${group.name}": would release ${name} at ${version} (tag: ${tag})`
+          : `Group "${group.name}": ${name} prepared at ${version} (tag: ${tag})`,
+        config.dryRun ? 'info' : 'success',
+      );
+    }
+    return released;
+  };
 }
 
 /**
@@ -675,7 +681,7 @@ async function releaseSyncGroup(
   // `paths` entries are confined to the workspace, so nothing a synced package versions lives outside it.
   const commitScope = [repoRoot];
 
-  // mainPkgPath/Name name the changelog and baseline tag and locate the repo URL; versionSourcePath/Name
+  // mainPkgPath/Name name the changelog and locate the repo URL; versionSourcePath/Name
   // name a root-only release's package-specific tag.
   let mainPkgPath = repoRoot;
   let mainPkgName: string | undefined;
@@ -854,12 +860,6 @@ async function releaseSyncGroup(
   for (const tag of tags) {
     addTag(tag);
   }
-  const baselineTag = config.baselineTagTemplate
-    ? formatTag(nextVersion, formattedPrefix, mainPkgName, config.baselineTagTemplate, false)
-    : undefined;
-  if (baselineTag) {
-    addBaselineTag(baselineTag);
-  }
   // Link per-package tags back to their update records so the publish pipeline
   // can push each tag immediately after that package publishes.
   if (perPackage) {
@@ -871,11 +871,8 @@ async function releaseSyncGroup(
   setAllPackageUpdateActions(action, reason);
   setAllPackageUpdatePreviousVersions(previousVersion);
 
-  const allTags = baselineTag ? [...tags, baselineTag] : tags;
   log(
-    dryRun
-      ? `Would create tags: ${allTags.join(', ')}`
-      : `Version ${nextVersion} prepared (tags: ${allTags.join(', ')})`,
+    dryRun ? `Would create tags: ${tags.join(', ')}` : `Version ${nextVersion} prepared (tags: ${tags.join(', ')})`,
     dryRun ? 'info' : 'success',
   );
   return { released: workspaceNames.map((name) => ({ name, version: nextVersion })), version: nextVersion };

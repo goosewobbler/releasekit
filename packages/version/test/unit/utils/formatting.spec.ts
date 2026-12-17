@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildTagStripPatternFromTemplate,
-  deriveBaselineTagPrefix,
   formatTag,
   formatVersionPrefix,
+  globalTagPrefix,
 } from '../../../src/utils/formatting.js';
 
 vi.mock('../../../src/utils/logging.js', () => ({
@@ -212,39 +212,21 @@ describe('formatting', () => {
     });
   });
 
-  describe('deriveBaselineTagPrefix', () => {
-    it('should return undefined when template is undefined', () => {
-      expect(deriveBaselineTagPrefix(undefined, 'v')).toBeUndefined();
+  describe('globalTagPrefix', () => {
+    it('should default to the version prefix', () => {
+      expect(globalTagPrefix(undefined, 'v')).toBe('v');
     });
 
-    it('should extract the prefix before ${version}', () => {
-      expect(deriveBaselineTagPrefix('release/${' + 'prefix}${' + 'version}', 'v')).toBe('release/v');
+    it('should take the text before ${version}, substituting ${prefix}', () => {
+      expect(globalTagPrefix('release/${' + 'prefix}${' + 'version}', 'v')).toBe('release/v');
     });
 
-    it('should substitute ${prefix}', () => {
-      expect(deriveBaselineTagPrefix('${' + 'prefix}${' + 'version}', 'v')).toBe('v');
+    it('should drop ${packageName}', () => {
+      expect(globalTagPrefix('release/${' + 'packageName}/${' + 'prefix}${' + 'version}', 'v')).toBe('release//v');
     });
 
-    it('should substitute ${packageName} with sanitized package name', () => {
-      expect(deriveBaselineTagPrefix('release/${' + 'packageName}/${' + 'prefix}${' + 'version}', 'v', 'my-pkg')).toBe(
-        'release/my-pkg/v',
-      );
-    });
-
-    it('should sanitize scoped package names in ${packageName}', () => {
-      expect(
-        deriveBaselineTagPrefix('release/${' + 'packageName}/${' + 'prefix}${' + 'version}', 'v', '@scope/pkg'),
-      ).toBe('release/scope-pkg/v');
-    });
-
-    it('should replace ${packageName} with empty string when packageName is omitted', () => {
-      expect(deriveBaselineTagPrefix('release/${' + 'packageName}/${' + 'prefix}${' + 'version}', 'v')).toBe(
-        'release//v',
-      );
-    });
-
-    it('should return empty string when template starts with ${version}', () => {
-      expect(deriveBaselineTagPrefix('${' + 'version}', 'v')).toBe('');
+    it('should return an empty string when the template starts with ${version}', () => {
+      expect(globalTagPrefix('${' + 'version}', 'v')).toBe('');
     });
   });
 });

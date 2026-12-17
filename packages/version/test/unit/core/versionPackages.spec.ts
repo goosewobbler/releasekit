@@ -25,7 +25,6 @@ const record = {
 
 vi.mock('../../../src/cargo/cargoLock.js');
 vi.mock('../../../src/git/tagsAndBranches.js');
-vi.mock('../../../src/git/tagVerification.js');
 vi.mock('../../../src/utils/logging.js');
 vi.mock('../../../src/core/versionCalculator.js');
 vi.mock('../../../src/package/packageManagement.js');
@@ -34,7 +33,6 @@ vi.mock('../../../src/changelog/commitParser.js');
 vi.mock('../../../src/utils/formatting.js', () => ({
   formatVersionPrefix: vi.fn().mockReturnValue('v'),
   formatTag: vi.fn(),
-  deriveBaselineTagPrefix: vi.fn(),
 }));
 vi.mock('../../../src/cargo/cargoHandler.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/cargo/cargoHandler.js')>()),
@@ -48,12 +46,6 @@ vi.mock('node:fs');
 vi.mock('node:path');
 
 const actualPath = await vi.importActual<typeof import('node:path')>('node:path');
-
-const templateTag = (version: string, prefix: string, packageName?: string | null, template?: string) =>
-  (template ?? '')
-    .replace(/\$\{version\}/g, version)
-    .replace(/\$\{prefix\}/g, prefix)
-    .replace(/\$\{packageName\}/g, packageName || '');
 
 describe('versionPackages', () => {
   const withPackages = (packages: unknown[]) => packages as Package[];
@@ -101,21 +93,9 @@ describe('versionPackages', () => {
     vi.mocked(path.resolve).mockImplementation(actualPath.resolve);
     vi.mocked(path.dirname).mockImplementation(actualPath.dirname);
     vi.mocked(fs.existsSync, { partial: true }).mockReturnValue(true);
-    vi.mocked(gitTags.getLatestTag, { partial: true }).mockResolvedValue('v1.0.0');
     vi.mocked(calculator.calculateVersion, { partial: true }).mockResolvedValue('1.1.0');
     vi.mocked(formatting.formatVersionPrefix, { partial: true }).mockReturnValue('v');
     vi.mocked(formatting.formatTag, { partial: true }).mockImplementation((version) => `v${version}`);
-    vi.mocked(formatting.deriveBaselineTagPrefix, { partial: true }).mockImplementation(
-      (template, formattedPrefix, packageName) => {
-        if (!template) {
-          return undefined;
-        }
-        return template
-          .split('${' + 'version}')[0]
-          .replace(/\$\{prefix\}/g, formattedPrefix)
-          .replace(/\$\{packageName\}/g, packageName ?? '');
-      },
-    );
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
     vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
@@ -380,33 +360,6 @@ describe('versionPackages', () => {
       expect(jsonOutput.addTag).not.toHaveBeenCalled();
       expect(jsonOutput.setCommitMessage).not.toHaveBeenCalled();
       expect(logging.log).toHaveBeenCalledWith('No version change needed', 'info');
-    });
-
-    it('should emit a baseline tag when baselineTagTemplate is set', async () => {
-      // The default formatTag mock ignores the template, so both tags would render identically.
-      vi.mocked(formatting.formatTag).mockImplementation(templateTag);
-
-      await run({ ...defaultConfig, sync: true, baselineTagTemplate: 'release/${' + 'prefix}${' + 'version}' });
-
-      // Separate VersionOutput fields so publish can push both but skip the GitHub Release for the baseline.
-      expect(jsonOutput.addTag).toHaveBeenCalledWith('v1.1.0');
-      expect(jsonOutput.addBaselineTag).toHaveBeenCalledWith('release/v1.1.0');
-      expect(jsonOutput.addTag).not.toHaveBeenCalledWith('release/v1.1.0');
-    });
-
-    it('should emit no baseline tag when baselineTagTemplate is unset', async () => {
-      await run({ ...defaultConfig, sync: true });
-
-      expect(jsonOutput.addTag).toHaveBeenCalledWith('v1.1.0');
-      expect(jsonOutput.addBaselineTag).not.toHaveBeenCalled();
-    });
-
-    it('should give previousVersion as the consumer tag, not the baseline tag', async () => {
-      vi.mocked(formatting.formatTag).mockImplementation(templateTag);
-
-      await run({ ...defaultConfig, sync: true, baselineTagTemplate: 'release/${' + 'prefix}${' + 'version}' });
-
-      expect(jsonOutput.addChangelogData).toHaveBeenCalledWith(expect.objectContaining({ previousVersion: 'v1.0.0' }));
     });
 
     it('should respect skip configuration', async () => {

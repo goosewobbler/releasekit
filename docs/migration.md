@@ -257,6 +257,17 @@ diagnostic output.
 
 ## Upgrading ReleaseKit
 
+### The version step needs the version record
+
+- `version.baselineTagTemplate` and `version.mismatchStrategy` are removed, and config loading fails if either is
+  set. Releases no longer create baseline tags. Remove both before running `releasekit init`, which loads the config.
+- The version step fails in a project without `releasekit.versions.json`; it no longer reads release tags to fill in
+  missing entries. Run `releasekit init` to write the record from your release tags, then commit it on its own. If you
+  set `baselineTagTemplate`, pass it to init, as in `releasekit init --tag-template 'release/${prefix}${version}'`:
+  the baseline tags are the ones left on the release branch.
+- A first release whose `--stable --bump` overshoots a stable manifest fails unless `version.allowFirstBump` is set;
+  it used to warn.
+
 ### Ranges come from the version record
 
 - Bundled release notes and the project-wide floor read past releases from the record's history. Of a package's
@@ -278,10 +289,7 @@ section in any mode; it lists the commit-derived entries by change type. The LLM
   `${packageName}`.
 - Sync mode (the default) tags with `version.tagTemplate`, which it used to ignore.
 - `version.versionPrefix: ""` gives `1.2.3` tags; it used to give `v1.2.3`.
-- `version.tagTemplate` and `version.baselineTagTemplate` must end with `${version}` and can't contain a version before it (`releases/2026.1.0/${version}`); config loading fails otherwise.
-
-A release finds the previous one by its tag name. If your tag names change, tag your last release's commit under
-the new name before the next release, e.g. `git tag scope-pkg@v1.2.3 v1.2.3^{}`, and push it.
+- `version.tagTemplate` must end with `${version}` and can't contain a version before it (`releases/2026.1.0/${version}`); config loading fails otherwise.
 
 ### `standing-pr merge` only merges
 
@@ -296,11 +304,6 @@ the new name before the next release, e.g. `git tag scope-pkg@v1.2.3 v1.2.3^{}`,
 - `version --project-dir <dir> --config <path>` reads a relative `--config` from the directory you run in, as
   `release` does; it used to read it from `<dir>`.
 - A missing `--project-dir` folder fails `version` with exit code 3; it used to exit 1.
-
-### Version mismatches warn without a version block
-
-With no `version` block, a mismatch between `package.json` and the latest tag warns (`mismatchStrategy: "warn"`, as
-with a `version` block); it used to fail.
 
 ### Changelogs always prepend
 

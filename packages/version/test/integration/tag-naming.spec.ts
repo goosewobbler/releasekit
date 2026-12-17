@@ -130,7 +130,7 @@ describe('tag naming', () => {
     it('should reject a tagTemplate without ${packageName}', () => {
       createRepo('monorepo', { packageSpecificTags: true, tagTemplate: '${prefix}${version}' });
 
-      const result = executeCliCommand('--json', tempDir);
+      const result = executeCliCommand('--json', tempDir, true, { adopt: false });
 
       expect(result.status).not.toBe(0);
       expect(result.stdout + result.stderr).toMatch(/tagTemplate must contain \$\{packageName\}/);

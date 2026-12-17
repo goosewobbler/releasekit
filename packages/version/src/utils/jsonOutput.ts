@@ -29,7 +29,6 @@ const _jsonData: VersionOutput = {
   changelogs: [],
   sharedEntries: undefined,
   tags: [],
-  baselineTags: undefined,
 };
 
 export function enableJsonOutput(dryRun = false): void {
@@ -41,7 +40,6 @@ export function enableJsonOutput(dryRun = false): void {
   _jsonData.sharedEntries = undefined;
   _jsonData.bundledReleases = undefined;
   _jsonData.tags = [];
-  _jsonData.baselineTags = undefined;
   _jsonData.commitMessage = undefined;
   _pendingWrites.length = 0;
   _writtenFiles.clear();
@@ -269,18 +267,6 @@ export function addTag(tag: string): void {
   }
 
   _jsonData.tags.push(tag);
-}
-
-/** Pushed alongside the consumer tags but excluded from GitHub Release creation. */
-export function addBaselineTag(tag: string): void {
-  if (!_jsonOutputMode) {
-    return;
-  }
-
-  if (!_jsonData.baselineTags) {
-    _jsonData.baselineTags = [];
-  }
-  _jsonData.baselineTags.push(tag);
 }
 
 export function setCommitMessage(message: string): void {

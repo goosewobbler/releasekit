@@ -208,8 +208,7 @@ function tagsToRestore(versionOutput: VersionOutput, publishOutput: PublishOutpu
   const packageTags = versionOutput.updates.flatMap((update) =>
     update.tag && reached.has(update.packageName) ? [update.tag] : [],
   );
-  // Baseline tags are pushed only at the end, so a failed per-package run never pushed them.
-  return [...new Set([...packageTags, ...(versionOutput.baselineTags ?? [])])];
+  return [...new Set(packageTags)];
 }
 
 function renderRollForward(versionOutput: VersionOutput, publishOutput: PublishOutput): string[] {

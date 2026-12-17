@@ -69,7 +69,6 @@ describe('VersionConfigSchema', () => {
     expect(result.preset).toBe('conventionalcommits');
     expect(result.sync).toBe(true);
     expect(result.packages).toEqual([]);
-    expect(result.mismatchStrategy).toBe('warn');
     expect(result.versionPrefix).toBe('v');
     expect(result.zeroMajor).toBe('spec');
   });
@@ -90,15 +89,6 @@ describe('VersionConfigSchema', () => {
         VersionConfigSchema.parse({ packageSpecificTags: true, tagTemplate: `\${${variable}}-\${version}` }),
       ).not.toThrow();
     }
-  });
-
-  it('should accept a baselineTagTemplate that contains ${version}', () => {
-    const result = VersionConfigSchema.parse({ baselineTagTemplate: 'release/${' + 'prefix}${' + 'version}' });
-    expect(result.baselineTagTemplate).toBe('release/${' + 'prefix}${' + 'version}');
-  });
-
-  it('should reject a baselineTagTemplate without ${version}', () => {
-    expect(() => VersionConfigSchema.parse({ baselineTagTemplate: 'release/v' })).toThrow(/\$\{version\}/);
   });
 
   it('should accept cargo config', () => {

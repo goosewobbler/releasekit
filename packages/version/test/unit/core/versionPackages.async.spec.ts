@@ -6,7 +6,6 @@ import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import { versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
-import * as tagVerification from '../../../src/git/tagVerification.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
 import * as pubHandler from '../../../src/pub/pubHandler.js';
 import type { VersionRecord } from '../../../src/record/recordFile.js';
@@ -25,12 +24,10 @@ const record = {
 
 vi.mock('../../../src/package/packageManagement.js');
 vi.mock('../../../src/git/tagsAndBranches.js');
-vi.mock('../../../src/git/tagVerification.js');
 vi.mock('../../../src/utils/logging.js');
 vi.mock('../../../src/utils/formatting.js', () => ({
   formatVersionPrefix: vi.fn(),
   formatTag: vi.fn(),
-  deriveBaselineTagPrefix: vi.fn(),
 }));
 vi.mock('../../../src/utils/jsonOutput.js');
 vi.mock('../../../src/core/versionCalculator.js');
@@ -87,16 +84,12 @@ describe('versionPackages (async)', () => {
     vi.mocked(pubHandler.isReleasablePubspec).mockReturnValue(true);
 
     // Reachable baseline so changelog ranges resolve to `<tag>..HEAD`; all-history fallback tests override this.
-    vi.mocked(tagVerification.verifyTag).mockResolvedValue({ exists: true, reachable: true });
-    vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
-    vi.mocked(gitTags.getLatestTag).mockResolvedValue('v1.0.0');
     newestAt = undefined;
 
     vi.mocked(calculator.calculateVersion).mockResolvedValue('1.1.0');
 
     vi.mocked(formatting.formatVersionPrefix).mockImplementation((prefix) => prefix);
     vi.mocked(formatting.formatTag).mockImplementation((version, prefix) => `${prefix}${version}`);
-    vi.mocked(formatting.deriveBaselineTagPrefix).mockReturnValue(undefined);
 
     vi.mocked(fs.existsSync).mockImplementation((p) => String(p).endsWith('package.json'));
     vi.mocked(fs.readFileSync).mockImplementation((p) =>
@@ -280,15 +273,13 @@ describe('versionPackages (async)', () => {
       vi.mocked(formatting.formatTag).mockImplementation((version) => `v${version}`);
     });
 
-    it('should count commits after the one its last release was computed at, reading no tags', async () => {
+    it('should count commits after the one its last release was computed at', async () => {
       currents = { 'package-a': released('1.0.0') };
 
       await run({}, [packageA]);
 
       readRange('abc123..HEAD');
       expect(changelogFor('package-a')).toMatchObject({ previousVersion: 'v1.0.0', revisionRange: 'abc123..HEAD' });
-      expect(gitTags.getLatestTagForPackage).not.toHaveBeenCalled();
-      expect(gitTags.getLatestTag).not.toHaveBeenCalled();
     });
 
     it('should count a graduation from its last stable release', async () => {

@@ -61,6 +61,12 @@ describe('standing-pr update after the release branch was deleted on the remote'
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'chore: init');
     git(repo, 'tag', 'v1.0.0');
+    writeFileSync(
+      join(repo, 'releasekit.versions.json'),
+      JSON.stringify({ '.': { name: 'rk-pkg', version: '1.0.0', at: git(repo, 'rev-parse', 'HEAD') } }),
+    );
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'chore: adopt the version record');
     git(repo, 'remote', 'add', 'origin', remote);
     git(repo, 'push', '-q', 'origin', 'main', '--tags', 'main:release/next');
     writeFileSync(join(repo, 'feature.txt'), 'feature\n');

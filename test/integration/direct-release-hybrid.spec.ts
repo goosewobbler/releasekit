@@ -4,6 +4,7 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const RELEASE_CLI = fileURLToPath(new URL('../../packages/release/dist/cli.js', import.meta.url));
 
@@ -75,6 +76,7 @@ describe('direct-commit release of hybrid packages', () => {
     git(repo, 'commit', '-qm', 'chore: init');
     git(repo, 'tag', 'rk-napi@v0.1.0');
     git(repo, 'tag', 'rk-dart@v0.1.0');
+    adoptReleases(repo, '${packageName}@v${version}');
     write(join(repo, 'packages', 'napi', 'src', 'lib.rs'), '// napi feature\n');
     write(join(repo, 'packages', 'dart', 'lib', 'rk_dart.dart'), '// dart feature\n');
     git(repo, 'commit', '-qam', 'feat: add features');

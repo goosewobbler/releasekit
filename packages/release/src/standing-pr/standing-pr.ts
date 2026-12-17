@@ -127,7 +127,6 @@ const ManifestVersionOutputSchema = z
     sharedEntries: VersionOutputSchema.shape.sharedEntries,
     bundledReleases: VersionOutputSchema.shape.bundledReleases,
     tags: z.array(z.string()),
-    baselineTags: z.array(z.string()).optional(),
   })
   .passthrough();
 
@@ -337,7 +336,7 @@ async function deleteReleaseBranch(releaseBranch: string, cwd: string, expectedT
 }
 
 // GitHub 422s a PR body over 65,536 chars; cap below that so an oversized changelog (usually a package with no
-// baseline tag, spanning all history) truncates instead of failing PR creation.
+// entry in the version record, spanning all history) truncates instead of failing PR creation.
 export const STANDING_PR_BODY_CAP = 64000;
 
 function truncateAtLineBoundary(text: string, maxChars: number): string {
@@ -351,8 +350,8 @@ function truncateAtLineBoundary(text: string, maxChars: number): string {
 
 const TRUNCATION_NOTICE =
   "> **Changelog truncated** — the full changelog exceeded GitHub's PR-body limit and was shortened here. " +
-  "Each package's complete changelog is in its `CHANGELOG.md`. This usually means a package has no prior " +
-  'release tag, so its changelog spans the entire git history — create baseline tags to scope it.';
+  "Each package's complete changelog is in its `CHANGELOG.md`. This usually means a package has no entry in " +
+  '`releasekit.versions.json`, so its changelog spans the entire git history — add one to scope it.';
 
 // Last resort when even a fully trimmed changelog leaves the body over the cap. Dropping the notes region keeps the
 // PR updatable (a 422 would wedge every future update); publish regenerates the notes from source anyway.

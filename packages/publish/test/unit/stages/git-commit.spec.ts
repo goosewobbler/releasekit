@@ -162,24 +162,6 @@ describe('git-commit stage', () => {
     expect(ctx.output.git.tags).toEqual(['a@v1.0.0', 'b@v1.0.0']);
   });
 
-  it('should also create baseline tags when present on input', async () => {
-    const ctx = createContext({
-      input: {
-        dryRun: false,
-        updates: [{ packageName: 'a', newVersion: '1.0.0', filePath: 'a/package.json' }],
-        changelogs: [],
-        commitMessage: 'release',
-        tags: ['v1.0.0'],
-        baselineTags: ['release/v1.0.0'],
-      },
-    });
-
-    await runGitCommitStage(ctx);
-
-    expect(fakeGit.tagged.map((t) => t.name)).toEqual(['v1.0.0', 'release/v1.0.0']);
-    expect(ctx.output.git.tags).toEqual(['v1.0.0', 'release/v1.0.0']);
-  });
-
   it('should pass skipHooks to commit when skipHooks is true', async () => {
     const ctx = createContext({
       config: {
@@ -290,16 +272,16 @@ describe('git-commit stage', () => {
       expect(ctx.output.git.tags).toContain('foo@v1.0.0');
     });
 
-    it('should tag HEAD with the release and baseline tags without a commit message', async () => {
+    it('should tag HEAD with the release tags without a commit message', async () => {
       seedGit({ headSha: 'merge123' });
       const ctx = createContext();
       ctx.cliOptions.skipGitCommit = true;
-      ctx.input = { ...ctx.input, commitMessage: undefined, baselineTags: ['release/foo@v1.0.0'] };
+      ctx.input = { ...ctx.input, commitMessage: undefined };
 
       await runGitCommitStage(ctx);
 
-      expect(fakeGit.tagged.map((t) => t.name)).toEqual(['foo@v1.0.0', 'release/foo@v1.0.0']);
-      expect(ctx.output.git.tags).toEqual(['foo@v1.0.0', 'release/foo@v1.0.0']);
+      expect(fakeGit.tagged.map((t) => t.name)).toEqual(['foo@v1.0.0']);
+      expect(ctx.output.git.tags).toEqual(['foo@v1.0.0']);
       expect(ctx.output.git.commitSha).toBe('merge123');
     });
   });

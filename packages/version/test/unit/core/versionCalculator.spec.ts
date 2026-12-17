@@ -297,7 +297,6 @@ describe('Version Calculator', () => {
     });
 
     // A stable manifest on a first release with --stable applies the bump (1.0.0 → 2.0.0) rather than graduating.
-    // The guard makes the overshoot visible/escapable without changing the resolved version.
     function stableFirstReleaseMocks() {
       vi.spyOn(semver, 'prerelease').mockReturnValue(null);
       vi.spyOn(versionUtils, 'bumpVersion').mockReturnValue('2.0.0');
@@ -311,41 +310,19 @@ describe('Version Calculator', () => {
       current: firstRelease('1.0.0'),
     };
 
-    it('should warn but still apply the bump on a first-release stable manifest', async () => {
+    it('should fail a first-release stable-manifest bump', async () => {
       stableFirstReleaseMocks();
       const config = { ...defaultConfig, stableOnly: true, type: 'major' as const };
-      const version = await calc(config as Config, stableFirstReleaseOptions);
-      expect(version).toBe('2.0.0');
-      expect(logging.log).toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
-    });
-
-    it('should abort a first-release stable-manifest bump under mismatchStrategy "error"', async () => {
-      stableFirstReleaseMocks();
-      const config = { ...defaultConfig, stableOnly: true, type: 'major' as const, mismatchStrategy: 'error' as const };
       await expect(calc(config as Config, stableFirstReleaseOptions)).rejects.toThrow(
-        /First-release version overshoot/,
+        /First-release version overshoot: .*would publish 2\.0\.0, not 1\.0\.0.*allowFirstBump/,
       );
     });
 
-    it('should apply the bump silently when allowFirstBump acknowledges it', async () => {
+    it('should apply the bump when allowFirstBump acknowledges it', async () => {
       stableFirstReleaseMocks();
       const config = { ...defaultConfig, stableOnly: true, type: 'major' as const, allowFirstBump: true };
       const version = await calc(config as Config, stableFirstReleaseOptions);
       expect(version).toBe('2.0.0');
-      expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
-    });
-
-    it('should apply the bump silently under mismatchStrategy "ignore"', async () => {
-      stableFirstReleaseMocks();
-      const config = {
-        ...defaultConfig,
-        stableOnly: true,
-        type: 'major' as const,
-        mismatchStrategy: 'ignore' as const,
-      };
-      const version = await calc(config as Config, stableFirstReleaseOptions);
-      expect(version).toBe('2.0.0');
-      expect(logging.log).not.toHaveBeenCalledWith(expect.stringContaining('will publish 2.0.0, not 1.0.0'), 'warning');
     });
   });
 

@@ -84,7 +84,7 @@ describe('toDisplayVersion', () => {
     expect(toDisplayVersion('v1.2.0')).toBe('1.2.0');
   });
 
-  it('should strip a baseline release/v… tag', () => {
+  it('should strip a prefixed release/v… tag', () => {
     expect(toDisplayVersion('release/v1.2.0')).toBe('1.2.0');
   });
 

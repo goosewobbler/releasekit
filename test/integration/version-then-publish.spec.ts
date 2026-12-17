@@ -4,6 +4,7 @@ import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { adoptReleases } from './adopt.js';
 
 const RELEASEKIT = fileURLToPath(new URL('../../packages/release/dist/dispatcher.js', import.meta.url));
 
@@ -80,6 +81,7 @@ describe('version and publish run separately', () => {
       git('commit', '-qm', 'chore: init');
       git('tag', 'bridge@v1.0.0');
       git('tag', 'driver@v1.0.0');
+      adoptReleases(repo, '${packageName}@v${version}');
       write('crates/bridge/src/lib.rs', '// replace the IPC API\n');
       git('commit', '-qam', 'feat(bridge)!: replace the IPC API');
 

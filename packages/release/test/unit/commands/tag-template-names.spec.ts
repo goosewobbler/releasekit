@@ -53,7 +53,7 @@ describe.each(SHAPES)('a tagTemplate using $variable', { timeout: 30_000 }, ({ t
     rmSync(root, { recursive: true, force: true });
   });
 
-  /** A scoped monorepo whose packages were last released under another tool's tags, then given a fix. */
+  /** A scoped monorepo whose packages were last released under another tool's tags, adopted, then given a fix. */
   function setUpRepo(config: Record<string, unknown> = {}): void {
     git(root, 'init', '-q', '--bare', '-b', 'main', remote);
     mkdirSync(repo);
@@ -86,6 +86,14 @@ describe.each(SHAPES)('a tagTemplate using $variable', { timeout: 30_000 }, ({ t
     });
     git(repo, 'tag', previous);
     git(repo, 'tag', previous.replace('pkg', 'other'));
+    const at = git(repo, 'rev-parse', 'HEAD');
+    const entry = (name: string) => ({ name: `@scope/${name}`, version: '1.2.3', at });
+    writeFileSync(
+      join(repo, 'releasekit.versions.json'),
+      JSON.stringify({ 'packages/other': entry('other'), 'packages/pkg': entry('pkg') }),
+    );
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'chore: adopt the version record');
     writeFileSync(join(repo, 'packages', 'pkg', 'index.js'), '// fixed\n');
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'fix: correct a typo');

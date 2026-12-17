@@ -8,7 +8,6 @@ import * as commitParser from '../../../src/changelog/commitParser.js';
 import * as calculator from '../../../src/core/versionCalculator.js';
 import { planGroupReleases, versionPackages } from '../../../src/core/versionPackages.js';
 import * as gitTags from '../../../src/git/tagsAndBranches.js';
-import * as tagVerification from '../../../src/git/tagVerification.js';
 import * as packageManagement from '../../../src/package/packageManagement.js';
 import * as pubHandler from '../../../src/pub/pubHandler.js';
 import type { VersionRecord } from '../../../src/record/recordFile.js';
@@ -20,7 +19,6 @@ import { entriesOfRange, rangeOf } from '../../utils/commitRange.js';
 import { workspaceOf } from '../../utils/workspace.js';
 
 vi.mock('../../../src/git/tagsAndBranches.js');
-vi.mock('../../../src/git/tagVerification.js');
 vi.mock('../../../src/utils/logging.js');
 vi.mock('../../../src/core/versionCalculator.js');
 vi.mock('../../../src/package/packageManagement.js');
@@ -80,9 +78,6 @@ describe('versionPackages with groups', () => {
     );
     vi.mocked(fs.readFileSync, { partial: true }).mockReturnValue('{}');
     vi.mocked(path.join, { partial: true }).mockImplementation((...args) => args.join('/'));
-    vi.mocked(gitTags.getLatestTag).mockResolvedValue('');
-    vi.mocked(gitTags.getLatestTagForPackage).mockResolvedValue('');
-    vi.mocked(tagVerification.verifyTag, { partial: true }).mockResolvedValue({ exists: true, reachable: true });
     vi.mocked(commitParser.changelogEntriesOf).mockImplementation(entriesOfRange);
     vi.mocked(commitParser.uncountedMerges).mockResolvedValue([]);
     vi.mocked(commitParser.recordCommits).mockResolvedValue(new Set());
@@ -96,7 +91,6 @@ describe('versionPackages with groups', () => {
     vi.spyOn(formatting, 'formatTag').mockImplementation((version, prefix, name) =>
       name ? `${name}@${prefix}${version}` : `${prefix}${version}`,
     );
-    vi.spyOn(formatting, 'deriveBaselineTagPrefix').mockReturnValue(undefined);
   });
 
   afterEach(() => vi.restoreAllMocks());

@@ -52,9 +52,15 @@ function createRepo(versionConfig: Record<string, unknown>): string {
   git(projectDir, 'config', 'tag.gpgsign', 'false');
   git(projectDir, 'add', '.');
   git(projectDir, 'commit', '-qm', 'chore: initial commit');
+  const at = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: projectDir, encoding: 'utf8' }).trim();
+  const record: Record<string, unknown> = {};
   for (const name of ['app', 'lib', 'util']) {
     git(projectDir, 'tag', `${name}@v1.0.0`);
+    record[`packages/${name}`] = { name, version: '1.0.0', at };
   }
+  fs.writeFileSync(path.join(projectDir, 'releasekit.versions.json'), JSON.stringify(record));
+  git(projectDir, 'add', '.');
+  git(projectDir, 'commit', '-qm', 'chore: adopt the version record');
   return projectDir;
 }
 

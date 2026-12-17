@@ -78,7 +78,8 @@ The atomic unit: a version bump + changelog entry + git commit + git tag + regis
 
 - A shallow clone fails the version step; always use `fetch-depth: 0`.
 - Editing an entry declares that version released at that commit.
-- A package without an entry starts from its manifest and counts its whole history. Until [#1097](https://github.com/goosewobbler/releasekit/issues/1097), its last release tag seeds an entry.
+- A package without an entry starts from its manifest and counts its whole history.
+- A project without `releasekit.versions.json` fails the version step. `releasekit init` writes it, with an entry for each package it finds a release tag for.
 - `version.packageSpecificTags: true` creates per-package tags (e.g. `scope-core@v1.2.3`) instead of a single repo-wide tag.
 
 ### Pre-1.0 breaking changes

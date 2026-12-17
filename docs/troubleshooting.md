@@ -36,23 +36,13 @@ Each section below covers a specific failure mode. Search for the exact message 
 
 ---
 
-### mismatchStrategy: package.json version (X) differs from tag (Y)
+### This project has no releasekit.versions.json
 
-**Symptom:** The version stage logs a mismatch warning between the `package.json` version and the latest git tag and either aborts or continues unexpectedly.
+**Symptom:** The version step fails with `This project has no releasekit.versions.json. Run releasekit init to write it`.
 
-**Cause:** The version written to `package.json` has diverged from the version encoded in the latest git tag. This typically happens after a manual version bump, a partial release, or cherry-picking a version commit without its accompanying tag.
+**Cause:** The version step reads each package's last release from the [version record](./cli.md#version-record), and the project doesn't have one.
 
-**Fix:** The `version.mismatchStrategy` config option controls behaviour:
-
-| Strategy | Behaviour |
-|----------|-----------|
-| `warn` (default) | Log a warning and continue using the git tag |
-| `error` | Abort with a non-zero exit code |
-| `prefer-git` | Silently trust the git tag; ignore `package.json` |
-| `prefer-package` | Silently trust `package.json`; ignore the tag |
-| `ignore` | Suppress the warning and continue |
-
-Set the appropriate strategy in `releasekit.config.json` under `version.mismatchStrategy`. If you want to resync permanently, align `package.json` and the tag manually, then re-run.
+**Fix:** Run `releasekit init`. It writes the record with an entry for each package it finds a release tag for, from ReleaseKit or the tool you're adopting it from; pass `--tag-template` for tags in another shape, such as the template `version.baselineTagTemplate` set. Check the entries, then commit the file on its own.
 
 ---
 

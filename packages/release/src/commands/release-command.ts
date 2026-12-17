@@ -16,7 +16,7 @@ export function createReleaseCommand(): Command {
     .option('--stable', 'Graduate prerelease packages to stable without bumping', false)
     .option(
       '--allow-first-bump',
-      'Acknowledge applying a bump on a first release with an already-stable manifest (silences the overshoot warning)',
+      'Apply a bump on a first release with an already-stable manifest, which otherwise fails the run',
       false,
     )
     .option('-s, --sync', 'Use synchronized versioning across all packages', false)

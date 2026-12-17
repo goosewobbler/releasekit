@@ -58,6 +58,12 @@ describe('runPreview commit scope in a standing-PR feeder', () => {
     git(dir, 'add', '.');
     git(dir, 'commit', '-q', '-m', 'chore: init');
     git(dir, 'tag', 'v1.0.0');
+    writeFileSync(
+      join(dir, 'releasekit.versions.json'),
+      JSON.stringify({ '.': { name: 'test-pkg', version: '1.0.0', at: git(dir, 'rev-parse', 'HEAD') } }),
+    );
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'chore: adopt the version record');
 
     forge = createFakeForge();
     vi.mocked(forgeFor).mockReturnValue(forge);
