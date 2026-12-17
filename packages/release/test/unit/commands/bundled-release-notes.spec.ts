@@ -49,6 +49,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
     vi.stubEnv('GITHUB_EVENT_NAME', '');
     vi.stubEnv('GITHUB_EVENT_PATH', '');
+    vi.stubEnv('GITHUB_SHA', undefined);
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
     vi.stubEnv('GITHUB_TOKEN', 'token');
     vi.stubEnv('GH_TOKEN', '');
