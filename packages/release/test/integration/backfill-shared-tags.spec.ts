@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { error, info } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { editReleaseBody, getReleaseInfo } from '../../../src/backfill/github-release.js';
-import { createBackfillCommand } from '../../../src/commands/backfill-command.js';
+import { editReleaseBody, getReleaseInfo } from '../../src/backfill/github-release.js';
+import { createBackfillCommand } from '../../src/commands/backfill-command.js';
 
-vi.mock('../../../src/backfill/github-release.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/backfill/github-release.js')>()),
+vi.mock('../../src/backfill/github-release.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/backfill/github-release.js')>()),
   getReleaseInfo: vi.fn(() => ({ isDraft: false, body: '' })),
   editReleaseBody: vi.fn(),
 }));

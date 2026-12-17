@@ -24,7 +24,7 @@
     "test": "vitest run --dir test/unit",
     "test:integration": "vitest run --dir test/integration",
     "test:unit": "vitest run --coverage --dir test/unit",
-    "test:coverage": "vitest run --coverage --dir test/unit",
+    "test:coverage": "vitest run --coverage --dir test",
     "lint": "biome check .",
     "typecheck": "tsc --noEmit"
   },
