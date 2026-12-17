@@ -29,8 +29,6 @@ describe('standing-pr update after the release branch was deleted on the remote'
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
     vi.stubEnv('GITHUB_TOKEN', 'token');
-    vi.stubEnv('GITHUB_EVENT_NAME', '');
-    vi.stubEnv('GITHUB_EVENT_PATH', '');
     vi.mocked(forgeFor).mockReturnValue(createFakeForge());
     vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

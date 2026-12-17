@@ -13,7 +13,6 @@ describe('resolvePreviewContext', () => {
     vi.clearAllMocks();
     vi.stubEnv('GITHUB_TOKEN', 'test-token');
     vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
-    vi.stubEnv('GITHUB_EVENT_PATH', '');
   });
 
   afterEach(() => {
