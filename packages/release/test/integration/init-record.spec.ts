@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInitCommand } from '../../../src/commands/init-command.js';
-import { createReleaseCommand } from '../../../src/commands/release-command.js';
+import { createInitCommand } from '../../src/commands/init-command.js';
+import { createReleaseCommand } from '../../src/commands/release-command.js';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf-8' }).trim();

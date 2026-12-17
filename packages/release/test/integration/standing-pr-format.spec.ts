@@ -4,11 +4,11 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeForge, type FakeForge } from '@releasekit/forge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createStandingPRCommand } from '../../../src/commands/standing-pr-command.js';
-import { forgeFor } from '../../../src/github.js';
+import { createStandingPRCommand } from '../../src/commands/standing-pr-command.js';
+import { forgeFor } from '../../src/github.js';
 
-vi.mock('../../../src/github.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/github.js')>()),
+vi.mock('../../src/github.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/github.js')>()),
   forgeFor: vi.fn(),
 }));
 

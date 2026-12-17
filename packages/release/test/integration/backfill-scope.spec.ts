@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPipeline } from '@releasekit/notes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBackfillCommand } from '../../../src/commands/backfill-command.js';
+import { createBackfillCommand } from '../../src/commands/backfill-command.js';
 
 vi.mock('@releasekit/notes', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@releasekit/notes')>()),
