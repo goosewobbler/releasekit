@@ -4,9 +4,9 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Package } from '@manypkg/get-packages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VersionRecord } from '../../../src/record/recordFile.js';
-import { readVersionRecord, recordRelease } from '../../../src/record/versionRecord.js';
-import type { Config } from '../../../src/types.js';
+import { VersionRecord } from '../../src/record/recordFile.js';
+import { readVersionRecord, recordRelease } from '../../src/record/versionRecord.js';
+import type { Config } from '../../src/types.js';
 
 describe('version record', () => {
   let root: string;
