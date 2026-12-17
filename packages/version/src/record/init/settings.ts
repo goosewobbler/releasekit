@@ -1,6 +1,5 @@
 import type { Config } from '../../types.js';
 import { formatVersionPrefix } from '../../utils/formatting.js';
-import type { VersionRecordEntry } from '../versionRecord.js';
 import type { TagShape } from './presets.js';
 
 export interface InitSetting {
@@ -30,8 +29,8 @@ export interface Evidence {
   shape: TagShape | undefined;
   /** Some of the tags in `shape`. */
   tags: string[];
-  /** The record's entries for the packages ReleaseKit versions. */
-  entries: VersionRecordEntry[];
+  /** The versions of the packages ReleaseKit versions: the record's, or the manifest's where it has no entry. */
+  versions: Array<{ name: string; version: string }>;
   /** Some of the private packages' tags in a per-package `shape`. */
   privateTags: string[];
 }
@@ -62,7 +61,7 @@ function tagSettings(pattern: string): Pick<InitSetting, 'key' | 'value'>[] | un
 }
 
 /** The settings that continue the repo's releases, from its tag shape and the record. */
-export function adoptSettings({ shape, tags, entries, privateTags }: Evidence, config: Config): InitSettings {
+export function adoptSettings({ shape, tags, versions, privateTags }: Evidence, config: Config): InitSettings {
   const result: InitSettings = { settings: [], differences: [], lockstep: false };
   if (!shape) {
     result.newSeries = 'the repo has no release tags in a shape init knows';
@@ -98,13 +97,13 @@ export function adoptSettings({ shape, tags, entries, privateTags }: Evidence, c
   }
 
   if (perPackage) {
-    const versions = [...new Map(entries.map((entry) => [entry.version, entry])).values()];
-    if (versions.length > 1) {
-      const [a, b] = versions;
-      const evidence = `the record's versions, such as ${a.name} ${a.version} and ${b.name} ${b.version}`;
+    const distinct = [...new Map(versions.map((pkg) => [pkg.version, pkg])).values()];
+    if (distinct.length > 1) {
+      const [a, b] = distinct;
+      const evidence = `the packages' versions, such as ${a.name} ${a.version} and ${b.name} ${b.version}`;
       add({ key: 'sync', value: false, evidence }, config.sync);
     } else {
-      result.lockstep = entries.length > 1;
+      result.lockstep = versions.length > 1;
     }
   }
   if (privateTags.length > 0) {

@@ -211,10 +211,14 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   const ownVersion = (pkg: Package) => (packages.length > 1 ? manifestVersion(pkg, config) : undefined);
   const reader = await TagReader.open(root);
   // Only the packages init writes choose the shape, so recorded ones whose tags changed shape don't stop a re-run.
-  const shape =
+  let shape =
     missing.length > 0 || options.tagTemplate
       ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion)
       : undefined;
+  // A config init writes needs the tag settings even where the packages it writes have no tags.
+  if (!shape && !options.followConfig) {
+    shape = await chooseShape(reader, packages, config, undefined, ownVersion);
+  }
 
   // A repo-wide shape tags every package alike, so only a per-package one shows that private packages were released.
   let privateTags: string[] = [];
@@ -222,8 +226,8 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     const privates = privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
     privateTags = reader.sample(shape, privates);
     if (privateTags.length > 0 && !options.followConfig) {
-      const known = new Set(packages);
-      const added = privates.filter((pkg) => !known.has(pkg));
+      const known = new Set(packages.map((pkg) => pkg.dir));
+      const added = privates.filter((pkg) => !known.has(pkg.dir));
       packages.push(...added);
       missing.push(...added.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]));
     }
@@ -265,13 +269,14 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     fs.writeFileSync(file, serializeVersionRecord(entries));
   }
 
-  const versioned = packages.flatMap((pkg) => entries[versionRecordKey(root, pkg.dir)] ?? []);
+  // A package the record skips still has a version, which sync would move.
+  const versions = packages.flatMap((pkg) => {
+    const version = entries[versionRecordKey(root, pkg.dir)]?.version ?? manifestVersion(pkg, config);
+    return version ? [{ name: pkg.packageJson.name, version }] : [];
+  });
   const settings: InitSettings =
-    shape || missing.length > 0
-      ? adoptSettings(
-          { shape, tags: shape ? reader.sample(shape, packages) : [], entries: versioned, privateTags },
-          config,
-        )
+    shape || missing.length > 0 || !options.followConfig
+      ? adoptSettings({ shape, tags: shape ? reader.sample(shape, packages) : [], versions, privateTags }, config)
       : { settings: [], differences: [], lockstep: false };
   return { ...result, ...settings };
 }

@@ -132,7 +132,7 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     expect(printed()).toContain(
       `tagTemplate: "\${fullPackageName}@\${version}", from tags such as @scope/a@1.2.0, @scope/b@2.0.0`,
     );
-    expect(printed()).toContain("sync: false, from the record's versions, such as @scope/a 1.2.0 and @scope/b 2.0.0");
+    expect(printed()).toContain("sync: false, from the packages' versions, such as @scope/a 1.2.0 and @scope/b 2.0.0");
     expect(printed()).toContain("Remove the tag settings to switch to ReleaseKit's tags");
   });
 
@@ -213,6 +213,32 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     expect(printed()).toContain("includePrivate: true, from private packages' tags, such as app@0.4.0");
   });
 
+  it('should write the tag settings with --force once the record is complete', async () => {
+    monorepo(scoped);
+    commit('chore: release', '@scope/a@1.2.0', '@scope/b@2.0.0');
+    await init();
+
+    await init('--force');
+
+    expect(config().version).toEqual({
+      tagTemplate: `\${fullPackageName}@\${version}`,
+      packageSpecificTags: true,
+      sync: false,
+    });
+  });
+
+  it('should write each private package once with --force over a config that includes them', async () => {
+    write('releasekit.config.json', { version: { includePrivate: true } });
+    monorepo([{ dir: 'packages/a', name: '@scope/a' }]);
+    write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
+    commit('chore: release', '@scope/a@1.0.0', 'app@0.4.0');
+
+    await init('--force');
+
+    expect(Object.keys(record())).toEqual(['packages/a', 'packages/app']);
+    expect(printed().match(/app: 0\.4\.0/g)).toHaveLength(1);
+  });
+
   it("should leave an existing config as it is and report where it differs from the repo's releases", async () => {
     const existing = { version: { packageSpecificTags: true }, publish: { npm: { enabled: false } } };
     write('releasekit.config.json', existing);
@@ -272,6 +298,7 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     expect(record()).toEqual({ 'packages/a': { name: '@scope/a', version: '1.2.0', at } });
     expect(printed()).toContain('@scope/b: no entry, so it starts from its manifest');
     expect(printed()).toContain('its latest tag, @scope/b@2.0.0, has 2.0.0, but its manifest has 2.1.0');
+    expect(config().version.sync).toBe(false);
 
     const edited = { 'packages/a': { name: '@scope/a', version: '1.2.0', at: 'edited' } };
     write('releasekit.versions.json', edited);

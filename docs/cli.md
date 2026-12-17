@@ -315,7 +315,7 @@ The config `init` writes keeps the tags' shape, so the first release continues t
 | `@scope/pkg@1.2.3`, `pkg-v1.2.3`, or a `--tag-template` with a package name | `tagTemplate`, `packageSpecificTags: true` |
 | any other `--tag-template` | `tagTemplate` |
 
-With per-package tags, `init` also writes `sync: false` when the record's entries have more than one version, and `includePrivate: true` when a private package has tags, which gives that package an entry. When every entry has one version, `sync` stays on and keeps the packages on one version; set `version.sync: false` to version them independently. Remove the tag settings to switch to ReleaseKit's tags, which start a new series, as they do in a repo with no tags in a known shape. `init` never changes an existing config: it reports where the config differs from what the tags and record show.
+With per-package tags, `init` also writes `sync: false` when the packages have more than one version (the record's, or the manifest's for a package without an entry), and `includePrivate: true` when a private package has tags, which gives that package an entry. When every package has one version, `sync` stays on and keeps the packages on one version; set `version.sync: false` to version them independently. Remove the tag settings to switch to ReleaseKit's tags, which start a new series, as they do in a repo with no tags in a known shape. `init` never changes an existing config: it reports where the config differs from what the tags and record show.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
