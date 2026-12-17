@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": [
+    "//"
+  ],
+  "tasks": {
+    "test:unit": {
+      "dependsOn": [
+        "^build",
+        "build"
+      ]
+    },
+    "test:coverage": {
+      "dependsOn": [
+        "^build",
+        "build"
+      ]
+    }
+  }
+}
