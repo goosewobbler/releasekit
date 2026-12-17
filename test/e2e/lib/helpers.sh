@@ -67,7 +67,7 @@ adopt_releases() {
   node --input-type=module -e "
     import { pathToFileURL } from 'node:url';
     const { initVersionRecord, loadConfig } = await import(pathToFileURL(process.argv[1]).href);
-    await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate });
+    await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate, followConfig: true });
   " "$(package_dist version)/index.js" >/dev/null 2>&1 || true
 }
 
