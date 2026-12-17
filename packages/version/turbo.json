@@ -4,12 +4,6 @@
     "//"
   ],
   "tasks": {
-    "test:unit": {
-      "dependsOn": [
-        "^build",
-        "build"
-      ]
-    },
     "test:coverage": {
       "dependsOn": [
         "^build",
