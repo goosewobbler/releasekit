@@ -4,7 +4,7 @@ Development sequencing for ReleaseKit, grouped by theme. Each theme is a durable
 
 Status legend: 🚧 in flight · ⏭️ near-term · 📋 planned · 🔭 later.
 
-**Current focus:** hardening release notes (the differentiator) and laying the machine-readable CLI foundation, then the two competitive fronts — change-file support and trusted publishing.
+**Current focus:** trusted publishing, then change-file support, deepening the supported ecosystems, and release lifecycle and recovery.
 
 ---
 
@@ -16,26 +16,27 @@ The clearest differentiator — no competitor ships LLM-enhanced notes — so th
 
 - [x] Security hardening: neutralize `<!-- releasekit-* -->` marker sequences in LLM and edited-region output; delimit attacker-writable commit text in prompts — [#540](https://github.com/goosewobbler/releasekit/issues/540)
 - [x] Kill model-ID rot: `llm.model` is required and validated at config load — no shipped model defaults to rot ([ADR-0005](./docs/adr/0005-llm-enhanced-notes-require-an-explicit-model-no-defaults.md)); enum-validate `provider` — [#541](https://github.com/goosewobbler/releasekit/issues/541)
-- [ ] Quality guardrail: eval harness (golden fixtures + cached-response replay + prompt snapshots) so the differentiator can't silently regress — [#542](https://github.com/goosewobbler/releasekit/issues/542)
+- [x] Quality guardrail: eval harness (golden fixtures + cached-response replay + prompt snapshots) so the differentiator can't silently regress — [#542](https://github.com/goosewobbler/releasekit/issues/542)
 - [x] Reliability batch: per-task soft-fail, thinking-model text path, retry classification, large-release chunking, concurrency bound — [#543](https://github.com/goosewobbler/releasekit/issues/543)
-- 🔭 Surface the computed release summary in the standing-PR body (reuse the existing `summarize` output).
 - 🔭 Per-package style profiles — distinct voice for user-facing vs internal packages.
 - 🔭 Streaming provider output for CLI / backfill UX.
 - 🔭 Zero-config local-first path (Ollama) documented as the keyless default.
 
-### Machine-readable & agent-operable surface ⏭️
+### Machine-readable & agent-operable surface 🚧
 
 One surface for humans, CI, and agents. Direction set by [ADR-0002](./docs/adr/0002-no-mcp-server-cli-is-the-agent-surface.md) (CLI + skill, not MCP).
 
-- [ ] CLI contract foundation: uniform `--json` envelope, structured error codes with retry semantics, `changed` reporting, dry-run as a structured plan — [#544](https://github.com/goosewobbler/releasekit/issues/544)
-- [ ] Ship a releasekit skill + AGENTS.md snippet + agent-safety docs (propose → approve → CI-publishes-via-OIDC) — [#549](https://github.com/goosewobbler/releasekit/issues/549)
+- [x] CLI contract foundation: uniform `--json` envelope, structured error codes with retry semantics, `changed` reporting — [#544](https://github.com/goosewobbler/releasekit/issues/544)
+- [x] Standing-PR body documented as an interface, AGENTS.md snippet and agent-safety docs — [#549](https://github.com/goosewobbler/releasekit/issues/549)
+- [ ] Dry-run as a structured plan in the JSON envelope — [#686](https://github.com/goosewobbler/releasekit/issues/686)
+- [ ] Dogfood the standing-PR agent guidance on a real consumer, then decide on a releasekit skill — [#687](https://github.com/goosewobbler/releasekit/issues/687)
 - 🔭 Agent-artifact lockstep — keep an MCP server's npm package, its `server.json`, and any plugin/skill wrapper on one version; `server.json` sync + `mcp-publisher publish` as a post-publish step. Gated on the MCP registry reaching GA.
 
 ### Trusted publishing & supply chain ⏭️
 
 The field's clearest differentiation window: all three current registries do OIDC, no tool owns it end-to-end, and registry policy churn is the moat argument against hand-rolled scripts.
 
-- [ ] OIDC across registries: `releasekit doctor` config check, crates.io OIDC (currently token-only), first-publish detection, pub.dev tag-pattern templates, npm provenance surfacing — [#546](https://github.com/goosewobbler/releasekit/issues/546)
+- [ ] OIDC across registries: crates.io OIDC (currently token-only), first-publish detection, pub.dev tag-pattern templates, npm provenance surfacing — [#546](https://github.com/goosewobbler/releasekit/issues/546)
 - 🔭 Verified bot commits via the GitHub GraphQL commit API (standing-PR commits show as Verified).
 - 🔭 `publishConfig.registry` audit + a Verdaccio / GitHub Packages / Unity UPM docs page (npm-protocol reuse; likely zero code).
 
@@ -49,7 +50,8 @@ Direction and format set by [ADR-0003](./docs/adr/0003-optional-change-file-inpu
 
 Depth in the standing-PR control plane and the roll-forward recovery model — the areas competitors are thinnest.
 
-- [ ] Prerelease escalation + always-visible stabilize preview (resolves the [#335](https://github.com/goosewobbler/releasekit/issues/335) class where labels can't jump a prerelease to a new major line) — design in [#552](https://github.com/goosewobbler/releasekit/issues/552)
+- [x] Prerelease escalation + always-visible stabilize preview (resolves the [#335](https://github.com/goosewobbler/releasekit/issues/335) class where labels can't jump a prerelease to a new major line) — design in [#552](https://github.com/goosewobbler/releasekit/issues/552)
+- [ ] `releasekit doctor`: diagnose a project's config and environment in one read-only pass (config, manifests, version record and tags, CI guards, publish auth incl. the OIDC trusted-publisher check) — [#1169](https://github.com/goosewobbler/releasekit/issues/1169)
 - [ ] `releasekit sync`: reconcile local version/tag state against registries; a one-command answer for partial-publish recovery — [#548](https://github.com/goosewobbler/releasekit/issues/548)
 - [ ] Graduate backfill out of experimental (dogfood on this repo) — [#539](https://github.com/goosewobbler/releasekit/issues/539)
 - 🔭 Channel promotion as a first-class op — move an npm dist-tag instead of republishing when graduating a prerelease.
@@ -70,7 +72,7 @@ ReleaseKit's pipeline is registry-agnostic; this section tracks which ecosystems
 | **crates.io** (Rust) | Push API (OIDC queued — [#546](https://github.com/goosewobbler/releasekit/issues/546)) |
 | **pub.dev** (Dart/Flutter) | Push API, OIDC (tag-triggered) |
 
-Enablement is symmetric across ecosystems: detection enables, config opts out ([ADR-0004](./docs/adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md), [#554](https://github.com/goosewobbler/releasekit/issues/554)). Every detected ecosystem is versioned and published by default, with `version.<eco>.enabled` and `publish.<eco>.enabled` as independent opt-outs. Known gaps: crates.io and pub.dev publishing stays off when the config has no `publish` block ([#667](https://github.com/goosewobbler/releasekit/issues/667)), and version-groups mode doesn't yet bump `pubspec.yaml` or honour `version.pub.enabled` ([#649](https://github.com/goosewobbler/releasekit/issues/649)).
+Enablement is symmetric across ecosystems: detection enables, config opts out ([ADR-0004](./docs/adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md), [#554](https://github.com/goosewobbler/releasekit/issues/554)). Every detected ecosystem is versioned and published by default, with `version.<eco>.enabled` and `publish.<eco>.enabled` as independent opt-outs.
 
 ### Deepening the supported three ⏭️
 
