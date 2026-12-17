@@ -1,9 +1,16 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { findConfigFile, loadConfig } from '@releasekit/config';
+import { findConfigFile } from '@releasekit/config';
 import { EXIT_CODES, error, info, success, warn } from '@releasekit/core';
 import { detectMonorepo } from '@releasekit/notes';
-import { BaseVersionError, initVersionRecord, VersionErrorCode } from '@releasekit/version';
+import {
+  BaseVersionError,
+  type InitRecordOptions,
+  type InitRecordResult,
+  type InitSetting,
+  initVersionRecord,
+  VersionErrorCode,
+} from '@releasekit/version';
 import { Command } from 'commander';
 import { runLabelsSync } from './labels-command.js';
 
@@ -20,11 +27,13 @@ function printNextSteps(): void {
   info(`  4. Wire up CI — see the setup guide:          ${CI_GUIDE_URL}`);
 }
 
-async function writeRecord(tagTemplate: string | undefined): Promise<void> {
-  const result = await initVersionRecord({ tagTemplate });
+const TAG_SETTINGS = new Set<InitSetting['key']>(['versionPrefix', 'tagTemplate', 'packageSpecificTags']);
+
+async function writeRecord(options: InitRecordOptions): Promise<InitRecordResult> {
+  const result = await initVersionRecord(options);
   if (result.written.length === 0 && result.skipped.length === 0) {
     info(`${RECORD_FILE} already has an entry for every package`);
-    return;
+    return result;
   }
   success(`Wrote ${RECORD_FILE}${result.source ? ` from ${result.source} tags` : ''}`);
   for (const { name, version, tag } of result.written) {
@@ -33,18 +42,39 @@ async function writeRecord(tagTemplate: string | undefined): Promise<void> {
   for (const { name, reason } of result.skipped) {
     warn(`  ${name}: no entry, so it starts from its manifest: ${reason}`);
   }
+  return result;
 }
 
-function loadError(configPath: string): string | undefined {
-  try {
-    loadConfig({ configPath });
-    return undefined;
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+function reportSettings(result: InitRecordResult): void {
+  if (result.settings.length > 0) {
+    info("Settings that continue the repo's releases:");
+    for (const { key, value, evidence } of result.settings) {
+      info(`  ${key}: ${JSON.stringify(value)}, from ${evidence}`);
+    }
+  }
+  if (result.settings.some(({ key }) => TAG_SETTINGS.has(key))) {
+    info(
+      "These keep the repo's tag format. Remove the tag settings to switch to ReleaseKit's tags, which start a new series.",
+    );
+  }
+  if (result.lockstep) {
+    info(
+      'Every package has the same version, and sync keeps them on one. Set version.sync to false to version them independently.',
+    );
   }
 }
 
-function writeDefaultConfig(configPath: string): void {
+function reportDifferences(configPath: string, result: InitRecordResult): void {
+  if (result.differences.length === 0) {
+    return;
+  }
+  warn(`${configPath} differs from the repo's releases:`);
+  for (const { key, value, evidence, configured } of result.differences) {
+    warn(`  ${key}: ${JSON.stringify(value)} from ${evidence}, but the config gives ${JSON.stringify(configured)}`);
+  }
+}
+
+function writeDefaultConfig(configPath: string, settings: InitSetting[] = []): void {
   let changelogMode: 'root' | 'packages' | 'both';
   try {
     const detected = detectMonorepo(process.cwd());
@@ -70,6 +100,7 @@ function writeDefaultConfig(configPath: string): void {
 
   const defaultConfig = {
     $schema: 'https://goosewobbler.github.io/releasekit/schema.json',
+    ...(settings.length > 0 ? { version: Object.fromEntries(settings.map(({ key, value }) => [key, value])) } : {}),
     notes: {
       changelog: {
         mode: changelogMode,
@@ -96,16 +127,10 @@ export function createInitCommand(): Command {
     .action(async (options) => {
       const existing = findConfigFile(process.cwd());
       const configPath = path.basename(existing ?? 'releasekit.config.json');
-      const unreadable = existing && options.force ? loadError(existing) : undefined;
-
-      // Only a config that doesn't load is replaced first; one that loads is replaced after the record step reads it.
-      if (unreadable) {
-        warn(`Replacing ${configPath}, which doesn't load, so ${RECORD_FILE} ignores its settings: ${unreadable}`);
-        writeDefaultConfig(configPath);
-      }
-
+      const keep = Boolean(existing && !options.force);
+      let result: InitRecordResult | undefined;
       try {
-        await writeRecord(options.tagTemplate);
+        result = await writeRecord({ tagTemplate: options.tagTemplate, followConfig: keep });
       } catch (err) {
         if (BaseVersionError.isVersionError(err) && err.code === VersionErrorCode.PACKAGES_NOT_FOUND) {
           warn(`Not writing ${RECORD_FILE}: ${err.message}. Run init again once the project has a package.`);
@@ -115,10 +140,19 @@ export function createInitCommand(): Command {
         }
       }
 
-      if (existing && !options.force) {
+      if (keep) {
         info(`Keeping the config at ${configPath}. Use --force to overwrite it.`);
-      } else if (!unreadable) {
-        writeDefaultConfig(configPath);
+        if (result) {
+          reportDifferences(configPath, result);
+        }
+      } else {
+        writeDefaultConfig(configPath, result?.settings);
+        if (result) {
+          reportSettings(result);
+        }
+      }
+      if (result?.newSeries) {
+        info(`ReleaseKit's tags start a new series: ${result.newSeries}.`);
       }
 
       // Opt-in so init stays a local generator unless the user asks for the remote label setup.

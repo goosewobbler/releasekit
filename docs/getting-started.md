@@ -38,7 +38,7 @@ Run the init command to create a `releasekit.config.json` with sensible defaults
 releasekit init
 ```
 
-`init` also writes `releasekit.versions.json`, which holds each package's current version and the commit of its last release, read from the project's release tags. Check the entries it lists, then commit the file on its own: a commit that changes it doesn't count towards a release. See [`releasekit init`](cli.md#releasekit-init) for how it reads the tags.
+`init` also writes `releasekit.versions.json`, which holds each package's current version and the commit of its last release, read from the project's release tags. Check the entries it lists, then commit the file on its own: a commit that changes it doesn't count towards a release. The config keeps the shape of those tags, so the first release continues their series. See [`releasekit init`](cli.md#releasekit-init) for how it reads the tags.
 
 Or create the config manually. The minimal config for a single-package npm project:
 

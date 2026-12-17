@@ -80,6 +80,9 @@ describe('initVersionRecord', { timeout: 30_000 }, () => {
       source: `v\${version}`,
       written: [{ name: 'solo', version: '3.1.0', tag: 'v3.1.0' }],
       skipped: [],
+      settings: [],
+      differences: [],
+      lockstep: false,
     });
     expect(record()).toEqual({ '.': { name: 'solo', version: '3.1.0', at } });
   });
@@ -282,7 +285,7 @@ describe('initVersionRecord', { timeout: 30_000 }, () => {
     expect(result.written).toEqual([{ name: 'c', version: '0.3.0', tag: 'c@0.3.0' }]);
     expect(record()).toEqual({ ...edited, 'packages/c': { name: 'c', version: '0.3.0', at } });
 
-    expect(await init()).toEqual({ source: undefined, written: [], skipped: [] });
+    expect(await init()).toMatchObject({ written: [], skipped: [] });
   });
 
   it("should add a package on a re-run where the recorded packages' tags changed shape", async () => {

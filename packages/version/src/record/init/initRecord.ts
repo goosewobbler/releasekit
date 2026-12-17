@@ -5,7 +5,7 @@ import { createGitCli, type Git } from '@releasekit/git';
 import { loadConfig } from '../../config.js';
 import { isGroupMode } from '../../core/groupResolution.js';
 import { discoverWorkspace } from '../../core/workspace.js';
-import type { Config } from '../../types.js';
+import { type Config, toVersionConfig } from '../../types.js';
 import { formatVersionPrefix } from '../../utils/formatting.js';
 import { getVersionFromManifests } from '../../utils/manifestHelpers.js';
 import { hasManifestToBump } from '../../utils/manifestUpdates.js';
@@ -18,14 +18,21 @@ import {
   versionRecordPath,
 } from '../versionRecord.js';
 import { searchShapes, type TagShape, templateShape } from './presets.js';
+import { adoptSettings, type InitSettings } from './settings.js';
 
 export interface InitRecordOptions {
   cwd?: string;
   /** In `tagTemplate`'s syntax; overrides the tag search. */
   tagTemplate?: string;
+  /**
+   * Read the project's config and write entries only for the packages it versions, as for a config init keeps.
+   * Otherwise read ReleaseKit's defaults, as the config init writes does, and also write entries for the private
+   * packages that have tags.
+   */
+  followConfig?: boolean;
 }
 
-export interface InitRecordResult {
+export interface InitRecordResult extends InitSettings {
   /** The template the tags were read with. */
   source?: string;
   written: Array<{ name: string; version: string; tag: string }>;
@@ -100,6 +107,11 @@ class TagReader {
     return packages.some((pkg) => releasesOf(this.tags, shape.template(pkg)).length > 0);
   }
 
+  sample(shape: TagShape, packages: Package[]): string[] {
+    const tags = packages.flatMap((pkg) => releasesOf(this.tags, shape.template(pkg)).slice(0, 1));
+    return [...new Set(tags.map((release) => release.tag))].slice(0, 2);
+  }
+
   /** With a shared shape, `manifest` picks the package's release, since a release may not have bumped every package. */
   async find(shape: TagShape, pkg: Package, manifest: string | undefined): Promise<Found> {
     const name = pkg.packageJson.name;
@@ -118,6 +130,12 @@ class TagReader {
       entry.lastStable = { version: stable.version, at: await this.commit(stable.tag) };
     }
     return { entry, tag: latest.tag };
+  }
+}
+
+class ShapeConflict extends Error {
+  constructor(readonly labels: string) {
+    super(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
   }
 }
 
@@ -151,7 +169,7 @@ async function chooseShape(
     return candidates[0];
   }
   const labels = candidates.map((shape) => shape.label).join(', ');
-  throw new Error(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
+  throw new ShapeConflict(labels);
 }
 
 /** A package's manifest version, unless it's missing or a placeholder. */
@@ -171,28 +189,76 @@ function disagreement(pkg: Package, version: string, config: Config): string | u
   return !isPlaceholder(normalized) && normalized !== (normalizeVersion(version) ?? version) ? committed : undefined;
 }
 
+/** The versionable packages only `includePrivate` brings in. */
+function privatePackages(config: Config, cwd: string | undefined, releasable: Package[]): Package[] {
+  const all = discoverWorkspace({ ...config, includePrivate: true }, cwd).releasable;
+  const without = config.includePrivate
+    ? discoverWorkspace({ ...config, includePrivate: false }, cwd).releasable
+    : releasable;
+  const dirs = new Set(without.map((pkg) => pkg.dir));
+  return all.filter((pkg) => !dirs.has(pkg.dir));
+}
+
 /**
  * Writes `releasekit.versions.json` from the repo's release tags, adding an entry for each versionable package that
- * has none, from its highest tag reachable from `HEAD`.
+ * has none, from its highest tag reachable from `HEAD`, and works out the settings that continue those releases.
  */
 export async function initVersionRecord(options: InitRecordOptions): Promise<InitRecordResult> {
-  const config = loadConfig({ cwd: options.cwd });
+  const config = options.followConfig ? loadConfig({ cwd: options.cwd }) : toVersionConfig();
   const workspace = discoverWorkspace(config, options.cwd);
   const { root } = workspace;
   const record = readVersionRecord(root);
-  const packages = workspace.releasable.filter(
-    (pkg) =>
-      shouldProcessPackage(pkg.packageJson.name, config.skip) &&
-      hasManifestToBump(pkg.dir, config, { repoRoot: root, ignorePaths: isGroupMode(config) }),
-  );
+  const versionable = (pkg: Package) =>
+    shouldProcessPackage(pkg.packageJson.name, config.skip) &&
+    hasManifestToBump(pkg.dir, config, { repoRoot: root, ignorePaths: isGroupMode(config) });
+  const packages = workspace.releasable.filter(versionable);
   const missing = packages.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]);
 
   // A lone package's manifest is often stale, as semantic-release leaves it, so it doesn't pick an older tag.
   const ownVersion = (pkg: Package) => (packages.length > 1 ? manifestVersion(pkg, config) : undefined);
   const reader = await TagReader.open(root);
   // Only the packages init writes choose the shape, so recorded ones whose tags changed shape don't stop a re-run.
-  const shape =
-    missing.length > 0 ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion) : undefined;
+  let shape =
+    missing.length > 0 || options.tagTemplate
+      ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion)
+      : undefined;
+  let privates: Package[] | undefined;
+  const privateOnes = () => {
+    privates ??= privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
+    return privates;
+  };
+  // The settings need a shape even where the packages init writes have no tags, or only private packages have them.
+  // A conflict here costs only the settings, so it doesn't stop init.
+  let conflict: string | undefined;
+  if (!shape) {
+    try {
+      shape = await chooseShape(reader, packages, config, undefined, ownVersion);
+      shape ??= await chooseShape(reader, privateOnes(), config, undefined, ownVersion);
+    } catch (err) {
+      if (!(err instanceof ShapeConflict)) {
+        throw err;
+      }
+      // A kept config may have started a new series on purpose.
+      if (!options.followConfig) {
+        conflict = `the repo's tags have more than one shape (${err.labels}), so pass --tag-template to keep one`;
+      }
+    }
+  }
+
+  // Repo-wide tags cover every package, so they show a private package's releases only where no public package exists.
+  let privateTags: string[] = [];
+  let untaggedPrivate: string[] = [];
+  if (shape && (!shape.shared || packages.length === 0)) {
+    const tagged = privateOnes().filter((pkg) => reader.matches(shape, [pkg]));
+    privateTags = reader.sample(shape, tagged);
+    untaggedPrivate = privateOnes()
+      .filter((pkg) => !tagged.includes(pkg))
+      .map((pkg) => pkg.packageJson.name);
+    if (!options.followConfig) {
+      packages.push(...tagged);
+      missing.push(...tagged.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]));
+    }
+  }
   let noShape = 'the repo has no release tags';
   if (reader.tags.length > 0) {
     noShape = searchShapes().some((known) => reader.matches(known, packages))
@@ -200,7 +266,11 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
       : `none of the repo's tags, such as ${reader.tags.slice(0, 3).join(', ')}, has a shape init knows, so pass --tag-template to name it`;
   }
   const entries: VersionRecordEntries = { ...record };
-  const result: InitRecordResult = { source: shape?.label, written: [], skipped: [] };
+  const result: Pick<InitRecordResult, 'source' | 'written' | 'skipped'> = {
+    source: shape?.label,
+    written: [],
+    skipped: [],
+  };
   for (const pkg of missing) {
     const name = pkg.packageJson.name;
     const found: Found = shape ? await reader.find(shape, pkg, ownVersion(pkg)) : { reason: noShape };
@@ -225,5 +295,25 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   if (result.written.length > 0 || !fs.existsSync(file)) {
     fs.writeFileSync(file, serializeVersionRecord(entries));
   }
-  return result;
+
+  // A package the record skips still has a version, which sync would move.
+  const versions = packages.flatMap((pkg) => {
+    const version = entries[versionRecordKey(root, pkg.dir)]?.version ?? manifestVersion(pkg, config);
+    return version ? [{ name: pkg.packageJson.name, version }] : [];
+  });
+  const settings: InitSettings =
+    shape || missing.length > 0 || !options.followConfig
+      ? adoptSettings(
+          {
+            shape,
+            tags: shape ? reader.sample(shape, packages) : [],
+            versions,
+            privateTags,
+            untaggedPrivate,
+            conflict,
+          },
+          config,
+        )
+      : { settings: [], differences: [], lockstep: false };
+  return { ...result, ...settings };
 }
