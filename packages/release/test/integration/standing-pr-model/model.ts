@@ -92,6 +92,28 @@ function bumpedBy(world: World, mergeSha: string): Record<string, string> {
   return Object.fromEntries(Object.entries(after).filter(([pkg, version]) => before[pkg] !== version));
 }
 
+/** The commit a release on `main` was computed at: its standing PR's base, or an immediate release's parent. */
+function computedAt(world: World, releaseSha: string): string {
+  const pr = [...world.forge.prs.values()].find((p) => p.head === RELEASE_BRANCH && p.mergeCommitSha === releaseSha);
+  return world.git(world.origin, 'rev-parse', `${pr?.closedHeadSha ?? releaseSha}^`);
+}
+
+function assertRecord(model: Model, world: World, main: string): void {
+  const record = world.recordAt(main);
+  const releases = world.subjects('main').filter(({ sha }) => !model.nonReleaseShas.has(sha));
+  for (const pkg of PACKAGES) {
+    const path = `packages/${pkg}`;
+    const latest = releases.find(({ sha }) => world.versionsAt(sha)[pkg] !== world.versionsAt(`${sha}^`)[pkg]);
+    const expected = latest
+      ? { name: pkg, version: world.versionsAt(latest.sha)[pkg], at: computedAt(world, latest.sha) }
+      : world.adoptedRecord[path];
+    expect(
+      record[path] && { name: record[path].name, version: record[path].version, at: record[path].at },
+      `the record on main doesn't hold ${pkg}'s ${latest ? `release in '${latest.subject}'` : 'adopted version'}`,
+    ).toEqual(expected);
+  }
+}
+
 export function assertInvariants(model: Model, world: World): void {
   const { forge, registry, config } = world;
   const main = world.mainSha();
@@ -123,6 +145,8 @@ export function assertInvariants(model: Model, world: World): void {
   for (const { sha, subject } of world.subjects('main')) {
     expect(subject.startsWith(RELEASE_PREFIX), `'${subject}'`).toBe(!model.nonReleaseShas.has(sha));
   }
+
+  assertRecord(model, world, main);
 
   for (const { prNumber, body } of forge.manifestWrites) {
     expect(() => parseManifest(body), `a manifest written to #${prNumber} doesn't parse`).not.toThrow();

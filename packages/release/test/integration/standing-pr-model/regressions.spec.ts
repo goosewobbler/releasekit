@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseManifest } from '../../../src/standing-pr/standing-pr.js';
 import {
@@ -15,7 +17,7 @@ import {
 } from './commands.js';
 import { MAINTAINER, type StatefulForge } from './forge.js';
 import { initialModel, refresh } from './model.js';
-import { isolateJobEnv, RELEASE_BRANCH, World } from './world.js';
+import { isolateJobEnv, RELEASE_BRANCH, type VersionRecord, World } from './world.js';
 
 const current = vi.hoisted(() => ({ forge: undefined as StatefulForge | undefined }));
 vi.mock('../../../src/github.js', async (importOriginal) => ({
@@ -149,4 +151,32 @@ describe('standing-PR model regressions', () => {
     expect(manifest.deselected).toEqual(['rk-a', 'rk-b']);
     expect(manifest.versionOutput.updates).toEqual([]);
   }, 120_000);
+
+  it.each<[string, (record: VersionRecord, adopted: VersionRecord) => void]>([
+    ['dropped', (record) => delete record['packages/rk-a']],
+    [
+      'left at the previous version',
+      (record, adopted) => Object.assign(record, { 'packages/rk-a': adopted['packages/rk-a'] }),
+    ],
+  ])(
+    'should catch a release commit whose record entry is %s',
+    async (_, tamper) => {
+      world = World.create({ sync: false, enforceMergeAuthor: false });
+      current.forge = world.forge;
+      const model = await runSequence(world, [new MergeFeeder('fix', ['rk-a']), new Update('push')]);
+
+      const dir = world.checkout(world.branchSha(RELEASE_BRANCH) as string, RELEASE_BRANCH);
+      const file = path.join(dir, 'releasekit.versions.json');
+      const record = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      tamper(record, world.adoptedRecord);
+      fs.writeFileSync(file, JSON.stringify(record));
+      world.git(dir, 'commit', '-qa', '--amend', '--no-edit');
+      world.git(dir, 'push', '-qf', 'origin', RELEASE_BRANCH);
+
+      await expect(runSequence(world, [new Merge(MAINTAINER)], model)).rejects.toThrow(
+        /the record on main doesn't hold rk-a's release in 'chore: release /,
+      );
+    },
+    120_000,
+  );
 });
