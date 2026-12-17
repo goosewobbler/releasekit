@@ -185,6 +185,7 @@ export async function runPipeline(
           const singleCtx: PipelineContext = {
             ...ctx,
             input: { ...ctx.input, updates: [update] },
+            releaseUpdates: ctx.input.updates,
             output: {
               dryRun: ctx.output.dryRun,
               git: ctx.output.git, // shared so pushPackageTag's push state reaches ctx.output.git

@@ -147,6 +147,8 @@ export interface PublishOutput {
 
 export interface PipelineContext {
   input: VersionOutput;
+  /** The whole release's updates, when `input` holds one of them. */
+  releaseUpdates?: VersionOutput['updates'];
   config: PublishConfig;
   cliOptions: PublishCliOptions;
   packageManager: PackageManager;

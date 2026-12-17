@@ -78,6 +78,34 @@ export function orderNpmUpdates<T extends { packageName: string; filePath: strin
   return [...orderedNpm, ...other];
 }
 
+function npmSkip(target: Pick<NpmTarget, 'packageName' | 'filePath'>, ctx: PipelineContext): SkipDecision | undefined {
+  // Cargo and pub manifests flow through here too; skip them before JSON.parse chokes on TOML/YAML and
+  // emits a confusing "Failed to read package.json" debug.
+  if (!target.filePath.endsWith('package.json')) {
+    return { reason: 'Not an npm package' };
+  }
+
+  const pkgJsonPath = path.resolve(ctx.cwd, target.filePath);
+  let pkgJson: { private?: unknown } | undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'));
+    pkgJson = parsed;
+    debug(`Package.json files field: ${JSON.stringify(parsed.files)}`);
+    debug(`Package.json version: ${parsed.version}`);
+    debug(`Package.json name: ${parsed.name}`);
+  } catch (error) {
+    debug(`Failed to read package.json: ${error}`);
+  }
+
+  // Validate `private` OUTSIDE the parse try/catch: a quoted `"private": "true"` must abort the
+  // publish, not get swallowed as a "malformed package.json" and then published (irreversible).
+  if (isPrivatePackageJson(pkgJson, pkgJsonPath)) {
+    debug(`Skipping private package: ${target.packageName}`);
+    return { reason: 'Package is private' };
+  }
+  return undefined;
+}
+
 export const npmRegistry: Registry<NpmTarget, NpmSession> = {
   id: 'npm',
   displayName: 'npm',
@@ -93,8 +121,14 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     const authMethod = config.npm.auth === 'auto' ? detectNpmAuth() : config.npm.auth;
     debug(`NPM auth method: ${authMethod}`);
 
-    if (!authMethod && !ctx.cliOptions.dryRun) {
-      throw createPublishError(PublishErrorCode.NPM_AUTH_ERROR, 'No NPM authentication method detected');
+    // Crates and private packages need no credentials. The whole release counts, so a missing one stops it before
+    // anything publishes.
+    const publishes = (ctx.releaseUpdates ?? ctx.input.updates).some((update) => !npmSkip(update, ctx));
+    if (!authMethod && publishes && !ctx.cliOptions.dryRun) {
+      throw createPublishError(
+        PublishErrorCode.NPM_AUTH_ERROR,
+        "No NPM authentication method detected. OIDC trusted publishing needs the job to have `id-token: write`; token auth needs NPM_TOKEN or NODE_AUTH_TOKEN, or `npm-auth: token` for a token in the project's .npmrc",
+      );
     }
 
     const useProvenance = config.npm.provenance && authMethod === 'oidc';
@@ -113,33 +147,7 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     return orderNpmUpdates(targets, ctx.config.npm.publishOrder, ctx.cwd);
   },
 
-  precheckSkip(target: NpmTarget, ctx: PipelineContext): SkipDecision | undefined {
-    // Cargo and pub manifests flow through here too; skip them before JSON.parse chokes on TOML/YAML and
-    // emits a confusing "Failed to read package.json" debug.
-    if (!target.filePath.endsWith('package.json')) {
-      return { reason: 'Not an npm package' };
-    }
-
-    const pkgJsonPath = path.resolve(ctx.cwd, target.filePath);
-    let pkgJson: { private?: unknown } | undefined;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8'));
-      pkgJson = parsed;
-      debug(`Package.json files field: ${JSON.stringify(parsed.files)}`);
-      debug(`Package.json version: ${parsed.version}`);
-      debug(`Package.json name: ${parsed.name}`);
-    } catch (error) {
-      debug(`Failed to read package.json: ${error}`);
-    }
-
-    // Validate `private` OUTSIDE the parse try/catch: a quoted `"private": "true"` must abort the
-    // publish, not get swallowed as a "malformed package.json" and then published (irreversible).
-    if (isPrivatePackageJson(pkgJson, pkgJsonPath)) {
-      debug(`Skipping private package: ${target.packageName}`);
-      return { reason: 'Package is private' };
-    }
-    return undefined;
-  },
+  precheckSkip: npmSkip,
 
   async isPublished(target: NpmTarget, ctx: PipelineContext, session: NpmSession): Promise<boolean> {
     const { file, args } = buildViewCommand(ctx.packageManager, target.packageName, target.version);
