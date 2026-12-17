@@ -35,6 +35,17 @@ describe('auth utils', () => {
       expect(detectNpmAuth()).toBe('token');
     });
 
+    it("should return null when NODE_AUTH_TOKEN is setup-node's placeholder", () => {
+      process.env.NODE_AUTH_TOKEN = 'XXXXX-XXXXX-XXXXX-XXXXX';
+      expect(detectNpmAuth()).toBeNull();
+    });
+
+    it('should return "token" when NPM_TOKEN is set alongside setup-node\'s placeholder', () => {
+      process.env.NODE_AUTH_TOKEN = 'XXXXX-XXXXX-XXXXX-XXXXX';
+      process.env.NPM_TOKEN = 'npm_abc123';
+      expect(detectNpmAuth()).toBe('token');
+    });
+
     it('should prefer OIDC over token', () => {
       process.env.ACTIONS_ID_TOKEN_REQUEST_URL = 'https://token.actions.githubusercontent.com';
       process.env.NPM_TOKEN = 'npm_abc123';

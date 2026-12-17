@@ -301,6 +301,32 @@ describe('Publish pipeline e2e (non-dry-run guards)', () => {
     });
   });
 
+  it("should treat setup-node's placeholder NODE_AUTH_TOKEN as no credentials and point at id-token: write", async () => {
+    delete process.env.NPM_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    process.env.NODE_AUTH_TOKEN = 'XXXXX-XXXXX-XXXXX-XXXXX';
+
+    const dir = mkTemp('npm-placeholder');
+    writeNpmPackage(dir, 'releasekit-e2e-placeholder', '1.0.0');
+    process.chdir(dir);
+
+    const config = makeConfig((c) => {
+      c.npm.auth = 'auto';
+    });
+    const input = {
+      dryRun: false,
+      updates: [{ packageName: 'releasekit-e2e-placeholder', newVersion: '1.0.0', filePath: 'package.json' }],
+      changelogs: [],
+      tags: [],
+    };
+    const options = makeCliOptions({ skipGit: true, skipGithubRelease: true, skipVerification: true });
+
+    await expect(runPipeline(input, config, options)).rejects.toMatchObject({
+      failedStage: 'npm-publish',
+      message: expect.stringMatching(/No NPM authentication method detected.*`id-token: write`/),
+    });
+  });
+
   it('should demand a cargo token only when crates are actually present (the inverse)', async () => {
     delete process.env.CARGO_REGISTRY_TOKEN;
 
