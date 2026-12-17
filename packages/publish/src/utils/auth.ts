@@ -1,10 +1,14 @@
 import { createGitCli } from '@releasekit/git';
 
+// actions/setup-node before v7 exports this when given a registry-url and no NODE_AUTH_TOKEN.
+const SETUP_NODE_PLACEHOLDER_TOKEN = 'XXXXX-XXXXX-XXXXX-XXXXX';
+
 export function detectNpmAuth(): 'oidc' | 'token' | null {
   if (process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
     return 'oidc';
   }
-  if (process.env.NPM_TOKEN || process.env.NODE_AUTH_TOKEN) {
+  const nodeAuthToken = process.env.NODE_AUTH_TOKEN;
+  if (process.env.NPM_TOKEN || (nodeAuthToken && nodeAuthToken !== SETUP_NODE_PLACEHOLDER_TOKEN)) {
     return 'token';
   }
   return null;

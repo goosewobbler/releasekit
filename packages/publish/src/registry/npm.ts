@@ -94,7 +94,10 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     debug(`NPM auth method: ${authMethod}`);
 
     if (!authMethod && !ctx.cliOptions.dryRun) {
-      throw createPublishError(PublishErrorCode.NPM_AUTH_ERROR, 'No NPM authentication method detected');
+      throw createPublishError(
+        PublishErrorCode.NPM_AUTH_ERROR,
+        'No NPM authentication method detected. OIDC trusted publishing needs the job to have `id-token: write`; token auth needs NPM_TOKEN or NODE_AUTH_TOKEN',
+      );
     }
 
     const useProvenance = config.npm.provenance && authMethod === 'oidc';
