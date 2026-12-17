@@ -12,6 +12,8 @@ export const RELEASE_BRANCH = 'release/next';
 export const RELEASE_PREFIX = 'chore: release ';
 export const INITIAL_VERSION = '1.0.0';
 
+export type VersionRecord = Record<string, { name: string; version: string; at: string }>;
+
 export interface WorldConfig {
   sync: boolean;
   enforceMergeAuthor: boolean;
@@ -88,6 +90,9 @@ export class World {
   readonly origin: string;
   /** Jobs that failed, for the report when an invariant breaks. */
   readonly log: string[] = [];
+  /** The `releasekit.versions.json` the repository adopted releasekit with. */
+  adoptedRecord: VersionRecord = {};
+  private readonly shown = new Map<string, string>();
   private readonly scratch: string;
   private readonly jobDir: string;
   private clock = Math.floor(Date.now() / 1000);
@@ -159,10 +164,10 @@ export class World {
       this.git(this.scratch, 'tag', '-a', tag, '-m', `Release ${tag}`);
     }
     const at = this.git(this.scratch, 'rev-parse', 'HEAD');
-    const record = Object.fromEntries(
+    this.adoptedRecord = Object.fromEntries(
       PACKAGES.map((pkg) => [`packages/${pkg}`, { name: pkg, version: INITIAL_VERSION, at }]),
     );
-    write('releasekit.versions.json', `${JSON.stringify(record, null, 2)}\n`);
+    write('releasekit.versions.json', `${JSON.stringify(this.adoptedRecord, null, 2)}\n`);
     this.git(this.scratch, 'add', '-A');
     this.git(this.scratch, 'commit', '-qm', 'chore: adopt the version record');
     this.git(this.scratch, 'remote', 'add', 'origin', this.origin);
@@ -272,13 +277,28 @@ export class World {
     }
   }
 
+  /** Cached only for a full SHA, whose content never changes. */
+  private show(rev: string, file: string): string {
+    const key = `${rev}:${file}`;
+    const cached = this.shown.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const content = this.git(this.origin, 'show', key);
+    if (/^[0-9a-f]{40}$/.test(rev)) {
+      this.shown.set(key, content);
+    }
+    return content;
+  }
+
   versionsAt(rev: string): Record<string, string> {
     return Object.fromEntries(
-      PACKAGES.map((pkg) => [
-        pkg,
-        JSON.parse(this.git(this.origin, 'show', `${rev}:packages/${pkg}/package.json`)).version as string,
-      ]),
+      PACKAGES.map((pkg) => [pkg, JSON.parse(this.show(rev, `packages/${pkg}/package.json`)).version as string]),
     );
+  }
+
+  recordAt(rev: string): VersionRecord {
+    return JSON.parse(this.show(rev, 'releasekit.versions.json'));
   }
 
   subjects(range: string): Array<{ sha: string; subject: string }> {
