@@ -90,12 +90,14 @@ git_commit "chore: initial commit"
 git tag pkg-a@v1.0.0
 git tag pkg-b@v1.0.0
 git push -q origin main --tags
+change_pkg_a "fix: handle an empty widget list" > /dev/null
 
 releasekit_init --tag-template '${packageName}@v${version}'
-initial_a=$(jq -c '.["packages/pkg-a"]' releasekit.versions.json)
 initial_b=$(jq -c '.["packages/pkg-b"]' releasekit.versions.json)
-assert_equals "pkg-a's adopted version" "1.0.0" "$(echo "$initial_a" | jq -r .version)"
-assert_equals "pkg-b's adopted version" "1.0.0" "$(echo "$initial_b" | jq -r .version)"
+for pkg in pkg-a pkg-b; do
+  assert_equals "$pkg's adopted entry" "{\"version\":\"1.0.0\",\"at\":\"$(git rev-list -n 1 "$pkg@v1.0.0")\"}" \
+    "$(jq -c --arg path "packages/$pkg" '.[$path] | {version, at}' releasekit.versions.json)"
+done
 git add releasekit.versions.json
 git commit -q -m "chore: adopt releasekit"
 git push -q origin main
@@ -107,7 +109,9 @@ assert_not_updated pkg-b "$first"
 assert_equals "pkg-a's record entry" "{\"version\":\"1.1.0\",\"at\":\"$feat_sha\"}" "$(remote_record packages/pkg-a | jq -c '{version, at}')"
 assert_equals "pkg-b's record entry" "$initial_b" "$(remote_record packages/pkg-b)"
 assert_remote_tag pkg-a@v1.1.0
-assert_contains "$(git -C "$REMOTE_DIR" show main:packages/pkg-a/CHANGELOG.md)" "add a widget"
+first_changelog=$(git -C "$REMOTE_DIR" show main:packages/pkg-a/CHANGELOG.md)
+assert_contains "$first_changelog" "add a widget"
+assert_contains "$first_changelog" "handle an empty widget list"
 
 fix_sha=$(change_pkg_a "fix: stop the widget flickering")
 second=$(release)
