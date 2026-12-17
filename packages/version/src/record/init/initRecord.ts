@@ -134,6 +134,12 @@ class TagReader {
   }
 }
 
+class ShapeConflict extends Error {
+  constructor(readonly labels: string) {
+    super(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
+  }
+}
+
 /** The shape the repo's tags are read with, `undefined` where nothing matches them. */
 async function chooseShape(
   reader: TagReader,
@@ -164,7 +170,7 @@ async function chooseShape(
     return candidates[0];
   }
   const labels = candidates.map((shape) => shape.label).join(', ');
-  throw new Error(`The repo's tags have more than one shape (${labels}). Pass --tag-template to choose one.`);
+  throw new ShapeConflict(labels);
 }
 
 /** A package's manifest version, unless it's missing or a placeholder. */
@@ -222,11 +228,22 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     privates ??= privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
     return privates;
   };
-  // A config init writes needs the tag settings even where the packages it writes have no tags, and where only
-  // private packages have them.
-  if (!shape && !options.followConfig) {
-    shape = await chooseShape(reader, packages, config, undefined, ownVersion);
-    shape ??= await chooseShape(reader, privateOnes(), config, undefined, ownVersion);
+  // The settings need a shape even where the packages init writes have no tags, and where only private packages have
+  // them. No entry is read with it, so recorded packages whose tags changed shape don't stop init.
+  let conflict: string | undefined;
+  if (!shape) {
+    try {
+      shape = await chooseShape(reader, packages, config, undefined, ownVersion);
+      shape ??= await chooseShape(reader, privateOnes(), config, undefined, ownVersion);
+    } catch (err) {
+      if (!(err instanceof ShapeConflict)) {
+        throw err;
+      }
+      // A kept config may have started a new series on purpose.
+      if (!options.followConfig) {
+        conflict = `the repo's tags have more than one shape (${err.labels}), so pass --tag-template to keep one`;
+      }
+    }
   }
 
   // A repo-wide shape tags every package alike, so it shows private packages were released only where no other
@@ -289,7 +306,14 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
   const settings: InitSettings =
     shape || missing.length > 0 || !options.followConfig
       ? adoptSettings(
-          { shape, tags: shape ? reader.sample(shape, packages) : [], versions, privateTags, untaggedPrivate },
+          {
+            shape,
+            tags: shape ? reader.sample(shape, packages) : [],
+            versions,
+            privateTags,
+            untaggedPrivate,
+            conflict,
+          },
           config,
         )
       : { settings: [], differences: [], lockstep: false };

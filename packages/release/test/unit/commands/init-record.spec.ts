@@ -268,6 +268,16 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     );
   });
 
+  it("should include a private-only project's packages for tags in a shape ReleaseKit's tags can't take", async () => {
+    write('package.json', { name: 'app', version: '1.2.3', private: true });
+    const at = commit('chore: release', 'releases/2026.1.0/1.2.3');
+
+    await init('--tag-template', `releases/2026.1.0/\${version}`);
+
+    expect(record()).toEqual({ '.': { name: 'app', version: '1.2.3', at } });
+    expect(config().version).toEqual({ includePrivate: true });
+  });
+
   it("should read ReleaseKit's defaults with --force, not the config it replaces", async () => {
     write('releasekit.config.json', { version: { skip: ['@scope/b'], includePrivate: true } });
     monorepo(scoped);
@@ -305,6 +315,19 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     expect(printed()).toContain('sync: false from');
     expect(printed()).toContain('includePrivate: true from');
     expect(printed()).toContain('skip: ["docs"] from private packages with no release tag, but the config gives []');
+  });
+
+  it("should report a kept config that leaves out a private-only project's tagged packages", async () => {
+    const existing = { publish: { npm: { enabled: false } } };
+    write('releasekit.config.json', existing);
+    monorepo([]);
+    write('packages/app/package.json', { name: 'app', version: '1.2.3', private: true });
+    commit('chore: release', 'app@1.2.3');
+
+    await init();
+
+    expect(config()).toEqual(existing);
+    expect(printed()).toContain('includePrivate: true from');
   });
 
   it('should write the config and no record in a project with no package yet', async () => {
@@ -387,6 +410,11 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
 
     await init();
     expect(printed()).toContain('already has an entry for every package');
+
+    await init('--force');
+    expect(printed()).toContain(
+      "ReleaseKit's tags start a new series: the repo's tags have more than one shape (${fullPackageName}@${version}, v${version}), so pass --tag-template to keep one",
+    );
   });
 
   it("should show tags in a shape init doesn't know, and refuse a template it can't fill in", async () => {

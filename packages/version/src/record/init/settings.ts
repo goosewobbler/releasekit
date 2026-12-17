@@ -36,6 +36,8 @@ export interface Evidence {
   privateTags: string[];
   /** The private packages with no tags in that shape. */
   untaggedPrivate: string[];
+  /** Why no shape was chosen, where the tags have more than one. */
+  conflict?: string;
 }
 
 const VERSION = `\${version}`;
@@ -65,18 +67,12 @@ function tagSettings(pattern: string): Pick<InitSetting, 'key' | 'value'>[] | un
 
 /** The settings that continue the repo's releases, from its tag shape and the record. */
 export function adoptSettings(
-  { shape, tags, versions, privateTags, untaggedPrivate }: Evidence,
+  { shape, tags, versions, privateTags, untaggedPrivate, conflict }: Evidence,
   config: Config,
 ): InitSettings {
   const result: InitSettings = { settings: [], differences: [], lockstep: false };
   if (!shape) {
-    result.newSeries = 'the repo has no release tags in a shape init knows';
-    return result;
-  }
-  const fromTags = tags.length > 0 ? `tags such as ${tags.join(', ')}` : '--tag-template';
-  const tagged = tagSettings(shape.pattern);
-  if (!tagged) {
-    result.newSeries = `ReleaseKit's tags end with their version and hold no other, which ${shape.label} doesn't`;
+    result.newSeries = conflict ?? 'the repo has no release tags in a shape init knows';
     return result;
   }
   const add = (setting: InitSetting, configured: InitSetting['value']) => {
@@ -85,33 +81,40 @@ export function adoptSettings(
       result.differences.push({ ...setting, configured });
     }
   };
-  result.settings.push(...tagged.map((setting) => ({ ...setting, evidence: fromTags })));
+  const tagged = tagSettings(shape.pattern);
+  if (tagged) {
+    const fromTags = tags.length > 0 ? `tags such as ${tags.join(', ')}` : '--tag-template';
+    result.settings.push(...tagged.map((setting) => ({ ...setting, evidence: fromTags })));
 
-  const perPackage = !shape.shared;
-  const configured = config.tagTemplate.replace(/\$\{prefix\}/g, formatVersionPrefix(config.versionPrefix));
-  if (configured !== shape.pattern) {
-    result.differences.push({ key: 'tagTemplate', value: shape.pattern, evidence: fromTags, configured });
-  }
-  const configuredPerPackage = config.packageSpecificTags ?? false;
-  if (configuredPerPackage !== perPackage) {
-    result.differences.push({
-      key: 'packageSpecificTags',
-      value: perPackage,
-      evidence: fromTags,
-      configured: configuredPerPackage,
-    });
-  }
-
-  if (perPackage) {
-    const distinct = [...new Map(versions.map((pkg) => [pkg.version, pkg])).values()];
-    if (distinct.length > 1) {
-      const [a, b] = distinct;
-      const evidence = `the packages' versions, such as ${a.name} ${a.version} and ${b.name} ${b.version}`;
-      add({ key: 'sync', value: false, evidence }, config.sync);
-    } else {
-      result.lockstep = versions.length > 1;
+    const perPackage = !shape.shared;
+    const configured = config.tagTemplate.replace(/\$\{prefix\}/g, formatVersionPrefix(config.versionPrefix));
+    if (configured !== shape.pattern) {
+      result.differences.push({ key: 'tagTemplate', value: shape.pattern, evidence: fromTags, configured });
     }
+    const configuredPerPackage = config.packageSpecificTags ?? false;
+    if (configuredPerPackage !== perPackage) {
+      result.differences.push({
+        key: 'packageSpecificTags',
+        value: perPackage,
+        evidence: fromTags,
+        configured: configuredPerPackage,
+      });
+    }
+
+    if (perPackage) {
+      const distinct = [...new Map(versions.map((pkg) => [pkg.version, pkg])).values()];
+      if (distinct.length > 1) {
+        const [a, b] = distinct;
+        const evidence = `the packages' versions, such as ${a.name} ${a.version} and ${b.name} ${b.version}`;
+        add({ key: 'sync', value: false, evidence }, config.sync);
+      } else {
+        result.lockstep = versions.length > 1;
+      }
+    }
+  } else {
+    result.newSeries = `ReleaseKit's tags end with their version and hold no other, which ${shape.label} doesn't`;
   }
+  // The record has entries for the private packages whatever the tags' shape, so the config versions them either way.
   if (privateTags.length > 0) {
     const evidence = `private packages' tags, such as ${privateTags.join(', ')}`;
     add({ key: 'includePrivate', value: true, evidence }, config.includePrivate ?? false);
