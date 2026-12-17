@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 echo "=== E2E: Adopt and Release Tests ==="
 
-# The `releasekit` bin. run_cli writes a missing record first, which would leave init nothing to do.
+# Calls the `releasekit` bin directly: run_cli writes a missing record first, which would leave init nothing to do.
 releasekit_init() {
   node "$(package_dist release)/dispatcher.js" init "$@"
 }
