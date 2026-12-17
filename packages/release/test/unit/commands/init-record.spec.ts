@@ -230,6 +230,44 @@ describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, 
     });
   });
 
+  it("should read a private-only monorepo's per-package tags", async () => {
+    monorepo([]);
+    write('packages/app/package.json', { name: 'app', version: '1.2.3', private: true });
+    const at = commit('chore: release', 'app@1.2.3');
+
+    await init();
+
+    expect(config().version).toEqual({
+      tagTemplate: `\${fullPackageName}@\${version}`,
+      packageSpecificTags: true,
+      includePrivate: true,
+    });
+    expect(record()).toEqual({ 'packages/app': { name: 'app', version: '1.2.3', at } });
+  });
+
+  it("should read a private package's repo-wide tags where it's the only package", async () => {
+    write('package.json', { name: 'app', version: '1.2.3', private: true });
+    const at = commit('chore: release', 'v1.2.3');
+
+    await init();
+
+    expect(config().version).toEqual({ includePrivate: true });
+    expect(record()).toEqual({ '.': { name: 'app', version: '1.2.3', at } });
+  });
+
+  it("should start a new series for tags in a shape ReleaseKit's tags can't take", async () => {
+    write('package.json', { name: 'solo', version: '1.2.3' });
+    const at = commit('chore: release', 'releases/2026.1.0/1.2.3');
+
+    await init('--tag-template', `releases/2026.1.0/\${version}`);
+
+    expect(record()).toEqual({ '.': { name: 'solo', version: '1.2.3', at } });
+    expect(config().version).toBeUndefined();
+    expect(printed()).toContain(
+      `ReleaseKit's tags start a new series: ReleaseKit's tags end with their version and hold no other, which releases/2026.1.0/\${version} doesn't`,
+    );
+  });
+
   it("should read ReleaseKit's defaults with --force, not the config it replaces", async () => {
     write('releasekit.config.json', { version: { skip: ['@scope/b'], includePrivate: true } });
     monorepo(scoped);

@@ -1,3 +1,4 @@
+import { containsVersion } from '@releasekit/core';
 import type { Config } from '../../types.js';
 import { formatVersionPrefix } from '../../utils/formatting.js';
 import type { TagShape } from './presets.js';
@@ -41,7 +42,7 @@ const VERSION = `\${version}`;
 
 /** The settings that give ReleaseKit's tags this shape, `undefined` where none can. */
 function tagSettings(pattern: string): Pick<InitSetting, 'key' | 'value'>[] | undefined {
-  if (!pattern.endsWith(VERSION)) {
+  if (!pattern.endsWith(VERSION) || containsVersion(pattern.split(VERSION)[0])) {
     return undefined;
   }
   if (pattern === `v${VERSION}`) {
@@ -75,7 +76,7 @@ export function adoptSettings(
   const fromTags = tags.length > 0 ? `tags such as ${tags.join(', ')}` : '--tag-template';
   const tagged = tagSettings(shape.pattern);
   if (!tagged) {
-    result.newSeries = `ReleaseKit's tags end with the version, and ${shape.label} doesn't`;
+    result.newSeries = `ReleaseKit's tags end with their version and hold no other, which ${shape.label} doesn't`;
     return result;
   }
   const add = (setting: InitSetting, configured: InitSetting['value']) => {

@@ -217,19 +217,28 @@ export async function initVersionRecord(options: InitRecordOptions): Promise<Ini
     missing.length > 0 || options.tagTemplate
       ? await chooseShape(reader, missing, config, options.tagTemplate, ownVersion)
       : undefined;
-  // A config init writes needs the tag settings even where the packages it writes have no tags.
+  let privates: Package[] | undefined;
+  const privateOnes = () => {
+    privates ??= privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
+    return privates;
+  };
+  // A config init writes needs the tag settings even where the packages it writes have no tags, and where only
+  // private packages have them.
   if (!shape && !options.followConfig) {
     shape = await chooseShape(reader, packages, config, undefined, ownVersion);
+    shape ??= await chooseShape(reader, privateOnes(), config, undefined, ownVersion);
   }
 
-  // A repo-wide shape tags every package alike, so only a per-package one shows that private packages were released.
+  // A repo-wide shape tags every package alike, so it shows private packages were released only where no other
+  // package could have been.
   let privateTags: string[] = [];
   let untaggedPrivate: string[] = [];
-  if (shape && !shape.shared) {
-    const privates = privatePackages(config, options.cwd, workspace.releasable).filter(versionable);
-    const tagged = privates.filter((pkg) => reader.matches(shape, [pkg]));
+  if (shape && (!shape.shared || packages.length === 0)) {
+    const tagged = privateOnes().filter((pkg) => reader.matches(shape, [pkg]));
     privateTags = reader.sample(shape, tagged);
-    untaggedPrivate = privates.filter((pkg) => !tagged.includes(pkg)).map((pkg) => pkg.packageJson.name);
+    untaggedPrivate = privateOnes()
+      .filter((pkg) => !tagged.includes(pkg))
+      .map((pkg) => pkg.packageJson.name);
     if (!options.followConfig) {
       packages.push(...tagged);
       missing.push(...tagged.filter((pkg) => !record[versionRecordKey(root, pkg.dir)]));
