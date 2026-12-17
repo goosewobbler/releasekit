@@ -17,7 +17,7 @@ interface Pkg {
 }
 
 // Runs the real version engine, whose first import can exceed the 5s default under a full turbo run.
-describe('releasekit init: the version record', { timeout: 30_000 }, () => {
+describe("releasekit init: adopting a project's releases", { timeout: 30_000 }, () => {
   let root: string;
   let repo: string;
   let previousCwd: string;
@@ -81,7 +81,29 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
 
   const init = (...args: string[]) => createInitCommand().parseAsync(['node', 'init', ...args]);
   const record = () => JSON.parse(readFileSync(join(repo, 'releasekit.versions.json'), 'utf-8'));
+  const config = () => JSON.parse(readFileSync(join(repo, 'releasekit.config.json'), 'utf-8'));
   const printed = () => output.join('\n');
+
+  /** The next release's tags and previous tags, from a dry run of the version step. */
+  async function nextRelease(): Promise<{ tags: string[]; previous: Array<string | undefined> }> {
+    const result = join(root, 'result.json');
+    await createReleaseCommand().parseAsync([
+      'node',
+      'release',
+      '--dry-run',
+      '--skip-notes',
+      '--json',
+      '--output',
+      result,
+      '--project-dir',
+      repo,
+    ]);
+    const { versionOutput } = JSON.parse(readFileSync(result, 'utf-8')).data;
+    return {
+      tags: versionOutput.tags,
+      previous: versionOutput.updates.map((update: { previousVersion?: string }) => update.previousVersion),
+    };
+  }
 
   const scoped: Pkg[] = [
     { dir: 'packages/a', name: '@scope/a', version: '1.2.0' },
@@ -102,6 +124,112 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     });
     expect(printed()).toContain(`from \${fullPackageName}@\${version} tags`);
     expect(printed()).toContain('@scope/a: 1.2.0 (@scope/a@1.2.0)');
+    expect(config().version).toEqual({
+      tagTemplate: `\${fullPackageName}@\${version}`,
+      packageSpecificTags: true,
+      sync: false,
+    });
+    expect(printed()).toContain(
+      `tagTemplate: "\${fullPackageName}@\${version}", from tags such as @scope/a@1.2.0, @scope/b@2.0.0`,
+    );
+    expect(printed()).toContain("sync: false, from the record's versions, such as @scope/a 1.2.0 and @scope/b 2.0.0");
+    expect(printed()).toContain("Remove the tag settings to switch to ReleaseKit's tags");
+  });
+
+  describe.each([
+    { shape: `v\${version}`, tag: (v: string) => `v${v}`, settings: undefined },
+    { shape: `\${version}`, tag: (v: string) => v, settings: { versionPrefix: '' } },
+    {
+      shape: `\${packageName}@v\${version}`,
+      tag: (v: string) => `scope-solo@v${v}`,
+      settings: { packageSpecificTags: true },
+    },
+    {
+      shape: `\${fullPackageName}@\${version}`,
+      tag: (v: string) => `@scope/solo@${v}`,
+      settings: { tagTemplate: `\${fullPackageName}@\${version}`, packageSpecificTags: true },
+    },
+    {
+      shape: `\${unscopedPackageName}-v\${version}`,
+      tag: (v: string) => `solo-v${v}`,
+      settings: { tagTemplate: `\${unscopedPackageName}-v\${version}`, packageSpecificTags: true },
+    },
+    {
+      shape: `releases/\${version}`,
+      flag: true,
+      tag: (v: string) => `releases/${v}`,
+      settings: { tagTemplate: `releases/\${version}` },
+    },
+    {
+      shape: `\${prefix}\${packageName}-\${version}`,
+      flag: true,
+      tag: (v: string) => `vscope-solo-${v}`,
+      settings: { tagTemplate: `v\${packageName}-\${version}`, packageSpecificTags: true },
+    },
+  ])('$shape tags', ({ shape, flag, tag, settings }) => {
+    it('should write the settings that continue the series', async () => {
+      write('package.json', { name: '@scope/solo', version: '1.2.3' });
+      commit('chore: release', tag('1.2.3'));
+      write('index.js', '// fixed\n');
+      commit('fix: correct a typo');
+
+      await init(...(flag ? ['--tag-template', shape] : []));
+
+      expect(config().version).toEqual(settings);
+      expect(await nextRelease()).toEqual({ tags: [tag('1.2.4')], previous: [tag('1.2.3')] });
+    });
+  });
+
+  it('should keep sync for per-package tags of one version, and say what it does', async () => {
+    monorepo([
+      { dir: 'packages/a', name: '@scope/a' },
+      { dir: 'packages/b', name: '@scope/b' },
+    ]);
+    commit('chore: release', '@scope/a@1.0.0', '@scope/b@1.0.0');
+
+    await init();
+
+    expect(config().version).toEqual({ tagTemplate: `\${fullPackageName}@\${version}`, packageSpecificTags: true });
+    expect(printed()).toContain('Every package has the same version, and sync keeps them on one');
+  });
+
+  it('should include private packages that have per-package tags', async () => {
+    monorepo([{ dir: 'packages/a', name: '@scope/a' }]);
+    write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
+    const at = commit('chore: release', '@scope/a@1.0.0', 'app@0.4.0');
+
+    await init();
+
+    expect(config().version).toEqual({
+      tagTemplate: `\${fullPackageName}@\${version}`,
+      packageSpecificTags: true,
+      sync: false,
+      includePrivate: true,
+    });
+    expect(record()).toEqual({
+      'packages/a': { name: '@scope/a', version: '1.0.0', at },
+      'packages/app': { name: 'app', version: '0.4.0', at },
+    });
+    expect(printed()).toContain("includePrivate: true, from private packages' tags, such as app@0.4.0");
+  });
+
+  it("should leave an existing config as it is and report where it differs from the repo's releases", async () => {
+    const existing = { version: { packageSpecificTags: true }, publish: { npm: { enabled: false } } };
+    write('releasekit.config.json', existing);
+    monorepo(scoped);
+    write('packages/app/package.json', { name: 'app', version: '0.4.0', private: true });
+    commit('chore: release', '@scope/a@1.2.0', '@scope/b@2.0.0', 'app@0.4.0');
+
+    await init();
+
+    expect(config()).toEqual(existing);
+    expect(Object.keys(record())).toEqual(['packages/a', 'packages/b']);
+    expect(printed()).toContain("releasekit.config.json differs from the repo's releases");
+    expect(printed()).toContain(
+      `tagTemplate: "\${fullPackageName}@\${version}" from tags such as @scope/a@1.2.0, @scope/b@2.0.0, but the config gives "\${packageName}@v\${version}"`,
+    );
+    expect(printed()).toContain('sync: false from');
+    expect(printed()).toContain('includePrivate: true from');
   });
 
   it('should write the config and no record in a project with no package yet', async () => {
@@ -167,6 +295,8 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
 
     expect(record()).toEqual({});
     expect(printed()).toContain('the repo has no release tags');
+    expect(config().version).toBeUndefined();
+    expect(printed()).toContain("ReleaseKit's tags start a new series");
   });
 
   it('should ask for --tag-template when the tags have more than one shape', async () => {
@@ -191,6 +321,8 @@ describe('releasekit init: the version record', { timeout: 30_000 }, () => {
     await init();
     expect(record()).toEqual({});
     expect(printed()).toContain("none of the repo's tags, such as rel_1.2.0, has a shape init knows");
+    expect(config().version).toBeUndefined();
+    expect(printed()).toContain("ReleaseKit's tags start a new series");
 
     await expect(init('--tag-template', `\${repo}_\${version}`)).rejects.toThrow('process.exit(1)');
     expect(printed()).toContain("uses ${repo}, which init can't fill in");

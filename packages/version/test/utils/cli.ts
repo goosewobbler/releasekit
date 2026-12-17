@@ -13,7 +13,7 @@ export function adoptReleases(cwd: string): void {
   }
   const script = `
     import { initVersionRecord, loadConfig } from ${JSON.stringify(join(process.cwd(), 'dist/index.js'))};
-    await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate });
+    await initVersionRecord({ cwd: process.cwd(), tagTemplate: loadConfig().tagTemplate, followConfig: true });
   `;
   const result = spawnSync('node', ['--input-type=module', '-e', script], { cwd, encoding: 'utf8' });
   if (result.status !== 0) {

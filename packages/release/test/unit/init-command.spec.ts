@@ -12,7 +12,9 @@ vi.mock('@releasekit/notes', () => ({
 }));
 vi.mock('@releasekit/version', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@releasekit/version')>()),
-  initVersionRecord: vi.fn().mockResolvedValue({ written: [], skipped: [] }),
+  initVersionRecord: vi
+    .fn()
+    .mockResolvedValue({ written: [], skipped: [], settings: [], differences: [], lockstep: false }),
 }));
 vi.mock('../../src/commands/labels-command.js', () => ({
   runLabelsSync: vi.fn(),

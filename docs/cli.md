@@ -297,7 +297,7 @@ releasekit labels sync --check   # CI guard: non-zero exit if labels are missing
 
 Create a default `releasekit.config.json`, then write `releasekit.versions.json` from the repo's release tags. Review both before the first release, and commit `releasekit.versions.json` on its own: a commit that changes it doesn't count towards a release.
 
-The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it after the record step has read it, or before, if it doesn't load.
+The config step detects whether the project is a monorepo to choose the changelog mode, and sets `publish.npm.access` to `public` when the root package is scoped. It keeps an existing config unless `--force` is passed, which replaces it after the record step has read it. The record step ignores a config that doesn't load.
 
 The record step runs either way, and is skipped with a warning in a project that has no package yet. It adds an entry for each versionable package that has none and leaves existing entries alone, so re-running `init` adds a package that joined the repo. A package's entry comes from its highest release tag reachable from `HEAD`, plus its last stable release when that tag is a prerelease. It needs the full history and tags, so it refuses a shallow clone.
 
@@ -305,7 +305,17 @@ The tags' shape comes from `--tag-template`, or else from the default shapes of 
 
 Repo-wide tags, such as `v1.2.3`, cover every package. In a monorepo, each package takes the highest one matching its manifest version, so a package that lerna's fixed mode didn't bump keeps its older version. A package is left out, and starts from its manifest, when it has no tag or when its manifest has a different version. A placeholder manifest version (`0.0.0`, or a `0.0.0-` prerelease such as semantic-release's `0.0.0-development`) takes the tag's. `init` lists each entry it wrote with its tag, and each package it left out with the reason. A repo with no release tags gets `{}`.
 
-The config `init` writes uses ReleaseKit's default tags, so the first release starts a new tag series. To continue the repo's tags, set `version.tagTemplate` to the shape `init` reports, with `version.packageSpecificTags: true` if that shape includes a package name. `sync`, on by default, gives every package one version; set `version.sync: false` if the packages are versioned independently.
+The config `init` writes keeps the tags' shape, so the first release continues their series: `@scope/pkg@1.2.4` follows `@scope/pkg@1.2.3`. `init` lists each setting it writes with the tags or entries it came from:
+
+| Tags | Settings |
+|---|---|
+| `v1.2.3` | none |
+| `1.2.3` | `versionPrefix: ""` |
+| `scope-pkg@v1.2.3` | `packageSpecificTags: true` |
+| `@scope/pkg@1.2.3`, `pkg-v1.2.3`, or a `--tag-template` with a package name | `tagTemplate`, `packageSpecificTags: true` |
+| any other `--tag-template` | `tagTemplate` |
+
+With per-package tags, `init` also writes `sync: false` when the record's entries have more than one version, and `includePrivate: true` when a private package has tags, which gives that package an entry. When every entry has one version, `sync` stays on and keeps the packages on one version; set `version.sync: false` to version them independently. Remove the tag settings to switch to ReleaseKit's tags, which start a new series, as they do in a repo with no tags in a known shape. `init` never changes an existing config: it reports where the config differs from what the tags and record show.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

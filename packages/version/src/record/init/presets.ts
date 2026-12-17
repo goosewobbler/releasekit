@@ -3,6 +3,8 @@ import { sanitizePackageName } from '@releasekit/core';
 
 export interface TagShape {
   label: string;
+  /** The template with `${prefix}` filled in. */
+  pattern: string;
   /** The package's tag, with `${version}` in place of the version. */
   template(pkg: Package): string;
   /** Every package reads the same tags. */
@@ -24,13 +26,14 @@ export function templateShape(template: string, versionPrefix: string): TagShape
   if (unknown) {
     throw new Error(`The tag template "${template}" uses ${unknown[0]}, which init can't fill in.`);
   }
+  const pattern = template.replace(/\$\{prefix\}/g, versionPrefix);
   return {
     label: template,
+    pattern,
     shared: !/\$\{(?:packageName|fullPackageName|unscopedPackageName)\}/.test(template),
     template: (pkg) => {
       const name = pkg.packageJson.name;
-      return template
-        .replace(/\$\{prefix\}/g, versionPrefix)
+      return pattern
         .replace(/\$\{packageName\}/g, sanitizePackageName(name))
         .replace(/\$\{fullPackageName\}/g, name)
         .replace(/\$\{unscopedPackageName\}/g, unscoped(name));

@@ -51,8 +51,8 @@ first-class monorepo model without installing additional packages.
 
 2. **Scaffold a config.** Run `releasekit init` to generate `releasekit.config.json` in your
    project root, then port your semantic-release options into it. The init command detects
-   monorepo layouts automatically, and writes `releasekit.versions.json` from your release tags. If you set
-   `tagFormat`, pass it as `--tag-template`.
+   monorepo layouts automatically, writes `releasekit.versions.json` from your release tags, and keeps their format
+   in the config. If you set `tagFormat`, pass it as `--tag-template`.
 
 3. **Note the key differences from semantic-release:**
    - No plugin packages to install — all behaviour is configured in `releasekit.config.json`.
@@ -165,22 +165,16 @@ Optional guardrails mirror changesets' workflow:
    pnpm add -g @releasekit/release
    ```
 
-2. **Create `releasekit.config.json`** with the standing-PR strategy:
+2. **Run `releasekit init`.** It writes `releasekit.config.json`, keeping your changesets tags' format, and
+   `releasekit.versions.json` from those tags. Then set the standing-PR strategy in the config:
 
    ```json
    {
-     "$schema": "https://goosewobbler.github.io/releasekit/schema.json",
      "ci": {
        "releaseStrategy": "standing-pr"
-     },
-     "publish": {
-       "npm": { "enabled": true }
      }
    }
    ```
-
-   Then run `releasekit init`. It keeps this config and writes `releasekit.versions.json` from your changesets
-   tags.
 
 3. **Pick a release trigger** (in standing-pr mode, this only affects the
    `release:immediate` bypass path — see step 6; the standing PR itself is always
@@ -216,8 +210,8 @@ Optional guardrails mirror changesets' workflow:
 
 You can run ReleaseKit alongside the old tool for a few releases before fully switching over:
 
-- Use `version.tagTemplate` to give ReleaseKit a distinct tag prefix, preventing it from
-  picking up tags created by semantic-release or changesets during the overlap period.
+- Use `version.tagTemplate` to give ReleaseKit a distinct tag prefix, so its tags don't clash
+  with the old tool's while both run: `init` keeps the old tool's tag format.
 - In a monorepo, use `--target` to point ReleaseKit at a subset of packages while the old
   tool continues to manage the rest.
 
@@ -234,7 +228,8 @@ ReleaseKit uses a template-based renderer (Handlebars/Liquid/EJS). Refer to the
 follows Keep a Changelog conventions.
 
 **"Tags now have a prefix I did not have before."**
-Set `version.versionPrefix: ""` to strip the `v` prefix, or `"v"` to make it explicit. Use
+ReleaseKit's tags started a new series, because the repo had no tags in a shape `init` knows, or the tag settings
+`init` wrote were removed. Set `version.versionPrefix: ""` to strip the `v` prefix, or `"v"` to make it explicit. Use
 `version.tagTemplate` for a fully custom format (e.g. `${packageName}/${prefix}${version}` for
 monorepos).
 
