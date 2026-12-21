@@ -52,7 +52,7 @@
     "lint-staged": "^17.7.0",
     "tsup": "catalog:",
     "tsx": "catalog:",
-    "turbo": "2.11.15",
+    "turbo": "2.11.17",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:",
