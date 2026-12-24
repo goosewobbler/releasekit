@@ -32,6 +32,11 @@ export interface RunActionOptions {
   cliPath?: string;
 }
 
+export const MODES: Record<
+  string,
+  { supportsDryRun: boolean; pushes: boolean | 'with-apply'; buildArgs(input: ActionInputs): string[] }
+>;
+
 export function buildReleaseArgs(input: ActionInputs): string[];
 export function buildPreviewArgs(input: ActionInputs): string[];
 export function buildRefreshAfterReleaseArgs(input: ActionInputs): string[];
