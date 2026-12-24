@@ -2270,7 +2270,7 @@ describe('runStandingPRUpdate', () => {
 
   it('should de-duplicate a shared change across packages once in the combined footer', async () => {
     const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    const shared = { type: 'fix', description: 'Patch the shared serializer' };
+    const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Patch the shared serializer' };
     const versionOutput = {
       ...createMockVersionOutput([
         { packageName: '@scope/a', newVersion: '1.1.0' },

@@ -76,11 +76,18 @@ describe('changelog-region', () => {
     }
 
     it('should de-duplicate a change shared by two packages into one attributed line', () => {
-      const shared = { type: 'fix', description: 'Patch serializer' };
+      const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Patch serializer' };
       const footer = renderCombinedFooter(output({ changelogs: [cl('@scope/a', [shared]), cl('@scope/b', [shared])] }));
       expect(footer.split('Patch serializer').length - 1).toBe(1);
       expect(footer).toContain('Show all changes (1 change, de-duplicated)');
       expect(footer).toContain('_(a, b)_');
+    });
+
+    it('should list each change without an id, even when two match', () => {
+      const change = { type: 'fix', description: 'Patch serializer' };
+      const footer = renderCombinedFooter(output({ changelogs: [cl('@scope/a', [change]), cl('@scope/b', [change])] }));
+      expect(footer).toContain('- Patch serializer _(a)_');
+      expect(footer).toContain('- Patch serializer _(b)_');
     });
 
     it('should list matching changes from different commits separately and one commit once', () => {
@@ -476,7 +483,7 @@ describe('changelog-region', () => {
     });
 
     it('should keep per-entry attribution on a demoted change shared across packages', () => {
-      const shared = { type: 'changed', description: 'bump shared dep', scope: 'deps' } as const;
+      const shared = { id: 'aaaaaaaaaaaa', type: 'changed', description: 'bump shared dep', scope: 'deps' } as const;
       const footer = renderCombinedFooter(output({ changelogs: [cl('@scope/a', [shared]), cl('@scope/b', [shared])] }));
       expect(footer).toContain('#### Dependencies & version bumps');
       expect(footer.split('bump shared dep').length - 1).toBe(1);
@@ -504,7 +511,7 @@ describe('changelog-region', () => {
 
   describe('countCombinedChanges', () => {
     it('should total the footer count — every distinct change once across packages and shared entries', () => {
-      const shared = { type: 'fix', description: 'Shared serializer fix' };
+      const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Shared serializer fix' };
       const versionOutput: VersionOutput = {
         dryRun: false,
         updates: [],

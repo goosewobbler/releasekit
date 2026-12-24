@@ -155,7 +155,7 @@ describe('Bundled release notes', () => {
 
   it('should keep mixed-scope bundled changes without repeating covered shared-only entries', async () => {
     const output = JSON.parse(versionOutput);
-    const covered = { type: 'fix', description: 'fix shared core', sharedPackage: true };
+    const covered = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'fix shared core', sharedPackage: true };
     output.sharedEntries = [covered];
     output.changelogs[0].sharedPackageEntries = [covered];
     output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'] }];

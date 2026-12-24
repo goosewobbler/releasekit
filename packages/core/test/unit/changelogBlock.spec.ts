@@ -28,12 +28,10 @@ describe('sharedPackageEntriesOf', () => {
   });
 
   it('should pick from the run when an older manifest records none, leaving out what the package lists itself', () => {
-    const listed = { type: 'fix', description: 'Fix listed', sharedPackage: true };
+    const listed = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Fix listed', sharedPackage: true };
     const repoLevel = { type: 'ci', description: 'Pin runner' };
 
-    expect(
-      sharedPackageEntriesOf({ entries: [{ type: 'fix', description: 'Fix listed' }] }, [fix, listed, repoLevel]),
-    ).toEqual([fix]);
+    expect(sharedPackageEntriesOf({ entries: [{ id: 'aaaaaaaaaaaa' }] }, [fix, listed, repoLevel])).toEqual([fix]);
   });
 });
 
@@ -50,7 +48,7 @@ describe('resolvePackageNotes', () => {
   };
 
   it('should drop covered entries and versions, keeping mixed-scope changes and their actual versions', () => {
-    const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
+    const covered = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
     const bundled = [{ packageName: 'core', versions: ['1.0.1', '1.0.2'] }];
     const releases = [
@@ -74,7 +72,7 @@ describe('resolvePackageNotes', () => {
   });
 
   it("should take an older manifest's project-wide entries from its run", () => {
-    const covered = { type: 'fix', description: 'Fix shared core', sharedPackage: true };
+    const covered = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Fix shared core', sharedPackage: true };
     const mixed = { type: 'fix', description: 'Fix core and utils' };
     const app = {
       packageName: 'app',
@@ -127,7 +125,8 @@ describe('resolvePackageNotes', () => {
 
 describe("resolvePackageNotes with the primary's own entries", () => {
   const fix = { type: 'fix', description: 'handle empty input' };
-  const notesOf = (own: Change[], bundledEntries: Change[]) => {
+  type Entry = Change & { description: string };
+  const notesOf = (own: Entry[], bundledEntries: Entry[]) => {
     const app = {
       packageName: 'app',
       version: '2.0.0',
@@ -162,15 +161,14 @@ describe('unlistedEntries', () => {
   const fix = { type: 'fixed', description: 'handle empty input', scope: 'core' };
   const unlisted = (entry: Change, listed: Change[]) => unlistedEntries([entry], listed).length === 1;
 
-  it('should compare by id when both entries have one', () => {
+  it('should compare by id', () => {
     expect(unlisted({ ...fix, id: 'a' }, [{ ...fix, id: 'b' }])).toBe(true);
     expect(unlisted({ ...fix, id: 'a' }, [{ ...fix, description: 'Reworded', id: 'a' }])).toBe(false);
   });
 
-  it('should compare by content when either entry has no id', () => {
-    expect(unlisted({ ...fix, id: 'a' }, [fix])).toBe(false);
-    expect(unlisted(fix, [{ ...fix, id: 'a' }])).toBe(false);
-    expect(unlisted(fix, [{ ...fix, scope: 'utils' }])).toBe(true);
-    expect(unlisted(fix, [{ ...fix, originalType: 'perf' }])).toBe(true);
+  it('should match nothing when either entry has no id', () => {
+    expect(unlisted({ ...fix, id: 'a' }, [fix])).toBe(true);
+    expect(unlisted(fix, [{ ...fix, id: 'a' }])).toBe(true);
+    expect(unlisted(fix, [fix])).toBe(true);
   });
 });

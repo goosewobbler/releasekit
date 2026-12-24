@@ -11,36 +11,18 @@ export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
 
 export interface Change {
   id?: string;
-  type: string;
-  description: string;
-  scope?: string;
-  originalType?: string;
-  issueIds?: readonly string[];
-  prNumber?: string;
-  breaking?: boolean;
 }
 
 interface SharedEntry extends Change {
   sharedPackage?: boolean;
 }
 
-const contentKey = (e: Change) =>
-  JSON.stringify([e.type, e.description, e.scope, e.originalType, e.prNumber, !!e.breaking, e.issueIds ?? []]);
-
-/**
- * Two changes are the same when their ids match, or their content does when either has no id, as in manifests written
- * before entries carried one. Indexed because a full-history preview holds thousands of entries.
- */
+/** A change without an id, as in manifests written before entries carried one, matches nothing. */
 export class ChangeIndex<V> {
   private readonly byId = new Map<string, V>();
-  private readonly byContent = new Map<string, V>();
-  private readonly byContentWithoutId = new Map<string, V>();
 
-  get(change: Change): V | undefined {
-    if (!change.id) {
-      return this.byContent.get(contentKey(change));
-    }
-    return this.byId.get(change.id) ?? this.byContentWithoutId.get(contentKey(change));
+  get({ id }: Change): V | undefined {
+    return id ? this.byId.get(id) : undefined;
   }
 
   has(change: Change): boolean {
@@ -48,16 +30,10 @@ export class ChangeIndex<V> {
   }
 
   /** Unlike `Map.set`, the first value set for a change wins. */
-  set(change: Change, value: V): void {
-    const key = contentKey(change);
-    setFirst(this.byContent, key, value);
-    setFirst(change.id ? this.byId : this.byContentWithoutId, change.id ?? key, value);
-  }
-}
-
-function setFirst<V>(map: Map<string, V>, key: string, value: V): void {
-  if (!map.has(key)) {
-    map.set(key, value);
+  set({ id }: Change, value: V): void {
+    if (id && !this.byId.has(id)) {
+      this.byId.set(id, value);
+    }
   }
 }
 
@@ -121,6 +97,7 @@ export interface BundledPackage<T> {
 }
 
 interface BundledEntry extends SharedEntry {
+  description: string;
   synthetic?: boolean;
 }
 
@@ -134,13 +111,9 @@ export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
   primary: { entries: readonly Change[]; projectWide: readonly Change[] },
 ): T[] {
-  // By id only: a bundled entry with the same content may be a different change.
-  const ownIds = new Set(primary.entries.flatMap((e) => (e.id ? [e.id] : [])));
   return unlistedEntries(
-    release.entries.filter(
-      (e) => !e.synthetic && e.description !== `Update version to ${release.version}` && !(e.id && ownIds.has(e.id)),
-    ),
-    primary.projectWide,
+    release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
+    [...primary.entries, ...primary.projectWide],
   );
 }
 
