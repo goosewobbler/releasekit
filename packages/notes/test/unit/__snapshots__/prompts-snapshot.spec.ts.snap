@@ -23,7 +23,8 @@ Rules:
 - Be concise (1-2 sentences max)
 - Focus on user impact, not implementation details
 - Don't use technical jargon unless necessary
-- Preserve the scope if mentioned (e.g., "core:", "api:")
+- Don't write the entry's scope or breaking flag; both are shown next to it
+- Write one paragraph, with no line breaks or lists
 - Use past tense ("Added feature" not "Add feature")
 
 Output only the rewritten description, nothing else."
