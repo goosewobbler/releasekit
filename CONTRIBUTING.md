@@ -96,7 +96,7 @@ PR titles are validated by the `pr-title.yml` CI workflow. Since PRs are squash-
 ## Testing
 
 - Tests are written with [Vitest](https://vitest.dev/)
-- Run the full suite: `pnpm test`
+- Run the main suite: `pnpm test` (see [Beyond `pnpm test`](#beyond-pnpm-test) for the rest)
 - Run a single package: `pnpm --filter @releasekit/version test`
 - Coverage: `pnpm --filter @releasekit/version test:coverage`
 
@@ -111,7 +111,7 @@ its threshold.
 - **the version CLI:** `pnpm --filter @releasekit/version test:integration`
 - **the standing-PR flow:** `pnpm --filter @releasekit/release test:integration`
 - **the release CLI:** `pnpm test:action:preview` and `pnpm test:action:release`
-- **what a package ships:** `pnpm exec tsx scripts/test-packages.ts` and `pnpm exec tsx scripts/test-e2e.ts`
+- **a CLI's behaviour or what a package ships:** `pnpm exec tsx scripts/test-packages.ts` and `pnpm exec tsx scripts/test-e2e.ts`
 
 ## Pull Request Process
 
