@@ -366,6 +366,16 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 
 ---
 
+### Graduation rows don't appear after a release
+
+**Symptom:** A prerelease shipped from the standing PR, but no standing PR offers to graduate it until another commit lands on `main`.
+
+**Cause:** The workflow has no post-publish reconcile step, or runs it only after releases that bypass the standing PR. The release's own push to `main` is a release commit, which `standing-pr update` skips.
+
+**Fix:** Run `standing-pr update --reconcile` (or `refresh-after-release`) after the standing-PR publish too, as the [example's `reconcile` job](../examples/ci/standing-pr/standing-pr.yml) does. See [Graduation rows](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
+
+---
+
 ## Multi-package coordination
 
 Background for all of these: the [release taxonomy](./release-taxonomy.md) (groups vs. prerequisites vs. selection).
