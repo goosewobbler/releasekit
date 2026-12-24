@@ -106,6 +106,44 @@ describe('resolvePackageNotes', () => {
     ]);
   });
 
+  describe('with prereleases', () => {
+    const entry = (version: string) => ({ id: `id-${version}`, type: 'fix', description: `Fix ${version}` });
+    const bundledFor = (primaryVersion: string, versions: string[], empty: string[] = []) => {
+      const app = {
+        packageName: 'app',
+        version: primaryVersion,
+        entries: [],
+        bundled: [{ packageName: 'types', versions }],
+      };
+      const bundledReleases = versions.map((version) => ({
+        packageName: 'types',
+        version,
+        entries: empty.includes(version) ? [] : [entry(version)],
+      }));
+      return resolvePackageNotes({ changelogs: [app], bundledReleases }, app).bundled.map((p) => ({
+        versions: [p.firstVersion, p.version].filter(Boolean),
+        entries: p.entries.map((e) => e.description),
+      }));
+    };
+
+    it.each<[string, string, string[], string[], string[]]>([
+      ['the graduation', '2.0.0', ['3.0.0-next.1', '3.0.0-next.3', '3.0.0'], ['3.0.0'], ['3.0.0']],
+      ['each graduation', '2.0.0', ['2.7.0-next.0', '2.7.0', '3.0.0-next.1', '3.0.0'], [], ['2.7.0', '3.0.0']],
+      ['a prerelease that never graduated', '2.0.0', ['3.0.0', '3.1.0-next.0'], [], ['3.0.0', '3.1.0-next.0']],
+      [
+        'every prerelease, for a prerelease primary',
+        '2.0.0-next.4',
+        ['3.0.0-next.1', '3.0.0'],
+        ['3.0.0'],
+        ['3.0.0-next.1'],
+      ],
+    ])('should name %s', (_, primaryVersion, versions, empty, shown) => {
+      expect(bundledFor(primaryVersion, versions, empty)).toEqual([
+        { versions: shown, entries: versions.filter((v) => !empty.includes(v)).map((v) => `Fix ${v}`) },
+      ]);
+    });
+  });
+
   it('should hide a bundled entry with a project-wide id in any bundle and show one that only matches its content', () => {
     const projectWide = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'handle empty input', sharedPackage: true };
     const enhanced = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Handle empty input in the parser' };

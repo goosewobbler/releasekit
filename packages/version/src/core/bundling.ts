@@ -126,7 +126,7 @@ export async function recordBundledReleases(
   const releasesSince = async (
     name: string,
     since: string,
-    shows: (release: VersionBundledRelease) => boolean,
+    includes: (release: VersionBundledRelease, earlier: readonly string[]) => boolean,
   ): Promise<string[]> => {
     const pkg = byName.get(name);
     if (!pkg) {
@@ -175,7 +175,7 @@ export async function recordBundledReleases(
         releases.set(key, { packageName: name, version, entries });
       }
       const release = releases.get(key);
-      if (release && shows(release)) {
+      if (release && includes(release, versions)) {
         versions.push(version);
       }
     }
@@ -190,11 +190,18 @@ export async function recordBundledReleases(
     };
     const bundled: VersionBundledPackage[] = [];
     for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
-        shownBundledEntries(release, primaryNotes).length > 0;
-      const versions = await releasesSince(name, since, shows);
+      const includes = (
+        release: { version: string; entries: readonly VersionChangelogEntry[] },
+        earlier: readonly string[],
+      ) => {
+        // A stable primary's notes name the stable version its prereleases became, even one with no changes of its own.
+        const graduates =
+          !isPrerelease(primary.version) && !isPrerelease(release.version) && isPrerelease(earlier.at(-1) ?? '');
+        return graduates || shownBundledEntries(release, primaryNotes).length > 0;
+      };
+      const versions = await releasesSince(name, since, includes);
       const own = thisRun.get(name);
-      if (own && shows(own)) {
+      if (own && includes(own, versions)) {
         versions.push(own.version);
       }
       if (versions.length > 0) {

@@ -1,6 +1,7 @@
 import { type ChangelogEntryLineInput, type ChangelogRefsMode, renderChangelogEntryLine } from './changelogRefs.js';
 import { groupChangelogSections } from './changelogSections.js';
 import type { VersionBundledPackage } from './types.js';
+import { isPrerelease } from './version.js';
 
 export const PROJECT_WIDE_HEADING = 'Project-wide changes';
 
@@ -144,17 +145,35 @@ export function shownBundledEntries<T extends BundledEntry>(
   );
 }
 
+/** Moves each prerelease's entries into the next stable version, leaving prereleases that none follows. */
+function foldPrereleases<T>(
+  releases: readonly { version: string; entries: T[] }[],
+): { version: string; entries: T[] }[] {
+  const folded: { version: string; entries: T[] }[] = [];
+  let pending: { version: string; entries: T[] }[] = [];
+  for (const release of releases) {
+    pending.push(release);
+    if (!isPrerelease(release.version)) {
+      folded.push({ version: release.version, entries: pending.flatMap((r) => r.entries) });
+      pending = [];
+    }
+  }
+  return [...folded, ...pending];
+}
+
 function resolveBundled<T extends BundledEntry>(
   bundled: readonly VersionBundledPackage[] | undefined,
   releases: readonly Release<T>[],
-  primary: { entries: readonly Change[]; projectWide: readonly Change[] },
+  primary: { version: string; entries: readonly Change[]; projectWide: readonly Change[] },
 ): BundledPackage<T>[] {
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
-    const visible = versions.flatMap((version) => {
+    const shown = versions.map((version) => {
       const release = releases.find((r) => r.packageName === packageName && r.version === version);
-      const entries = release ? shownBundledEntries(release, primary) : [];
-      return entries.length > 0 ? [{ version, entries }] : [];
+      return { version, entries: release ? shownBundledEntries(release, primary) : [] };
     });
+    const visible = (isPrerelease(primary.version) ? shown : foldPrereleases(shown)).filter(
+      (release) => release.entries.length > 0,
+    );
     const first = visible[0];
     const last = visible.at(-1);
     if (!first || !last) {
@@ -193,7 +212,7 @@ export function resolvePackageNotes<T extends BundledEntry>(
   const releases = [...(run.bundledReleases ?? []), ...run.changelogs];
   return {
     projectWide,
-    bundled: resolveBundled(changelog.bundled, releases, { entries: changelog.entries, projectWide }),
+    bundled: resolveBundled(changelog.bundled, releases, { ...changelog, projectWide }),
   };
 }
 
