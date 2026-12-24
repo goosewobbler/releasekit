@@ -76,7 +76,7 @@ describe('Template sections', () => {
     );
 
     expect(result.releaseNotes?.['@acme/app']).toBe(
-      '[Breaking]\n- Rename connect()\n[New]\n- **Deeplinks**: Add deep link support\n[Fixed]\n- **ipc**: Fix leak for \\@acme/app (\\#12)\n',
+      '[Breaking]\n- Rename connect()\n[New]\n- **Deeplinks**: Add deep link support\n[Fixed]\n- **ipc**: Fix leak for `@acme/app` (\\#12)\n',
     );
   });
 
@@ -90,7 +90,7 @@ describe('Template sections', () => {
 
     const rendered = fs.readFileSync(file, 'utf-8');
     expect(rendered).toBe(
-      '[Breaking]\n- Rename connect() to initialize()\n[Added]\n- Add deep link support\n[Fixed]\n- **ipc**: Fix leak for \\@acme/app (\\#12)\n',
+      '[Breaking]\n- Rename connect() to initialize()\n[Added]\n- Add deep link support\n[Fixed]\n- **ipc**: Fix leak for `@acme/app` (\\#12)\n',
     );
     for (const line of rendered.split('\n').filter((l) => l.startsWith('- '))) {
       expect(result.packageNotes['@acme/app']).toContain(line);

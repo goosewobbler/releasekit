@@ -122,15 +122,15 @@ describe('renderIssueRefs', () => {
 
 describe('escapeChangelogMentions', () => {
   it('should escape a leading @user mention', () => {
-    expect(escapeChangelogMentions('Thanks @octocat for the fix')).toBe('Thanks \\@octocat for the fix');
+    expect(escapeChangelogMentions('Thanks @octocat for the fix')).toBe('Thanks `@octocat` for the fix');
   });
 
   it('should escape a scoped-package @org/team mention', () => {
-    expect(escapeChangelogMentions('Bump @wdio/native-cdp-bridge')).toBe('Bump \\@wdio/native-cdp-bridge');
+    expect(escapeChangelogMentions('Bump @wdio/native-cdp-bridge')).toBe('Bump `@wdio/native-cdp-bridge`');
   });
 
   it('should escape a mention at the start of the text', () => {
-    expect(escapeChangelogMentions('@octocat opened this')).toBe('\\@octocat opened this');
+    expect(escapeChangelogMentions('@octocat opened this')).toBe('`@octocat` opened this');
   });
 
   it('should not mangle an email address', () => {
@@ -141,8 +141,25 @@ describe('escapeChangelogMentions', () => {
     expect(escapeChangelogMentions('handle foo@bar inline')).toBe('handle foo@bar inline');
   });
 
-  it('should not double-escape an already-escaped mention', () => {
-    expect(escapeChangelogMentions('see \\@octocat')).toBe('see \\@octocat');
+  it('should replace a backslash escape, which GitHub still counts as a mention', () => {
+    expect(escapeChangelogMentions('see \\@octocat')).toBe('see `@octocat`');
+  });
+
+  it.each([
+    ['bump @wdio/cli@^9.0.0.', 'bump `@wdio/cli@^9.0.0`.'],
+    ['install @wdio/cli@next', 'install `@wdio/cli@next`'],
+    ['install @wdio/cli@canary_test', 'install `@wdio/cli@canary_test`'],
+    ['move the @wdio/* packages', 'move the `@wdio/*` packages'],
+    ["handle @octocat's case", "handle `@octocat`'s case"],
+  ])('should keep the whole package name and only that in the code: %s', (text, expected) => {
+    expect(escapeChangelogMentions(text)).toBe(expected);
+    expect(escapeChangelogMentions(expected)).toBe(expected);
+  });
+
+  it('should not let an unpaired backtick pair with the ones it adds', () => {
+    expect(escapeChangelogMentions('accept ` in @octocat paths')).toBe('accept \\` in `@octocat` paths');
+    expect(escapeChangelogMentions('@octocat: accept ` in paths')).toBe('`@octocat`: accept ` in paths');
+    expect(escapeChangelogMentions('accept \\` in @octocat paths')).toBe('accept \\` in `@octocat` paths');
   });
 
   it('should leave a mention inside an inline code span untouched', () => {
@@ -151,15 +168,42 @@ describe('escapeChangelogMentions', () => {
     );
   });
 
+  it.each([
+    ['a longer code span', '``@scope/pkg uses `x` ``'],
+    ['a code span that wraps', '`npm i\n@scope/pkg`'],
+    ['a fenced block', "```js\nimport '@scope/pkg';\nconst q = '`';\n```"],
+    ['a fenced block holding a fence', '````md\n```js\n@scope/pkg\n```\n````'],
+    ['a compare link', '[Full](https://github.com/o/r/compare/@scope/pkg@1.0.0...@scope/pkg@1.1.0)'],
+  ])('should leave %s intact', (_, code) => {
+    expect(escapeChangelogMentions(`${code}\n\nby @octocat`)).toBe(`${code}\n\nby \`@octocat\``);
+  });
+
+  it.each([
+    [
+      'in one list item',
+      '- accept ` in paths\n- by @hubot\n- handle `x`',
+      '- accept ` in paths\n- by `@hubot`\n- handle `x`',
+    ],
+    ['on an earlier line', 'accept ` in paths\nby @hubot', 'accept \\` in paths\nby `@hubot`'],
+    ['that opens an unclosed fence', '```js\nby @hubot', '\\`\\`\\`js\nby `@hubot`'],
+  ])('should not let a backtick %s hide a mention', (_, text, expected) => {
+    expect(escapeChangelogMentions(text)).toBe(expected);
+  });
+
+  it('should keep the emphasis around a package name', () => {
+    expect(escapeChangelogMentions('_First release of @scope/pkg._')).toBe('_First release of `@scope/pkg`._');
+  });
+
   it('should escape a real mention while leaving a code-span mention alone', () => {
-    expect(escapeChangelogMentions('ping @octocat about `@wdio/foo`')).toBe('ping \\@octocat about `@wdio/foo`');
+    expect(escapeChangelogMentions('ping @octocat about `@wdio/foo`')).toBe('ping `@octocat` about `@wdio/foo`');
   });
 
   it('should handle adversarial backtick input in linear time (no catastrophic backtracking)', () => {
-    // A long run of unmatched backticks would hang a backreference-based code-span regex (ReDoS).
     const start = Date.now();
     const out = escapeChangelogMentions('`'.repeat(100_000));
     expect(out).toContain('`');
+    escapeChangelogMentions('` `` '.repeat(20_000));
+    escapeChangelogMentions(Array.from({ length: 400 }, (_, i) => '`'.repeat(i + 1)).join(' '));
     expect(Date.now() - start).toBeLessThan(1000);
   });
 });
@@ -264,7 +308,7 @@ describe('renderChangelogEntryLine', () => {
   });
 
   it('should escape mentions in the scope and description', () => {
-    expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **\\@scope/pkg**: Thanks \\@octocat');
+    expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **`@scope/pkg`**: Thanks `@octocat`');
   });
 
   it('should place a trusted description suffix before refs without escaping its author mention', () => {
@@ -274,7 +318,7 @@ describe('renderChangelogEntryLine', () => {
         issueIds: ['#12'],
         descriptionSuffix: ', thank you @hubot',
       }),
-    ).toBe('- Fix parser for \\@octocat, thank you @hubot (\\#12)');
+    ).toBe('- Fix parser for `@octocat`, thank you @hubot (\\#12)');
   });
 
   it('should escape a comment opener formed across the description suffix boundary', () => {

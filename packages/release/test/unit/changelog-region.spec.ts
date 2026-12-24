@@ -277,7 +277,7 @@ describe('changelog-region', () => {
         cl('@scope/app', [{ type: 'feat', description: 'Bump @wdio/native-cdp-bridge' }], repo),
       ]);
       const block = render(['@scope/app'], false, '');
-      expect(block).toContain('- Bump \\@wdio/native-cdp-bridge');
+      expect(block).toContain('- Bump `@wdio/native-cdp-bridge`');
     });
 
     it('should render refs and escape mentions in the combined footer', () => {
@@ -286,7 +286,7 @@ describe('changelog-region', () => {
           changelogs: [cl('@scope/a', [{ type: 'fix', description: 'Fix @octocat case', issueIds: ['#7'] }], repo)],
         }),
       );
-      expect(footer).toContain('- Fix \\@octocat case ([#7](https://github.com/octocat/hello/issues/7))');
+      expect(footer).toContain('- Fix `@octocat` case ([#7](https://github.com/octocat/hello/issues/7))');
     });
 
     it('should honour escape mode in the combined footer', () => {

@@ -345,7 +345,7 @@ describe('GitHub release bodies in the publish pipeline', () => {
 
     await runPipeline(recordChangelogTags(input), getDefaultConfig(), options);
 
-    expect(releaseBodies()).toEqual({ 'v1.2.3': "### Fixed\n\n- Handle \\@octocat's case" });
+    expect(releaseBodies()).toEqual({ 'v1.2.3': "### Fixed\n\n- Handle `@octocat`'s case" });
   });
 
   function placeholderInput(synthetic: boolean): VersionOutput {

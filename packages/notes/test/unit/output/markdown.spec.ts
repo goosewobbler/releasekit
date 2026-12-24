@@ -575,7 +575,7 @@ describe('formatVersion: mention escaping', () => {
     });
     for (const refs of ['link', 'escape', 'strip'] as const) {
       const result = formatVersion(ctx, { refs });
-      expect(result).toContain('- Support \\@wdio/native-cdp-bridge');
+      expect(result).toContain('- Support `@wdio/native-cdp-bridge`');
     }
   });
 
@@ -586,7 +586,7 @@ describe('formatVersion: mention escaping', () => {
         categories: [{ name: 'New', entries: [{ type: 'added', description: 'Thanks @octocat' }] }],
       },
     });
-    expect(formatVersion(ctx)).toContain('- Thanks \\@octocat');
+    expect(formatVersion(ctx)).toContain('- Thanks `@octocat`');
   });
 
   it('should neutralise a scoped-package mention in the bold scope prefix', async () => {
@@ -595,7 +595,7 @@ describe('formatVersion: mention escaping', () => {
       entries: [{ type: 'fixed', description: 'a fix', scope: '@wdio/native-cdp-bridge' }],
     });
     const result = formatVersion(ctx);
-    expect(result).toContain('- **\\@wdio/native-cdp-bridge**: a fix');
+    expect(result).toContain('- **`@wdio/native-cdp-bridge`**: a fix');
     expect(result).not.toContain('**@wdio/native-cdp-bridge**');
   });
 
@@ -604,7 +604,7 @@ describe('formatVersion: mention escaping', () => {
     const ctx = makeContext({
       entries: [{ type: 'added', description: 'a feature', leadIn: '@octocat' }],
     });
-    expect(formatVersion(ctx)).toContain('- **\\@octocat**: a feature');
+    expect(formatVersion(ctx)).toContain('- **`@octocat`**: a feature');
   });
 });
 
