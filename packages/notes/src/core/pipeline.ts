@@ -632,9 +632,14 @@ export async function runPipeline(
     }
     // A primary bumped only for its bundled packages: they are its notes, not its placeholder.
     const entries = ctx.entries.filter((e) => e.description !== `Update version to ${ctx.version}`);
-    const bundled = ctx.bundled.map((pkg) => ({
+    // Crediting contributors copies the entries, and the wording is keyed by the originals.
+    const originals = bundledOf(ctx);
+    const bundled = ctx.bundled.map((pkg, p) => ({
       ...pkg,
-      entries: pkg.entries.map((e) => enhancedBundled.get(e) ?? e),
+      entries: pkg.entries.map((e, i) => {
+        const original = originals[p]?.entries[i];
+        return { ...e, ...(original && enhancedBundled.get(original)) };
+      }),
     }));
     return { ...ctx, entries, bundled };
   });
