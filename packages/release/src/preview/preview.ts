@@ -5,11 +5,10 @@ import type { Forge } from '@releasekit/forge';
 import { createGitCli } from '@releasekit/git';
 import { renderSupersedeWarning } from '../failure-report/failure-report.js';
 import { detectUnresolvedFailure } from '../failure-report/post.js';
-import { evaluatePR } from '../gate/evaluate-pr.js';
 import { getHeadParents } from '../git.js';
 import { fetchPRLabels, forgeFor, postOrUpdateComment } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
-import { composeBumpFromLabels, DEFAULT_LABELS, detectLabelConflicts } from '../label-utils.js';
+import { hasLabelConflict, type LabelIntent, needsLabelChange, readLabelIntent } from '../label-intent.js';
 import { runRelease } from '../release.js';
 import {
   fetchStandingPRSnapshot,
@@ -19,7 +18,6 @@ import {
 import type { PreviewContext } from './context.js';
 import { resolvePreviewContext } from './context.js';
 import { detectPrerelease } from './detect.js';
-import type { LabelContext } from './format.js';
 import { formatPreviewComment } from './format.js';
 import { type MergedRow, mergeForPreview } from './merge.js';
 
@@ -33,11 +31,6 @@ export interface PreviewOptions {
   stable?: boolean;
   bump?: string;
   target?: string;
-}
-
-interface LabelOverrideResult {
-  options: PreviewOptions;
-  labelContext: LabelContext;
 }
 
 interface PullRequestEvent {
@@ -74,12 +67,14 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
     }
   }
 
-  const { options: effectiveOptions, labelContext } = await applyLabelOverrides(options, ciConfig, context, forge);
+  const labelIntent = await readPRLabelIntent(options, ciConfig, context, forge);
+  logLabelIntent(labelIntent);
+  const effectiveOptions = applyLabelOverrides(options, labelIntent);
 
   // With `release:immediate` the preview reflects a direct release, not the queued standing PR.
   let standingPrSnapshot: StandingPRSnapshot | undefined;
   let supersedeWarning: string[] | undefined;
-  if (strategy === 'standing-pr' && !labelContext.immediate && context && forge) {
+  if (strategy === 'standing-pr' && labelIntent.mode !== 'immediate' && context && forge) {
     try {
       standingPrSnapshot = (await fetchStandingPRSnapshot(forge, ciConfig)) ?? undefined;
     } catch {
@@ -110,17 +105,19 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
 
   let result = null;
   let refs: ChangelogRefsMode | undefined;
-  if (!labelContext.skip && !labelContext.noBumpLabel) {
+  const skipped = labelIntent.mode === 'commit' && labelIntent.skip;
+  if (!skipped && !needsLabelChange(labelIntent)) {
     const releaseConfig = loadConfig({ cwd: effectiveOptions.projectDir, configPath: effectiveOptions.config });
     // Advisory mode scopes the analysis to this PR's commits.
-    const prBaseSha = labelContext.advisoryInStandingPr
-      ? await resolvePRBase(
-          event,
-          context?.prNumber,
-          effectiveOptions.projectDir,
-          releaseConfig.git?.remote ?? 'origin',
-        )
-      : undefined;
+    const prBaseSha =
+      labelIntent.mode === 'advisory'
+        ? await resolvePRBase(
+            event,
+            context?.prNumber,
+            effectiveOptions.projectDir,
+            releaseConfig.git?.remote ?? 'origin',
+          )
+        : undefined;
     refs = configuredRefsMode(releaseConfig.notes);
     const prereleaseFlag = resolvePrerelease(
       effectiveOptions,
@@ -169,7 +166,7 @@ export async function runPreview(options: PreviewOptions): Promise<void> {
     standingPrNumber: standingPrSnapshot?.number,
     standingPrSnapshot,
     mergedRows,
-    labelContext,
+    labelIntent,
     supersedeWarning,
     refs,
   });
@@ -270,227 +267,82 @@ function resolvePrerelease(
   return undefined;
 }
 
-async function applyLabelOverrides(
+async function readPRLabelIntent(
   options: PreviewOptions,
   ciConfig: CIConfig | undefined,
   context: PreviewContext | undefined,
-  existingForge?: Forge,
-): Promise<LabelOverrideResult> {
-  const trigger = ciConfig?.releaseTrigger ?? 'label';
-  const labels = ciConfig?.labels ?? DEFAULT_LABELS;
-  const scopeLabels = ciConfig?.scopeLabels ?? {};
-  const defaultLabelContext: LabelContext = {
-    trigger,
-    skip: false,
-    noBumpLabel: false,
-    bumpConflict: false,
-    prereleaseConflict: false,
-  };
-
-  if (!context) {
-    // Honour an explicit --bump so `preview --dry-run --bump minor` still produces useful output.
-    return {
-      options,
-      labelContext: { ...defaultLabelContext, noBumpLabel: trigger === 'label' && !options.bump, labels },
-    };
+  forge: Forge | undefined,
+): Promise<LabelIntent> {
+  // With no labels to read, the trigger alone decides, and an explicit --bump stands in for a bump label.
+  const mode = ciConfig?.releaseTrigger ?? 'label';
+  const unread = { ...readLabelIntent([], ciConfig), mode, reason: undefined };
+  if (!context || !forge) {
+    return { ...unread, releases: mode === 'commit' || Boolean(options.bump) };
   }
-
-  let prLabels: string[];
-  const forgeToUse = existingForge ?? forgeFor(context);
   try {
-    prLabels = await fetchPRLabels(forgeToUse, context.prNumber);
+    return readLabelIntent(await fetchPRLabels(forge, context.prNumber), ciConfig);
   } catch {
     warn('Could not fetch PR labels — skipping label-driven overrides');
-    return {
-      options,
-      labelContext: { ...defaultLabelContext, noBumpLabel: trigger === 'label', labels },
-    };
+    return { ...unread, releases: mode === 'commit' };
   }
-
-  const inStandingPr = (ciConfig?.releaseStrategy ?? 'direct') === 'standing-pr';
-  const hasImmediate = inStandingPr && prLabels.includes(labels.immediate);
-  // Without `release:immediate`, feeder labels are advisory: shown in the banner but not driving runRelease, since
-  // overrides belong on the standing PR itself.
-  const advisoryInStandingPr = inStandingPr && !hasImmediate;
-
-  const result = { ...options };
-  const labelContext: LabelContext = {
-    trigger,
-    skip: false,
-    noBumpLabel: false,
-    bumpConflict: false,
-    prereleaseConflict: false,
-    labels,
-    scopeLabels: [],
-    advisoryInStandingPr,
-    immediate: hasImmediate,
-  };
-
-  // The gate picks one scope but preview shows all. Names are tracked apart from patterns so the banner shows
-  // `scope:docs`, not `packages/docs/**`.
-  const matchedScopeLabelNames: string[] = [];
-  const matchedScopePatterns: string[] = [];
-  for (const [labelName, packagePattern] of Object.entries(scopeLabels)) {
-    if (prLabels.includes(labelName)) {
-      if (advisoryInStandingPr) {
-        info(`PR label "${labelName}" seen — advisory in standing-pr mode, no scope filter applied`);
-      } else {
-        info(`PR label "${labelName}" detected — limiting release to packages matching "${packagePattern}"`);
-      }
-      matchedScopeLabelNames.push(labelName);
-      matchedScopePatterns.push(packagePattern);
-    }
-  }
-  labelContext.scopeLabels = matchedScopeLabelNames;
-
-  if (!advisoryInStandingPr && matchedScopePatterns.length > 0) {
-    result.target = matchedScopePatterns.join(', ');
-  }
-
-  // Banner only; analysis still runs commit-driven so the merge table can show this PR's contribution.
-  if (advisoryInStandingPr) {
-    if (prLabels.includes(labels.major)) {
-      labelContext.bumpLabel = 'major';
-    } else if (prLabels.includes(labels.minor)) {
-      labelContext.bumpLabel = 'minor';
-    } else if (prLabels.includes(labels.patch)) {
-      labelContext.bumpLabel = 'patch';
-    }
-    if (prLabels.includes(labels.graduate)) {
-      labelContext.stable = true;
-    }
-    if (prLabels.includes(labels.prerelease)) {
-      labelContext.prerelease = true;
-    }
-    return { options: result, labelContext };
-  }
-
-  // A direct release needs no bump label: commits drive the bump, as merging the standing PR would. Explicit bump and
-  // channel labels still override.
-  if (hasImmediate) {
-    const conflict = detectLabelConflicts(prLabels, labels);
-    if (conflict.bumpConflict) {
-      labelContext.bumpConflict = true;
-      labelContext.noBumpLabel = true;
-      warn(`Conflicting bump labels detected (${conflict.bumpLabelsPresent.join(', ')}) — release blocked`);
-    }
-    if (conflict.prereleaseConflict) {
-      labelContext.prereleaseConflict = true;
-      labelContext.noBumpLabel = true;
-      warn(`Conflicting labels "${labels.graduate}" and "${labels.prerelease}" detected — release blocked`);
-    }
-    if (!labelContext.noBumpLabel) {
-      // The composed bump (e.g. premajor), so major & prerelease escalates to a fresh line rather than an increment.
-      const composedBump = composeBumpFromLabels(prLabels, labels);
-      const magnitude = magnitudeFromBump(composedBump);
-      if (magnitude) {
-        labelContext.bumpLabel = magnitude;
-        result.bump = composedBump;
-      }
-      if (prLabels.includes(labels.graduate)) {
-        labelContext.stable = true;
-        result.stable = true;
-      } else if (prLabels.includes(labels.prerelease)) {
-        labelContext.prerelease = true;
-        result.prerelease = true;
-      }
-    }
-    return { options: result, labelContext };
-  }
-
-  if (trigger === 'label') {
-    // The gate's own evaluation, so the preview shows exactly its verdict for this PR.
-    const evaluation = evaluatePR(context.prNumber, prLabels, labels, ciConfig);
-    const conflict = detectLabelConflicts(prLabels, labels);
-
-    if (!evaluation.shouldRelease) {
-      labelContext.noBumpLabel = true;
-      labelContext.gateReason = evaluation.reason;
-      labelContext.bumpConflict = conflict.bumpConflict;
-      labelContext.prereleaseConflict = conflict.prereleaseConflict;
-      if (conflict.bumpConflict) {
-        warn(`Conflicting bump labels detected (${conflict.bumpLabelsPresent.join(', ')}) — release blocked`);
-      }
-      if (conflict.prereleaseConflict) {
-        warn(`Conflicting labels "${labels.graduate}" and "${labels.prerelease}" detected — release blocked`);
-      }
-    } else {
-      const magnitude = magnitudeFromBump(evaluation.bump);
-      if (magnitude) {
-        info(`PR label "bump:${magnitude}" detected — ${magnitude} release`);
-        labelContext.bumpLabel = magnitude;
-        result.bump = evaluation.bump;
-      }
-      if (evaluation.stable) {
-        labelContext.stable = true;
-        result.stable = true;
-      } else if (prLabels.includes(labels.prerelease)) {
-        labelContext.prerelease = true;
-        result.prerelease = true;
-      }
-    }
-
-    if (prLabels.includes(labels.skip)) {
-      warn(
-        `PR label "${labels.skip}" has no effect in label trigger mode — skipping is controlled by not adding bump labels`,
-      );
-    }
-
-    return { options: result, labelContext };
-  }
-
-  const conflict = detectLabelConflicts(prLabels, labels);
-
-  if (conflict.prereleaseConflict) {
-    warn(`Conflicting labels "${labels.graduate}" and "${labels.prerelease}" detected — release blocked`);
-    labelContext.noBumpLabel = true;
-    labelContext.prereleaseConflict = true;
-  }
-
-  if (prLabels.includes(labels.skip)) {
-    info(`PR label "${labels.skip}" detected — release will be skipped`);
-    labelContext.skip = true;
-  }
-
-  // Matches the gate: graduation ignores bump:major, and premajor starts a fresh line rather than incrementing.
-  if (!labelContext.skip && prLabels.includes(labels.major) && !conflict.hasGraduate) {
-    info(`PR label "${labels.major}" detected — forcing major release`);
-    labelContext.bumpLabel = 'major';
-    result.bump = conflict.hasPrerelease ? 'premajor' : 'major';
-  }
-
-  if (!options.stable && options.prerelease === undefined) {
-    if (!(conflict.hasGraduate && conflict.hasPrerelease)) {
-      if (conflict.hasGraduate) {
-        info(`PR label "${labels.graduate}" detected — using stable release preview`);
-        result.stable = true;
-        labelContext.stable = true;
-      } else if (conflict.hasPrerelease) {
-        info(`PR label "${labels.prerelease}" detected — using prerelease preview`);
-        result.prerelease = true;
-        labelContext.prerelease = true;
-      }
-    }
-  }
-
-  return { options: result, labelContext };
 }
 
-function magnitudeFromBump(bump: string | undefined): string | undefined {
-  if (!bump) {
-    return undefined;
+function logLabelIntent(intent: LabelIntent): void {
+  const { mode, names, conflicts, scopes, bumps, bump, graduate, prerelease, skip } = intent;
+  for (const { label, target } of scopes) {
+    info(
+      mode === 'advisory'
+        ? `PR label "${label}" seen — advisory in standing-pr mode, no scope filter applied`
+        : `PR label "${label}" detected — limiting release to packages matching "${target}"`,
+    );
   }
-  if (bump === 'major' || bump === 'minor' || bump === 'patch') {
-    return bump;
+  if (mode === 'advisory') {
+    return;
   }
-  if (bump === 'premajor') {
-    return 'major';
+  if (conflicts.bump) {
+    warn(`Conflicting bump labels detected (${bumps.map((b) => names[b]).join(', ')}) — release blocked`);
   }
-  if (bump === 'preminor') {
-    return 'minor';
+  if (conflicts.channel) {
+    warn(`Conflicting labels "${names.graduate}" and "${names.prerelease}" detected — release blocked`);
   }
-  if (bump === 'prepatch') {
-    return 'patch';
+  if (skip && mode === 'label') {
+    warn(
+      `PR label "${names.skip}" has no effect in label trigger mode — skipping is controlled by not adding bump labels`,
+    );
+  } else if (skip && mode === 'commit') {
+    info(`PR label "${names.skip}" detected — release will be skipped`);
   }
-  return undefined;
+  if (hasLabelConflict(intent)) {
+    return;
+  }
+  if (bump) {
+    info(`PR labels ask for a ${bump} release`);
+  } else if (graduate) {
+    info(`PR label "${names.graduate}" detected — using stable release preview`);
+  } else if (prerelease) {
+    info(`PR label "${names.prerelease}" detected — using prerelease preview`);
+  }
+}
+
+/** Advisory labels show in the banner only: the analysis stays commit-driven, as the standing PR's would be. */
+function applyLabelOverrides(options: PreviewOptions, intent: LabelIntent): PreviewOptions {
+  if (intent.mode === 'advisory') {
+    return options;
+  }
+  // The gate picks one scope but the preview shows all.
+  const target = intent.scopes.map((scope) => scope.target).join(', ') || options.target;
+  if (needsLabelChange(intent)) {
+    return { ...options, target };
+  }
+  const result = { ...options, target, bump: intent.bump ?? options.bump };
+  // In commit mode an explicit channel flag beats the labels.
+  if (intent.mode === 'commit' && (options.stable || options.prerelease !== undefined)) {
+    return result;
+  }
+  if (intent.graduate) {
+    result.stable = true;
+  } else if (intent.prerelease) {
+    result.prerelease = true;
+  }
+  return result;
 }
