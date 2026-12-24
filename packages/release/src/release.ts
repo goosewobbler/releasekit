@@ -1,64 +1,49 @@
-import type { ReleaseConfig, ReleaseKitConfig } from '@releasekit/config';
+import type { ReleaseKitConfig } from '@releasekit/config';
 import { assertLlmModel, loadConfig as loadReleaseKitConfig, runsLlmTasks } from '@releasekit/config';
 import type { VersionOutput } from '@releasekit/core';
 import { error, info, setJsonMode, setLogLevel, setQuietMode, success, warn } from '@releasekit/core';
-import type { Forge } from '@releasekit/forge';
 import { PipelineError } from '@releasekit/publish';
 import { postFailureReport, resolveFailureReportIfPresent } from './failure-report/post.js';
 import { decideFromMergedPRs, type GateOutput } from './gate/gate.js';
-import { getGitHubContext, getHeadCommitMessage, matchesSkipPattern } from './git.js';
-import { findMergedPRsForCommit, forgeFor } from './github.js';
-import { resolveScopeToTarget } from './label-utils.js';
+import { headSkipPattern } from './git.js';
+import { resolveScopeFlag } from './label-utils.js';
 import { markFeederPreviewsStale } from './preview/stale.js';
 import { authorizePublish } from './publish-authorization.js';
+import { effectiveReleaseOptions } from './release-options.js';
+import { type ReleaseTrigger, resolveReleaseTrigger, type TriggerResolution } from './release-trigger.js';
 import { mergeNotesRegions } from './standing-pr/notes-region.js';
 import { runNotesStep, runPublishStep, runVersionStep } from './steps.js';
 import type { ReleaseOptions, ReleaseOutput } from './types.js';
 import { publishableUpdates } from './version-display.js';
 
-/** With no triggering PR (e.g. manual dispatch) the report goes to the workflow step summary. */
-async function resolveReleaseReportTarget(): Promise<{
-  forge: Forge;
-  prNumber?: number;
-  mode: 'direct' | 'manual';
-} | null> {
-  const githubContext = getGitHubContext();
-  if (!githubContext?.token) {
-    return null;
+/** The PR whose release this is; none on a manual run, or when the lookup fails. */
+async function triggeringPR(trigger: ReleaseTrigger): Promise<number | undefined> {
+  if (trigger.manual) {
+    return undefined;
   }
-  const forge = forgeFor({ token: githubContext.token, owner: githubContext.owner, repo: githubContext.repo });
-  const { sha } = githubContext;
-
-  const isManualDispatch = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
-  let prNumber: number | undefined;
-  if (sha && !isManualDispatch) {
-    try {
-      prNumber = (await findMergedPRsForCommit(forge, sha))[0];
-    } catch {
-      // Without the PR the report still reaches the step summary.
-    }
+  try {
+    return (await trigger.mergedPRs())[0];
+  } catch {
+    // Without the PR the failure report still reaches the step summary.
+    return undefined;
   }
-
-  return { forge, prNumber, mode: prNumber !== undefined ? 'direct' : 'manual' };
 }
 
 /** Never throws: the caller re-throws the original pipeline error. */
-async function reportReleaseFailure(versionOutput: VersionOutput, err: PipelineError): Promise<void> {
+async function reportReleaseFailure(
+  trigger: ReleaseTrigger | undefined,
+  versionOutput: VersionOutput,
+  err: PipelineError,
+): Promise<void> {
+  if (!trigger) {
+    warn('No GitHub context — publish-failure report not surfaced');
+    return;
+  }
   try {
-    const target = await resolveReleaseReportTarget();
-    if (!target) {
-      warn('No GitHub context — publish-failure report not surfaced');
-      return;
-    }
-    await postFailureReport(
-      {
-        forge: target.forge,
-        mode: target.mode,
-        prNumber: target.prNumber,
-      },
-      versionOutput,
-      err,
-    );
+    const prNumber = await triggeringPR(trigger);
+    // With no triggering PR the report goes to the workflow step summary.
+    const mode = prNumber !== undefined ? 'direct' : 'manual';
+    await postFailureReport({ forge: trigger.forge, mode, prNumber }, versionOutput, err);
   } catch (reportErr) {
     warn(
       `Failed to surface publish-failure report: ${reportErr instanceof Error ? reportErr.message : String(reportErr)}`,
@@ -66,129 +51,91 @@ async function reportReleaseFailure(versionOutput: VersionOutput, err: PipelineE
   }
 }
 
-/** Null when no merged PR has a say, so commits and flags alone decide. */
-async function decideFromPRs(
-  releaseKitConfig: ReleaseKitConfig,
-  projectDir: string,
-): Promise<{ forge: Forge; verdict: GateOutput } | null> {
-  const githubContext = getGitHubContext();
-  if (!githubContext?.sha) {
-    return null;
+async function resolveFailureReport(trigger: ReleaseTrigger | undefined, versionOutput: VersionOutput): Promise<void> {
+  if (!trigger) {
+    return;
   }
-  if (!githubContext.token) {
-    warn('No GITHUB_TOKEN available, so merged PR labels are ignored');
-    return null;
+  try {
+    const prNumber = await triggeringPR(trigger);
+    if (prNumber !== undefined) {
+      await resolveFailureReportIfPresent(trigger.forge, prNumber, versionOutput);
+    }
+  } catch (err) {
+    warn(`Failed to resolve prior publish-failure report: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+}
+
+/** The trigger when merged PRs have a say, else undefined, so commits and flags alone decide. */
+function labelTrigger({ trigger, ...resolution }: TriggerResolution): ReleaseTrigger | undefined {
+  if (!trigger) {
+    if ('missing' in resolution && resolution.missing === 'token') {
+      warn('No GITHUB_TOKEN available, so merged PR labels are ignored');
+    }
+    return undefined;
+  }
+  if (!trigger.pushedSha) {
+    return undefined;
+  }
+  if (trigger.manual) {
     info('Manual workflow_dispatch release: merged PR labels are ignored');
-    return null;
+    return undefined;
+  }
+  return trigger;
+}
+
+type GateDecision = { release: false } | { release: true; verdict?: GateOutput };
+
+async function decideRelease(
+  options: ReleaseOptions,
+  releaseKitConfig: ReleaseKitConfig,
+  resolution: TriggerResolution,
+): Promise<GateDecision> {
+  const trigger = options.skipGate ? undefined : labelTrigger(resolution);
+  if (!trigger) {
+    const matched = await headSkipPattern(options.projectDir, releaseKitConfig.release?.ci?.skipPatterns);
+    if (matched) {
+      info(`Skipping release: commit message matches skip pattern "${matched}"`);
+    }
+    return { release: !matched };
   }
 
-  const forge = forgeFor({ token: githubContext.token, owner: githubContext.owner, repo: githubContext.repo });
   // A failed lookup throws rather than releasing from commits: labels can block or change a release, and a re-run is
   // cheaper than a wrong version.
-  const verdict = await decideFromMergedPRs({ forge, releaseKitConfig, projectDir, pushedSha: githubContext.sha });
-  return { forge, verdict };
+  const verdict = await decideFromMergedPRs({ trigger, releaseKitConfig, projectDir: options.projectDir });
+  if (verdict.blocked) {
+    warn(`Release blocked: ${verdict.reason}`);
+    return { release: false };
+  }
+  await authorizePublish(trigger.forge, {
+    phase: 'direct',
+    verdict,
+    config: releaseKitConfig,
+    dryRun: options.dryRun,
+  });
+  if (!verdict.shouldRelease) {
+    info(`Not releasing: ${verdict.reason}`);
+    return { release: false };
+  }
+  return { release: true, verdict };
 }
 
-/** CLI flags win: `--bump`, `--stable` or `--prerelease` replace the PR's bump and channel, `--target` its scope. */
-function applyVerdict(options: ReleaseOptions, verdict: GateOutput): void {
-  if (options.bump === undefined && !options.stable && options.prerelease === undefined) {
-    options.bump = verdict.bump;
-    options.stable = verdict.stable;
-    options.prerelease = verdict.prerelease;
-  }
-  options.target ??= verdict.target;
-}
-
-/** Config can only add skips, never undo a CLI flag. */
-function applyStepOverrides(options: ReleaseOptions, releaseConfig: ReleaseConfig | undefined): void {
-  if (releaseConfig?.steps) {
-    if (!releaseConfig.steps.includes('notes') && !options.skipNotes) {
-      options.skipNotes = true;
-    }
-    if (!releaseConfig.steps.includes('publish') && !options.skipPublish) {
-      options.skipPublish = true;
-    }
-  }
-
-  if (releaseConfig?.ci?.notes === false && !options.skipNotes) {
-    options.skipNotes = true;
-  }
-  if (releaseConfig?.ci?.githubRelease === false && !options.skipGithubRelease) {
-    options.skipGithubRelease = true;
-  }
-}
-
-export async function runRelease(inputOptions: ReleaseOptions): Promise<ReleaseOutput | null> {
-  // A copy, so config-driven overrides never mutate the caller's object.
-  const options = { ...inputOptions };
-
-  if (options.verbose) {
+function configureLogging({ verbose, quiet, json }: ReleaseOptions): void {
+  if (verbose) {
     setLogLevel('debug');
   }
-  if (options.quiet) {
+  if (quiet) {
     setQuietMode(true);
   }
-  if (options.json) {
+  if (json) {
     setJsonMode(true);
   }
+}
 
-  let releaseKitConfig: ReturnType<typeof loadReleaseKitConfig>;
-  try {
-    releaseKitConfig = loadReleaseKitConfig({ cwd: options.projectDir, configPath: options.config });
-  } catch (err) {
-    error(`Failed to load release config: ${err instanceof Error ? err.message : String(err)}`);
-    throw err;
-  }
-  const releaseConfig = releaseKitConfig.release;
-  const ciConfig = releaseKitConfig.ci;
-
-  if (options.scope) {
-    if (!ciConfig?.scopeLabels || Object.keys(ciConfig.scopeLabels).length === 0) {
-      throw new Error(`--scope "${options.scope}" provided but ci.scopeLabels is not configured`);
-    }
-    const resolvedTarget = resolveScopeToTarget(options.scope, ciConfig.scopeLabels);
-    info(`Scope "${options.scope}" resolved to target: ${resolvedTarget}`);
-    options.target = resolvedTarget;
-  }
-
-  const gate = options.skipGate ? null : await decideFromPRs(releaseKitConfig, options.projectDir);
-  const verdict = gate?.verdict;
-  if (verdict?.blocked) {
-    warn(`Release blocked: ${verdict.reason}`);
-    return null;
-  }
-  if (gate) {
-    await authorizePublish(gate.forge, {
-      phase: 'direct',
-      verdict: gate.verdict,
-      config: releaseKitConfig,
-      dryRun: options.dryRun,
-    });
-  }
-  if (verdict && !verdict.shouldRelease) {
-    info(`Not releasing: ${verdict.reason}`);
-    return null;
-  }
-  if (verdict) {
-    applyVerdict(options, verdict);
-    options.skipReleasedAfter = getGitHubContext()?.sha ?? undefined;
-  }
-
-  if (releaseConfig?.ci?.skipPatterns?.length) {
-    const headCommit = await getHeadCommitMessage(options.projectDir);
-    if (headCommit) {
-      const matchedPattern = matchesSkipPattern(headCommit, releaseConfig.ci.skipPatterns);
-      if (matchedPattern) {
-        info(`Skipping release: commit message matches skip pattern "${matchedPattern}"`);
-        return null;
-      }
-    }
-  }
-
-  applyStepOverrides(options, releaseConfig);
-
+/** Null when there is nothing to release. */
+async function runVersionPhase(
+  options: ReleaseOptions,
+  config: ReleaseKitConfig,
+): Promise<{ versionOutput: VersionOutput; versionFiles: string[] } | null> {
   // Always dryRun: writes are captured as pending so every early-exit guard runs before the repo is touched.
   info('Running version analysis...');
   const versionOutput = await runVersionStep({ ...options, dryRun: true });
@@ -201,13 +148,14 @@ export async function runRelease(inputOptions: ReleaseOptions): Promise<ReleaseO
   }
 
   const publishableCount = publishableUpdates(versionOutput).length;
-  if (releaseConfig?.ci?.minChanges !== undefined && publishableCount < releaseConfig.ci.minChanges) {
-    info(`Skipping release: ${publishableCount} package(s) to update, minimum is ${releaseConfig.ci.minChanges}`);
+  const minChanges = config.release?.ci?.minChanges;
+  if (minChanges !== undefined && publishableCount < minChanges) {
+    info(`Skipping release: ${publishableCount} package(s) to update, minimum is ${minChanges}`);
     return null;
   }
 
   // Before the writes land, so a missing model leaves the working tree untouched.
-  const llm = releaseKitConfig.notes?.releaseNotes ? releaseKitConfig.notes.releaseNotes.llm : undefined;
+  const llm = config.notes?.releaseNotes ? config.notes.releaseNotes.llm : undefined;
   if (!options.skipNotes && llm && runsLlmTasks(llm, options.skipReleaseNotes)) {
     assertLlmModel(llm);
   }
@@ -224,59 +172,85 @@ export async function runRelease(inputOptions: ReleaseOptions): Promise<ReleaseO
     const annotation = update.action ? ` (${update.action})` : '';
     info(`  ${update.packageName} → ${update.newVersion}${annotation}`);
   }
+  return { versionOutput, versionFiles };
+}
 
-  let notesGenerated = false;
-  let packageNotes: Record<string, string> | undefined;
-  let releaseNotes: Record<string, string> | undefined;
-  let notesFiles: string[] = [];
+async function runNotesPhase(
+  options: ReleaseOptions,
+  versionOutput: VersionOutput,
+): Promise<Pick<ReleaseOutput, 'notesGenerated' | 'packageNotes' | 'releaseNotes'> & { notesFiles: string[] }> {
+  let notes: Awaited<ReturnType<typeof runNotesStep>> | undefined;
   if (!options.skipNotes) {
     info('Generating release notes...');
-    const notesResult = await runNotesStep(versionOutput, options);
-    packageNotes = notesResult.packageNotes;
-    releaseNotes = notesResult.releaseNotes;
-    notesFiles = notesResult.files;
-    notesGenerated = true;
+    notes = await runNotesStep(versionOutput, options);
     success('Release notes generated');
   }
 
+  let releaseNotes = notes?.releaseNotes;
   // Draft-edited notes win per package; merged here so they reach both the publish step and the return value.
   if (options.editedNotes && Object.keys(options.editedNotes).length > 0) {
     releaseNotes = mergeNotesRegions(releaseNotes ?? {}, options.editedNotes);
     info(`Using human-edited release notes for ${Object.keys(options.editedNotes).length} package(s) from the draft.`);
   }
+  return { notesGenerated: !!notes, packageNotes: notes?.packageNotes, releaseNotes, notesFiles: notes?.files ?? [] };
+}
 
-  let publishOutput: ReleaseOutput['publishOutput'];
-  if (!options.skipPublish) {
-    info('Publishing...');
-    try {
-      // Stage what `updates` misses, e.g. a hybrid's Cargo.toml.
-      publishOutput = await runPublishStep(versionOutput, options, releaseNotes, [...versionFiles, ...notesFiles]);
-    } catch (err) {
-      if (err instanceof PipelineError && !options.dryRun) {
-        await reportReleaseFailure(versionOutput, err);
-      }
-      throw err;
-    }
-    success('Publish complete');
+export async function runRelease(
+  flags: ReleaseOptions,
+  resolution: TriggerResolution = resolveReleaseTrigger(),
+): Promise<ReleaseOutput | null> {
+  configureLogging(flags);
 
-    if (!options.dryRun) {
-      try {
-        const target = await resolveReleaseReportTarget();
-        if (target?.prNumber !== undefined) {
-          await resolveFailureReportIfPresent(target.forge, target.prNumber, versionOutput);
-        }
-      } catch (resolveErr) {
-        warn(
-          `Failed to resolve prior publish-failure report: ${resolveErr instanceof Error ? resolveErr.message : String(resolveErr)}`,
-        );
-      }
-
-      const branch = publishOutput?.git.branch;
-      if (branch) {
-        await markFeederPreviewsStale({ ciConfig, branch });
-      }
-    }
+  let config: ReleaseKitConfig;
+  try {
+    config = loadReleaseKitConfig({ cwd: flags.projectDir, configPath: flags.config });
+  } catch (err) {
+    error(`Failed to load release config: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
   }
 
-  return { versionOutput, notesGenerated, packageNotes, releaseNotes, publishOutput };
+  const { trigger } = resolution;
+  const scopeTarget = flags.scope ? resolveScopeFlag(flags.scope, config.ci?.scopeLabels) : undefined;
+  const decision = await decideRelease(flags, config, resolution);
+  if (!decision.release) {
+    return null;
+  }
+  const options = effectiveReleaseOptions(flags, {
+    scopeTarget,
+    verdict: decision.verdict,
+    pushedSha: trigger?.pushedSha,
+    releaseConfig: config.release,
+  });
+
+  const versioned = await runVersionPhase(options, config);
+  if (!versioned) {
+    return null;
+  }
+  const { versionOutput, versionFiles } = versioned;
+  const { notesFiles, ...notes } = await runNotesPhase(options, versionOutput);
+  if (options.skipPublish) {
+    return { versionOutput, ...notes };
+  }
+
+  let publishOutput: ReleaseOutput['publishOutput'];
+  info('Publishing...');
+  try {
+    // Stage what `updates` misses, e.g. a hybrid's Cargo.toml.
+    publishOutput = await runPublishStep(versionOutput, options, notes.releaseNotes, [...versionFiles, ...notesFiles]);
+  } catch (err) {
+    if (err instanceof PipelineError && !options.dryRun) {
+      await reportReleaseFailure(trigger, versionOutput, err);
+    }
+    throw err;
+  }
+  success('Publish complete');
+
+  if (!options.dryRun) {
+    await resolveFailureReport(trigger, versionOutput);
+    const branch = publishOutput?.git.branch;
+    if (branch) {
+      await markFeederPreviewsStale({ ciConfig: config.ci, branch });
+    }
+  }
+  return { versionOutput, ...notes, publishOutput };
 }

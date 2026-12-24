@@ -2,10 +2,10 @@ import type { CIConfig, ReleaseKitConfig } from '@releasekit/config';
 import { loadConfig as loadReleaseKitConfig } from '@releasekit/config';
 import { info, warn } from '@releasekit/core';
 import type { Forge } from '@releasekit/forge';
-import { getGitHubContext, getHeadCommitMessage, getUpstreamSha, matchesSkipPattern, tagAfter } from '../git.js';
-import { fetchPRLabels, findMergedPRsForCommit, forgeFor, PRLookupError, postOrUpdateComment } from '../github.js';
-import { readGitHubEvent } from '../github-event.js';
-import { DEFAULT_LABELS, type LabelConfig, resolveScopeToTarget } from '../label-utils.js';
+import { getUpstreamSha, headSkipPattern, tagAfter } from '../git.js';
+import { fetchPRLabels, PRLookupError, postOrUpdateComment } from '../github.js';
+import { DEFAULT_LABELS, type LabelConfig, resolveScopeFlag } from '../label-utils.js';
+import { type ReleaseTrigger, resolveReleaseTrigger, type TriggerResolution } from '../release-trigger.js';
 import { evaluatePR, type PREvaluation } from './evaluate-pr.js';
 
 const NOTIFY_MARKER = '<!-- releasekit-gate-notify -->';
@@ -35,41 +35,29 @@ export interface GateOptions {
   notify?: boolean;
 }
 
-export async function runGate(options: GateOptions): Promise<GateOutput> {
+const NO_TRIGGER_REASONS = {
+  context: 'No GitHub context available (missing GITHUB_REPOSITORY or GITHUB_SHA)',
+  token: 'No GITHUB_TOKEN available',
+};
+
+export async function runGate(
+  options: GateOptions,
+  { trigger, ...resolution }: TriggerResolution = resolveReleaseTrigger(),
+): Promise<GateOutput> {
   const releaseKitConfig = await loadReleaseKitConfig({ cwd: options.projectDir, configPath: options.config });
   const ciConfig = releaseKitConfig.ci;
 
-  // `sha` stands in for "are we in GitHub Actions?".
-  const githubContext = getGitHubContext();
-  if (!githubContext?.sha) {
-    return {
-      shouldRelease: false,
-      labels: [],
-      prNumbers: [],
-      evaluations: [],
-      reason: 'No GitHub context available (missing GITHUB_REPOSITORY or GITHUB_SHA)',
-    };
+  if (!trigger?.pushedSha) {
+    const reason = NO_TRIGGER_REASONS['missing' in resolution ? resolution.missing : 'context'];
+    return { shouldRelease: false, labels: [], prNumbers: [], evaluations: [], reason };
   }
 
-  const token = githubContext.token;
-  if (!token) {
-    return {
-      shouldRelease: false,
-      labels: [],
-      prNumbers: [],
-      evaluations: [],
-      reason: 'No GITHUB_TOKEN available',
-    };
-  }
-
-  const forge = forgeFor({ token, owner: githubContext.owner, repo: githubContext.repo });
   let result: GateOutput;
   try {
     result = await decideFromMergedPRs({
-      forge,
+      trigger,
       releaseKitConfig,
       projectDir: options.projectDir,
-      pushedSha: githubContext.sha,
       scope: options.scope,
     });
   } catch (err) {
@@ -82,7 +70,7 @@ export async function runGate(options: GateOptions): Promise<GateOutput> {
 
   if (options.notify !== false) {
     await notifyInsufficientLabels(
-      forge,
+      trigger.forge,
       result.evaluations,
       ciConfig?.releaseTrigger ?? 'label',
       ciConfig?.labels ?? DEFAULT_LABELS,
@@ -93,41 +81,38 @@ export async function runGate(options: GateOptions): Promise<GateOutput> {
 }
 
 export interface MergedPRDecisionInput {
-  forge: Forge;
+  trigger: ReleaseTrigger;
   releaseKitConfig: ReleaseKitConfig;
   projectDir: string;
-  pushedSha: string;
   scope?: string;
 }
 
 /**
- * The gate's verdict on the pushed commit's merged PR, shared by `gate` and `release`. `prNumbers` is empty for a
- * direct push; a failed lookup throws a {@link PRLookupError}.
+ * The gate's verdict on the merged PR of the commit being released, shared by `gate` and `release`. `prNumbers` is
+ * empty for a direct push; a failed lookup throws a {@link PRLookupError}.
  */
 export async function decideFromMergedPRs(input: MergedPRDecisionInput): Promise<GateOutput> {
-  const testedSha = workflowRunHeadSha();
-  if (!testedSha) {
-    return decideForCommit(input);
-  }
-  const verdict = await decideForCommit({ ...input, pushedSha: testedSha });
-  if (!verdict.shouldRelease) {
+  const { trigger } = input;
+  const verdict = await decideForCommit(input);
+  if (!trigger.testedSha || !verdict.shouldRelease) {
     return verdict;
   }
-  const untested = await untestedTip(input, testedSha);
+  const untested = await untestedTip(input, trigger.testedSha);
   if (!untested) {
     return verdict;
   }
   const winner = verdict.evaluations.find((e) => e.shouldRelease);
   const subject = winner ? `PR #${winner.prNumber}` : 'the pushed commit';
-  const reason = `Not releasing ${subject}: the triggering workflow run tested ${testedSha.slice(0, 7)}, not ${untested}`;
+  const reason = `Not releasing ${subject}: the triggering workflow run tested ${trigger.testedSha.slice(0, 7)}, not ${untested}`;
   warn(reason);
   const { labels, prNumbers, evaluations } = verdict;
   return { shouldRelease: false, labels, prNumbers, evaluations, reason };
 }
 
 async function untestedTip(input: MergedPRDecisionInput, testedSha: string): Promise<string | undefined> {
-  if (input.pushedSha !== testedSha) {
-    return `${input.pushedSha.slice(0, 7)}, the default branch's tip`;
+  const { pushedSha } = input.trigger;
+  if (pushedSha && pushedSha !== testedSha) {
+    return `${pushedSha.slice(0, 7)}, the default branch's tip`;
   }
   // `skip-checkout` can sync the checkout past GITHUB_SHA; origin's tip, unlike HEAD, excludes the job's own commits.
   const upstream = await getUpstreamSha(input.projectDir);
@@ -137,35 +122,22 @@ async function untestedTip(input: MergedPRDecisionInput, testedSha: string): Pro
   return undefined;
 }
 
-function workflowRunHeadSha(): string | undefined {
-  if (process.env.GITHUB_EVENT_NAME !== 'workflow_run') {
-    return undefined;
-  }
-  return readGitHubEvent<{ workflow_run?: { head_sha?: string } }>()?.workflow_run?.head_sha;
-}
-
 async function decideForCommit(input: MergedPRDecisionInput): Promise<GateOutput> {
-  const { forge, releaseKitConfig, projectDir, pushedSha, scope } = input;
+  const { trigger, releaseKitConfig, projectDir, scope } = input;
+  const { forge, releaseSha } = trigger;
   const ciConfig = releaseKitConfig.ci;
 
   // A re-run keeps its GITHUB_SHA, but `skip-checkout` syncs past that commit's release, so its labels would bump again.
   // Only a sync tag covers every package; the version step checks each package's own tag.
-  const releasedIn = (releaseKitConfig.version?.sync ?? true) ? await tagAfter(pushedSha, projectDir) : null;
+  const releasedIn =
+    releaseSha && (releaseKitConfig.version?.sync ?? true) ? await tagAfter(releaseSha, projectDir) : null;
   if (releasedIn) {
     const reason = `The pushed commit was already released in ${releasedIn}`;
     info(reason);
     return { shouldRelease: false, labels: [], prNumbers: [], evaluations: [], reason };
   }
 
-  let prNumbers: number[];
-  try {
-    prNumbers = await findMergedPRsForCommit(forge, pushedSha);
-  } catch (err) {
-    throw new PRLookupError(
-      `Could not look up the PR for ${pushedSha}: ${err instanceof Error ? err.message : String(err)}. ` +
-        'Grant the workflow token `pull-requests: read`.',
-    );
-  }
+  const prNumbers = await trigger.mergedPRs();
   // Commit mode releases every push, so a direct push releases from commits; elsewhere it has no labels to release by.
   const directPushReleases =
     prNumbers.length === 0 &&
@@ -240,12 +212,8 @@ async function computeGateResult(input: ComputeGateInput): Promise<GateOutput> {
   let resolvedScope = winner?.scope;
   let resolvedTarget = winner?.target;
   if (scope) {
-    if (!ciConfig?.scopeLabels || Object.keys(ciConfig.scopeLabels).length === 0) {
-      throw new Error(`--scope "${scope}" provided but ci.scopeLabels is not configured`);
-    }
-    resolvedTarget = resolveScopeToTarget(scope, ciConfig.scopeLabels);
+    resolvedTarget = resolveScopeFlag(scope, ciConfig?.scopeLabels);
     resolvedScope = scope;
-    info(`Scope "${scope}" resolved to target: ${resolvedTarget}`);
   } else if (winner?.scope) {
     info(`Scope from PR #${winner.prNumber} label "scope:${winner.scope}" resolved to target: ${winner.target}`);
   }
@@ -264,25 +232,19 @@ async function computeGateResult(input: ComputeGateInput): Promise<GateOutput> {
   }
 
   // Stops the gate firing on its own release commits.
-  const releaseConfig = releaseKitConfig.release;
-  if (releaseConfig?.ci?.skipPatterns?.length) {
-    const headCommit = await getHeadCommitMessage(projectDir);
-    if (headCommit) {
-      const matchedPattern = matchesSkipPattern(headCommit, releaseConfig.ci.skipPatterns);
-      if (matchedPattern) {
-        return {
-          shouldRelease: false,
-          bump: winner?.bump,
-          scope: resolvedScope,
-          target: resolvedTarget,
-          stable: winner?.stable,
-          labels: winner?.labels ?? [],
-          prNumbers,
-          evaluations,
-          reason: `Commit matches skip pattern: "${matchedPattern}"`,
-        };
-      }
-    }
+  const matchedPattern = await headSkipPattern(projectDir, releaseKitConfig.release?.ci?.skipPatterns);
+  if (matchedPattern) {
+    return {
+      shouldRelease: false,
+      bump: winner?.bump,
+      scope: resolvedScope,
+      target: resolvedTarget,
+      stable: winner?.stable,
+      labels: winner?.labels ?? [],
+      prNumbers,
+      evaluations,
+      reason: `Commit matches skip pattern: "${matchedPattern}"`,
+    };
   }
 
   if (!winner) {
