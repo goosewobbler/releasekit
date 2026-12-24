@@ -2,6 +2,7 @@ import { type PublishConfig as BasePublishConfig, PublishConfigSchema } from '@r
 import type { ChangelogRefsMode, VersionOutput } from '@releasekit/core';
 import type { ReleaseRepo } from './release-repo.js';
 import type { PackageManager } from './utils/package-manager.js';
+import type { RateLimitBudget } from './utils/publish-retry.js';
 
 export interface NpmConfig {
   enabled: boolean;
@@ -65,6 +66,7 @@ export interface PublishConfig {
   pub: PubConfig;
   git: GitConfig;
   githubRelease: GitHubReleaseConfig;
+  retry: BasePublishConfig['retry'];
   verify: VerifyConfig;
   /** `notes.changelog.refs`, for release bodies built from changelog entries. */
   changelogRefs: ChangelogRefsMode;
@@ -158,6 +160,8 @@ export interface PipelineContext {
   additionalFiles?: string[];
   /** HEAD was already the release commit: nothing was committed this run, but the branch still needs pushing. */
   releaseCommitReused?: boolean;
+  /** Shared by every package of a run, so the cap on waiting covers all of them. */
+  rateLimitBudget?: RateLimitBudget;
   /** Read through {@link releaseRepoOf}. */
   repo?: ReleaseRepo;
 }
@@ -171,7 +175,7 @@ export function toPublishConfig(
   { changelogRefs = 'link', tagTemplate }: { changelogRefs?: ChangelogRefsMode; tagTemplate?: string } = {},
 ): PublishConfig {
   // Zod shallow-clones defaults, so nested default objects would otherwise be shared between configs.
-  const { npm, cargo, pub, git, githubRelease, verify } = structuredClone(config);
+  const { npm, cargo, pub, git, githubRelease, retry, verify } = structuredClone(config);
   return {
     npm,
     cargo,
@@ -187,6 +191,7 @@ export function toPublishConfig(
       formatCommand: git?.formatCommand,
     },
     githubRelease,
+    retry,
     verify,
     changelogRefs,
     tagTemplate,

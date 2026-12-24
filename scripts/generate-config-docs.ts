@@ -300,6 +300,14 @@ function renderPublish(prop: SchemaProperty): void {
     emitBlank();
   }
 
+  const retry = prop.properties?.retry;
+  if (retry) {
+    emit('### `publish.retry`', '');
+    emit(ensurePeriod(retry.description), '');
+    emit(propsTable(retry.properties ?? {}));
+    emitBlank();
+  }
+
   const verify = prop.properties?.verify;
   if (verify) {
     emit('### `publish.verify`', '');

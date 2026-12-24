@@ -364,6 +364,35 @@ export const VerifyConfigSchema = z.strictObject({
   }).describe('Poll pub.dev after each publish until the new version is visible.'),
 });
 
+export const PublishRetryConfigSchema = z.strictObject({
+  maxAttempts: z
+    .number()
+    .int()
+    .positive()
+    .default(3)
+    .describe('Attempts per package on a network or registry error, including the first. Rate limits are not counted.'),
+  initialDelay: z
+    .number()
+    .int()
+    .positive()
+    .default(1000)
+    .describe('Wait in ms before the first retry of a network or registry error, doubling each time.'),
+  rateLimitDelay: z
+    .number()
+    .int()
+    .positive()
+    .default(60_000)
+    .describe(
+      "Wait in ms after a registry's first rate-limit response (429), doubling each time. A time the registry gives is used instead.",
+    ),
+  maxRateLimitWait: z
+    .number()
+    .int()
+    .nonnegative()
+    .default(1_800_000)
+    .describe('Most time in ms a publish run spends waiting on rate limits, over all its packages. 0 never waits.'),
+});
+
 export const PublishConfigSchema = z.strictObject({
   git: PublishGitConfigSchema.optional().describe('Git publishing options'),
   npm: NpmConfigSchema.default({
@@ -396,6 +425,12 @@ export const PublishConfigSchema = z.strictObject({
     titleTemplate: '${packageName}: ${version}',
     skipPackages: [],
   }).describe('GitHub Release configuration'),
+  retry: PublishRetryConfigSchema.default({
+    maxAttempts: 3,
+    initialDelay: 1000,
+    rateLimitDelay: 60_000,
+    maxRateLimitWait: 1_800_000,
+  }).describe('Retries of a package publish that failed on a network error, a registry error or a rate limit.'),
   verify: VerifyConfigSchema.default({
     npm: {
       enabled: true,

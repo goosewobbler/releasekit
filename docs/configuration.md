@@ -221,6 +221,17 @@ GitHub Release configuration.
 | `titleTemplate` | string | `"${packageName}: ${version}"` | Template for the GitHub release title when a package name is resolved. Available variables: ${packageName} (original scoped name, e.g. '@scope/pkg'), ${version} (the package's new version, with a 'v' when its tag has one, e.g. 'v1.0.0'). Tags without a package name, e.g. 'v1.0.0' or 'release-1.0.0', are used as the title unchanged. |
 | `skipPackages` | `string[]` | `[]` | Package names to exclude from GitHub release creation. The name as tags spell it also matches, e.g. 'scope-pkg' for '@scope/pkg'. |
 
+### `publish.retry`
+
+Retries of a package publish that failed on a network error, a registry error or a rate limit.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `maxAttempts` | integer | `3` | Attempts per package on a network or registry error, including the first. Rate limits are not counted. |
+| `initialDelay` | integer | `1000` | Wait in ms before the first retry of a network or registry error, doubling each time. |
+| `rateLimitDelay` | integer | `60000` | Wait in ms after a registry's first rate-limit response (429), doubling each time. A time the registry gives is used instead. |
+| `maxRateLimitWait` | integer | `1800000` | Most time in ms a publish run spends waiting on rate limits, over all its packages. 0 never waits. |
+
 ### `publish.verify`
 
 Registry verification configuration.

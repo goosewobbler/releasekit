@@ -124,9 +124,19 @@ Paths are resolved relative to the project root (the directory containing `relea
 
 **Symptom:** The publish logs `Transient publish error for <pkg>@<version> (attempt N/3), retrying in <ms>ms` and then either succeeds or, after the attempts are exhausted, fails the stage with the original registry error.
 
-**Cause:** A short-lived registry or network blip — HTTP 5xx, `ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, or a `429` rate-limit response — interrupted the publish.
+**Cause:** A short-lived registry or network blip — HTTP 5xx, `ETIMEDOUT`, `ECONNRESET`, or `EAI_AGAIN` — interrupted the publish.
 
-**Fix:** No action required when it recovers. releasekit auto-retries transient errors per package up to **2 times** (3 attempts total) with exponential backoff before failing. The attempt count is recorded in the per-package publish result. Permanent errors (auth, missing scope/package, validation) are **not** retried and still fail fast. If the retries are exhausted, the final error shown is the real registry error — check the registry status page, then re-run the release. Re-running is safe: a version that already landed is detected and skipped rather than re-published. If the failure left a release partially published, see [Recovering from a failed publish](#recovering-from-a-failed-publish).
+**Fix:** No action required when it recovers. releasekit auto-retries transient errors per package up to **2 times** (3 attempts total) with exponential backoff before failing; [`publish.retry`](./configuration.md#publishretry) changes both. The attempt count is recorded in the per-package publish result. Permanent errors (auth, missing scope/package, validation) are **not** retried and still fail fast. If the retries are exhausted, the final error shown is the real registry error — check the registry status page, then re-run the release. Re-running is safe: a version that already landed is detected and skipped rather than re-published. If the failure left a release partially published, see [Recovering from a failed publish](#recovering-from-a-failed-publish).
+
+---
+
+### Publish waits on a rate limit
+
+**Symptom:** The publish logs `crates.io rate-limited the publish of <pkg>@<version>. Waiting 1m before retrying.` and pauses.
+
+**Cause:** The registry answered `429`. This is most common on crates.io when a release has many crates, above all new ones.
+
+**Fix:** None needed if it recovers. releasekit waits as long as the registry asks, or else 1 minute, doubling each time. A run waits 30 minutes at most in total, then fails with the registry's error; raise [`publish.retry.maxRateLimitWait`](./configuration.md#publishretry) if a release needs longer, and check the job's `timeout-minutes` allows for it. In standing-PR mode, keep the whole publish under 2 hours: after that, a standing-PR update stops waiting for it and can bump its versions again. A GitHub App token expires after an hour, so a longer run can't push its tags with one. In a direct release, don't merge to the release branch while it waits, or its final push is rejected. Re-running the publish later is also safe: versions that already landed are skipped.
 
 ---
 

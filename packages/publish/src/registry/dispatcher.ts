@@ -5,8 +5,6 @@ import { getExecErrorOutput } from '../utils/exec.js';
 import { classifyPublishError, withPublishRetry } from '../utils/publish-retry.js';
 import type { Registry, RegistryTarget } from './types.js';
 
-const PUBLISH_RETRY = { maxAttempts: 3, initialDelay: 1000 } as const;
-
 export async function runPublishStage<T extends RegistryTarget, S>(
   registry: Registry<T, S>,
   ctx: PipelineContext,
@@ -29,6 +27,8 @@ export async function runPublishStage<T extends RegistryTarget, S>(
   }
 
   const session = await registry.authCheck(ctx);
+  const { maxAttempts, initialDelay, rateLimitDelay, maxRateLimitWait } = ctx.config.retry;
+  const rateLimitBudget = ctx.rateLimitBudget ?? { remaining: maxRateLimitWait };
 
   try {
     await registry.prepare?.(ctx, session);
@@ -66,12 +66,17 @@ export async function runPublishStage<T extends RegistryTarget, S>(
 
       try {
         await withPublishRetry(() => registry.publish(target, ctx, session), {
-          ...PUBLISH_RETRY,
+          maxAttempts,
+          initialDelay,
+          rateLimitDelay,
+          rateLimitBudget,
+          registryName: registry.displayName,
           label: `${target.packageName}@${target.version}`,
           // Never retry an already-published conflict - it resolves as a skip below.
-          shouldRetry: (error) =>
-            !registry.alreadyPublishedPattern.test(getExecErrorOutput(error)) &&
-            classifyPublishError(error) === 'transient',
+          classify: (error) =>
+            registry.alreadyPublishedPattern.test(getExecErrorOutput(error))
+              ? 'permanent'
+              : classifyPublishError(error),
           // Via callback, not the return value, so the failure paths below still carry the attempt count.
           onAttempt: (attempt) => {
             result.attempts = attempt;
