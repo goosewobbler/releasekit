@@ -184,7 +184,7 @@ function renderVersion(prop: SchemaProperty): void {
     '',
   );
   emit(
-    'Inferred path only. Explicit overrides (`--bump major`, `bump:major` on the standing PR, `release:immediate` + `bump:major` on a feeder PR) always graduate to `1.0.0` — cutting 1.0 stays a deliberate act.',
+    'Inferred path only. Explicit overrides (`--bump major`, `bump:major` on the standing PR, `release:immediate` + `bump:major` on a feeder PR) always bump to `1.0.0`, so cutting 1.0 stays a deliberate act.',
     '',
   );
 
@@ -214,7 +214,7 @@ function renderVersion(prop: SchemaProperty): void {
       '  shares the same computed version. Unchanged members are left untouched (no empty re-release).',
       '- **`independent`** — only members with a releasable change release, each on its **own**',
       '  commit-driven version line (no shared group version). The set is still atomic: targeting any',
-      '  member pulls in the whole group, and dropping a changed member (via `config.skip`) warns. Use',
+      '  member pulls in the whole group, and dropping a changed member (via `version.skip`) warns. Use',
       '  this for packages coupled by a contract but versioned separately (e.g. a wire protocol across',
       '  an npm package and a Rust crate on different version lines).',
       '',
@@ -466,6 +466,8 @@ emit(
   '  }',
   '}',
   '```',
+  '',
+  "String values can take `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.",
   '',
   '---',
   '',

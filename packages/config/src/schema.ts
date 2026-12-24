@@ -17,7 +17,7 @@ export const GitConfigSchema = z.strictObject({
       'Branch that releases land on: a direct release pushes its commit here, and the standing release PR targets it. When unset, a direct release pushes the current branch and the standing PR targets main.',
     ),
   pushMethod: z.enum(['auto', 'ssh', 'https']).default('auto').describe('Method for pushing to remote'),
-  push: z.boolean().optional().describe('Whether to push changes to remote'),
+  push: z.boolean().optional().describe('Whether to push changes to remote. Default: true.'),
   httpsTokenEnv: z.string().optional().describe('Environment variable name containing a GitHub token for HTTPS pushes'),
   skipHooks: z.boolean().optional().describe('Skip Git hooks when committing'),
   formatCommand: z
@@ -147,13 +147,13 @@ const VersionConfigBaseSchema = z.strictObject({
     .enum(['union', 'sinceLastRelease'])
     .default('union')
     .describe(
-      'How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package\'s own notes list the shared-package entries since its previous release. "union" (default): repo-level commits accrue from the union of the releasing packages\' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. "sinceLastRelease": floor the block at the newest release in the version record, so global commits already shown by the most recent release don\'t recur (recommended for per-package-tag monorepos). A package with no entry takes that floor in either mode.',
+      'How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package\'s own notes list the shared-package entries since its previous release. "union" (default): since the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": since the newest release in the version record, so nothing recurs (recommended with per-package tags). A package with no entry takes that floor in either mode.',
     ),
   mainPackage: z
     .string()
     .optional()
     .describe(
-      'The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog.',
+      'The package whose repository URL a sync release uses. With packageSpecificTags off, it also names the changelog. Default: the root package.',
     ),
   skip: z
     .array(z.string())
@@ -165,14 +165,17 @@ const VersionConfigBaseSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'Include npm packages marked "private": true (in package.json) in the release flow. Default false: private packages are skipped at discovery — they cannot be published to any registry, mirroring the Cargo `publish = false` and pub `publish_to: none` skips already applied during discovery. Set true to version a private package for internal tracking. A private package listed in version.packages by its exact package name or exact directory path (e.g. "packages/app") is always included regardless of this setting; one matched only by a glob (e.g. "packages/*" or "@scope/*") is still skipped.',
+      'Include npm packages marked "private": true (in package.json) in the release flow. Off by default, since they can\'t be published; turn it on to version them for internal tracking. A private package listed in version.packages by its exact name or directory (e.g. "packages/app") is always included; a glob match isn\'t enough.',
     ),
   commitMessage: z.string().optional().describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
     "Template for the release commit message. Supports ${version} (the first released version) and ${packageName} (the released packages). Default: 'chore: release ${packageName} v${version}' in sync mode; otherwise 'chore: release' followed by each released package and version.",
   ),
   versionPrefix: z.string().default('v').describe('Prefix for version tags. Set "" for tags like "1.2.3".'),
-  prereleaseIdentifier: z.string().optional().describe("Identifier for prerelease versions (e.g., 'alpha', 'beta')"),
+  prereleaseIdentifier: z
+    .string()
+    .optional()
+    .describe("Identifier for prerelease versions (e.g., 'alpha', 'beta'). Default: 'next'."),
   allowFirstBump: z
     .boolean()
     .default(false)
@@ -183,7 +186,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .enum(['spec', 'strict'])
     .default('spec')
     .describe(
-      "Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always graduate to 1.0.0.",
+      "Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always bump to 1.0.0.",
     ),
   npm: VersionNpmConfigSchema.optional().describe('npm/JavaScript version handling'),
   cargo: VersionCargoConfigSchema.optional().describe('Cargo/Rust configuration'),
@@ -225,11 +228,17 @@ export const NpmConfigSchema = z.strictObject({
       'Publish to npm. Detected npm packages are published by default; set false to opt out (version and tag only).',
     ),
   auth: z.enum(['auto', 'oidc', 'token']).default('auto').describe('Authentication method'),
-  provenance: z.boolean().default(true).describe('Enable npm provenance attestation'),
+  provenance: z
+    .boolean()
+    .default(true)
+    .describe('Enable npm provenance attestation. Applies with OIDC authentication only.'),
   access: z.enum(['public', 'restricted']).default('public').describe('Package access level'),
   registry: z.string().default('https://registry.npmjs.org').describe('NPM registry URL'),
   copyFiles: z.array(z.string()).default(['LICENSE']).describe('Files to copy to package before publishing'),
-  tag: z.string().default('latest').describe('NPM dist tag'),
+  tag: z
+    .string()
+    .default('latest')
+    .describe('NPM dist-tag for stable releases. A prerelease uses its identifier, e.g. next.'),
   publishOrder: z
     .array(z.string())
     .default([])
@@ -466,7 +475,7 @@ export const ChangelogConfigSchema = z
       .enum(['strip', 'escape', 'link'])
       .default('link')
       .describe(
-        "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Applies to the whole entry — both the appended label and any bare `#N` carried over from the commit subject into the description (a description ref that also appears in the appended label is de-duplicated away). 'link' (default): the PR and the issues it closed are labelled as `(PR #503 · closes #500)`, where the PR links to its canonical /pull/ URL with `PR #503` as the visible text — this keeps the GitHub hovercard but stops the bare-token rich inline card that duplicated the entry; closed issues link to /issues/. An entry with no identifiable PR (a non-squash commit, or a non-GitHub repo) falls back to a plain ref list. 'escape': plain text \\#NNN (no link, no hovercard, no PR/closes labelling). 'strip': refs are removed entirely. Scoped-package / @user mentions in entry text are always neutralised regardless of this setting.",
+        "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Covers the refs after an entry and any `#N` in its text. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed.",
       ),
   })
   .describe('Changelog file configuration');
@@ -885,13 +894,13 @@ export const StandingPrConfigSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'Add a per-row channel toggle to the standing-PR selection list: a nested checkbox under each releasable row to ship a stable package as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag) or graduate a prerelease package to its stable base — shifting just that package (and its group) without narrowing the release. Off by default so repos that do not need it keep the tight one-line-per-package list. A held-back (unticked) row hides its channel toggle. A sync release, which ships as one unit, instead gets a single graduate-to-stable checkbox under its queued changes when it is on a prerelease line.',
+      "Add a nested checkbox under each ticked row of the standing PR's selection list, to ship a stable package as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag) or graduate a prerelease package to its stable base. It moves only that package and its group. A sync release has no per-package rows, so on a prerelease line it gets one checkbox to graduate everything.",
     ),
   summaryTable: z
     .boolean()
     .default(false)
     .describe(
-      'Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. A scannable from → to overview (the Dependabot mental model) that complements the interactive checkbox list — which GitHub only renders as a list, never in a table cell. Off by default.',
+      'Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag.',
     ),
 });
 

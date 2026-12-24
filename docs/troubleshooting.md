@@ -26,13 +26,13 @@ Each section below covers a specific failure mode. Search for the exact message 
 
 ---
 
-### Discovered 0 NPM packages and 0 Rust packages
+### No packages found in workspace
 
-**Symptom:** The version stage logs `Discovered 0 NPM packages and 0 Rust packages` and does nothing.
+**Symptom:** The version stage fails with `No packages found in workspace`.
 
-**Cause:** `version.packages` is set to a pattern that matches no packages, or the path is wrong. This can also occur in a non-monorepo project where workspace discovery fails because `package.json` is missing a `workspaces` field.
+**Cause:** No package is left to version. Usually `version.packages` matches nothing, `--target` names a package that doesn't exist, or every npm package is private (`"private": true`) and `version.includePrivate` is off. The `Discovered N NPM, …` line above it counts packages before those filters.
 
-**Fix:** Check `version.packages` in `releasekit.config.json`. The value should be an array of glob patterns matching package name strings (e.g. `["@myorg/*"]`) or workspace-relative paths. Run with `--verbose` to see what directories are scanned. For single-package repos, omit `version.packages` entirely and let auto-detection run.
+**Fix:** Check `version.packages` in `releasekit.config.json`: each entry is a package name, a glob over names (`"@myorg/*"`) or a directory pattern (`"packages/*"`). Omit it to version every package. Run with `--verbose` to see each package found and skipped.
 
 ---
 
@@ -46,13 +46,29 @@ Each section below covers a specific failure mode. Search for the exact message 
 
 ---
 
+### The version step needs the full history and tags
+
+**Symptom:** The version step fails with `The version step needs the full history and tags, and this is a shallow clone`.
+
+**Cause:** `actions/checkout` fetches one commit by default. ReleaseKit needs the commits since each package's last release.
+
+**Fix:** Set `fetch-depth: 0` on the checkout step:
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+```
+
+---
+
 ## Notes stage
 
-### LLM API key is not set. Returning entries ungrouped.
+### Falling back to non-LLM release notes
 
-**Symptom:** The notes stage logs `OLLAMA_API_KEY is not set. Returning entries ungrouped.` (or the equivalent for `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`). Release notes are generated but LLM categorisation and enhancement are skipped.
+**Symptom:** The notes stage warns `LLM setup failed: …`, such as `OpenAI API key not configured`, then `Falling back to non-LLM release notes`. With Ollama Cloud, a missing key instead fails each request, with `OLLAMA_API_KEY is not set` in the warning. The release continues with notes built from the commits.
 
-**Cause:** The API key environment variable for the configured LLM provider is not present in the workflow environment. This is treated as a soft failure — notes are generated without LLM enhancement rather than aborting the release.
+**Cause:** The job that writes the notes has no API key for the configured provider, or the provider's settings are incomplete.
 
 **Fix:** Pass the secret to the job that runs the notes stage. In the standing-PR workflow that's the `release` and `immediate` jobs, plus `update` and `reconcile` if you use the `release:preview-notes` label:
 
@@ -92,29 +108,23 @@ Also consider reducing `llm.concurrency` (default `5`) if the provider rate-limi
 
 ---
 
-### Categories defined but no commits matched any category
+### Release notes list everything under "General"
 
-**Symptom:** The notes stage completes without error, but the generated release notes contain no categorised entries, or all entries fall into an uncategorised bucket.
+**Symptom:** Some or all entries are under a **General** heading with their original wording, and the log warns that an LLM task `failed` for them.
 
-**Cause:** The LLM returned categories that do not match any entry in the commit list. This usually means the custom `categories` descriptions are too restrictive, use domain-specific terminology the model does not map to the commits, or the commit messages themselves are not descriptive enough.
+**Cause:** The request for those entries failed, or the model's reply didn't match the expected format, on every attempt. With both `enhance` and `categorize` on, entries are sent in batches of 30, so one bad batch affects only its own entries. With `categorize` alone they are sent together, so one failure affects them all.
 
-**Fix:** Broaden the `description` fields in `notes.releaseNotes.llm.categories`, or remove the `categories` override entirely to use the built-in defaults (`New`, `Changed`, `Fixed`, `Developer`). Run with `--verbose` to inspect the raw LLM response and see what categories were returned. You can also add `prompts.instructions.categorize` to guide the model more explicitly.
+**Fix:** The warning has the error. Fix the provider problem it names, or try a more capable model if the replies don't validate. To see what was sent, set `RELEASEKIT_DEBUG=1`; it prints each request's messages, PR bodies included, so don't leave it on in public CI logs. If entries land in the wrong categories instead, reword the `description` fields in `notes.releaseNotes.llm.categories` or add `prompts.instructions.categorize`.
 
 ---
 
-### Template not found at path X
+### Template path not found
 
-**Symptom:** The notes stage throws `Template not found at path <path>` and aborts changelog or release notes generation.
+**Symptom:** The notes stage warns `Failed to write changelog: Template path not found: <path>`, or the same for release notes. The release continues without them.
 
-**Cause:** `notes.changelog.templates.path` or `notes.releaseNotes.templates.path` points to a directory or file that does not exist relative to the project root.
+**Cause:** `notes.changelog.templates.path` or `notes.releaseNotes.templates.path` names a file or directory that doesn't exist. Relative paths are resolved from the directory the command runs in, or from `--project-dir`.
 
-**Fix:** Verify the path exists:
-
-```bash
-ls <path>
-```
-
-Paths are resolved relative to the project root (the directory containing `releasekit.config.json`). Use a relative path starting with `./`. If the directory is missing, either create it with the required template files or remove the `templates` block to use the built-in renderer. See the [templates guide](../packages/notes/docs/templates.md) for required file names.
+**Fix:** Correct the path, or remove the `templates` block to use the built-in renderer. See the [templates guide](../packages/notes/docs/templates.md) for the files a template directory needs.
 
 ---
 
@@ -146,14 +156,14 @@ If a release needs longer, raise [`publish.maxRateLimitWait`](./configuration.md
 
 ---
 
-### npm publish failed: ENEEDAUTH
+### npm authentication: `No NPM authentication method detected` or `ENEEDAUTH`
 
-**Symptom:** The publish stage fails with `npm publish failed: ENEEDAUTH` or `code ENEEDAUTH`.
+**Symptom:** The publish stage fails with `No NPM authentication method detected`, or npm fails with `code ENEEDAUTH`.
 
-**Cause:** npm could not authenticate. Two common sub-cases:
+**Cause:**
 
-- **OIDC:** the job lacks `id-token: write`, or the package has no trusted publisher on npmjs.com for this workflow.
-- **Token:** `NODE_AUTH_TOKEN` or `NPM_TOKEN` is not set, or the secret is not passed to the publish step.
+- **`No NPM authentication method detected`:** the job has neither `id-token: write` nor a token in `NODE_AUTH_TOKEN` or `NPM_TOKEN`.
+- **`ENEEDAUTH`:** npm rejected the method in use. With OIDC, the package has no trusted publisher on npmjs.com for this workflow, or the npm version is too old for trusted publishing. With a token, it's missing, expired or lacks publish access.
 
 **Fix:** For OIDC trusted publishing (recommended), ensure `id-token: write` is in workflow permissions and that each package has a trusted publisher configured at npmjs.com. See [ci-setup.md — npm OIDC Trusted Publishing](../packages/release/docs/ci-setup.md#npm-oidc-trusted-publishing-recommended) for the full setup. For token-based publishing, set:
 
@@ -223,121 +233,39 @@ There is no OIDC equivalent for crates.io at this time.
 
 ---
 
-## Recovering from a failed publish
+### Protected branch update failed
 
-A publish run can fail partway through: some packages reach the registry, the next one errors, and the run stops. ReleaseKit never rewrites history to undo that. Already-published versions are skipped on a later run. Do not delete a tag for a version that was published.
+**Symptom:** The publish stage fails pushing the release commit or a tag with GitHub's `GH006: Protected branch update failed` or `GH013: Repository rule violations found`.
 
-What was pushed depends on the mode. The order is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
+**Cause:** Branch protection or a ruleset blocks the workflow's direct push. In batch mode the packages are already on the registry by then: see [Recovering from a failed publish](#recovering-from-a-failed-publish).
 
-- **Batch mode** (one shared tag): nothing is pushed. In a direct release the version commit is still local. Re-run; packages already on the registry are skipped, then the branch, tags, and GitHub Releases are pushed.
-- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward, and don't delete those tags. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it.
-- **A tag push failed after the branch push** (direct release, either mode): the release commit is on the remote, but its tags are not. A re-run fails every time, because its new release commit can't be pushed over this one. Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
-- **Standing-PR mode:** the merge already put the version commit on `main`. Add `release:retry` to the merged standing PR (below). Do not delete a tag whose version was published. A [refused publish](#a-refused-publish) is different.
-
-### The failure report
-
-On a partial-publish failure or a [refused publish](#a-refused-publish), ReleaseKit posts a **failure report** so the state is visible outside the workflow logs. Where it lands depends on the release mode:
-
-- **Standing-pr mode** — a comment on the merged standing PR whose manifest drove the publish.
-- **Direct / label mode** — a comment on the merged feature PR that triggered the release.
-- **Manual dispatch (no PR)** — the workflow step summary.
-
-The report contains a per-package ledger (✅ published / ⏭ skipped / ❌ failed / ⏸ not attempted), the stage that failed and its error, mode-appropriate recovery instructions, and a note that retrying is safe. The comment is idempotent: a repeated failure updates the same report, and a later successful run flips it to **resolved**.
-
-### Recovery path 1 — retry (reconcile the same release)
-
-Re-run when the failed run was batch mode or a standing-PR publish. The publish path skips versions already on the registry. In batch mode the retry then pushes the branch, tags, and GitHub Releases. In per-package mode the commit and earlier tags are already on the remote — roll forward instead of trying to undo them.
-
-- **Standing-pr mode:** add the **`release:retry`** label to the merged standing PR. A workflow validates that the PR is a merged standing PR, dispatches the manifest-driven publish for it, and removes the label — so each application is exactly one retry and you can re-apply the label to retry again. (Applying it to a non-standing or unmerged PR is a no-op: the workflow leaves a comment explaining why and removes the label.) Equivalently, dispatch the release workflow yourself targeting the merged standing PR (`standing-pr publish --pr <number>`, from its merge commit). The label name is configurable via `ci.labels.retry`.
-- **Direct / label mode:** use GitHub's **"Re-run failed jobs"** on the failed workflow run, unless the branch push landed (above). A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
-
-A successful retry marks the failure report resolved and clears the supersede warning described below.
-
-### If you don't retry
-
-The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait. In per-package mode, tags for packages that did publish are already on the remote; leave them.
-
-### The supersede warning on the next standing PR
-
-So a failed publish does not silently fade away, ReleaseKit warns while a partially-published release remains unresolved. The **next** standing PR's body and the release preview include a block such as:
-
-> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
-
-The warning comes from the most recently merged standing PR, so it shows until a retry succeeds or the next standing PR merges. After a refused publish that can't be retried, it says to restore the record instead.
-
-### A refused publish
-
-Before it creates a tag or publishes anything, `standing-pr publish` checks the merged standing PR's manifest: the release bot wrote it and nobody else made its latest edit, it parses, its override labels still match the PR, the merger has the required permission (`ci.standingPr.authorization`), and it matches the merged source. If a check fails, the publish refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It reads the PR from the GitHub API, whatever triggered it, and refuses a PR that hasn't merged or isn't the standing PR without posting a report there.
-
-The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. Retrying won't help, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown; retry those once the API is reachable. The report says which applies.
-
-To recover, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
-
-```sh
-git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
-```
-
-Use your changelog file's name if `changelog.file` sets another. For a package the refused release was the first release of, restore its manifest too: with no entry, its version starts from the manifest, which already holds the refused version.
-
-Nothing of the release was published, so the next standing PR computes those versions again. Don't delete tags or revert the rest of the release commit.
-
-`standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
-
----
-
-## Git stage
-
-### Failed to push: branch protection rules
-
-**Symptom:** The publish stage fails pushing the release commit or tag with a message like `Failed to push: branch protection rules` or `remote: error: GH006: Protected branch update failed`.
-
-**Cause:** The branch has protection rules that block direct pushes. This can affect both the version commit push and the tag push.
-
-**Fix:** Check whether the configured `publish.git.pushMethod` matches the protection ruleset. For GitHub Actions with a bot token, `pushMethod: "https"` is usually required (not SSH). If a bypass is needed, configure the `github-actions[bot]` app as a bypass actor in the branch protection settings rather than disabling protection. That bypass applies to every workflow in the repo, not just the release job: see [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals). Note: `git.skipHooks: true` bypasses local git hooks but has no effect on remote branch protection — these are independent concerns.
-
----
-
-### fatal: refusing to merge unrelated histories
-
-**Symptom:** git operations fail with `fatal: refusing to merge unrelated histories`.
-
-**Cause:** The checkout is shallow (`fetch-depth` not set to `0`) or the `version.baseSha` config points to a commit not reachable from the current HEAD. releasekit needs full history to walk commits since each package's last release.
-
-**Fix:** Set `fetch-depth: 0` on the checkout step:
-
-```yaml
-- uses: actions/checkout@v6
-  with:
-    fetch-depth: 0
-```
-
-If `version.baseSha` is set in config, verify the SHA is reachable: `git merge-base --is-ancestor <baseSha> HEAD`.
+**Fix:** Push as an actor that may bypass the rule. Either pass a GitHub App's token to the action's [`github-token` input](./action.md#required-permissions-and-env), or pass a deploy key to its `ssh-key` input, and add the app or key to the bypass list. If your workflow does its own checkout, give `actions/checkout` the token or key: git uses the credentials it stored, even when [`git.httpsTokenEnv`](./configuration.md#git) names another token. Adding `github-actions[bot]` to the bypass list also works, but applies to every workflow in the repo: see [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals). A [standing PR](../packages/release/docs/ci-setup.md#standing-release-pr) avoids the push, since the release commit arrives by merge.
 
 ---
 
 ### husky pre-push hook failed
 
-**Symptom:** The publish stage fails when pushing the release commit because a `husky` pre-push hook exits with a non-zero code (for example, a lint or test hook).
+**Symptom:** The publish stage fails pushing the release because a pre-push hook, such as husky's, exits with a non-zero code.
 
-**Cause:** The release commit triggers pre-push hooks defined in `.husky/pre-push`. releasekit does not bypass hooks by default.
+**Cause:** The push runs the repository's pre-push hook. `git.skipHooks` covers the release commit only, not the push.
 
-**Fix:** Set `git.skipHooks: true` in config to pass `--no-verify` to the push command. This is safe for the release commit because the code was already validated when the source PR's CI ran. Alternatively, configure husky to skip in CI by checking `$CI`:
+**Fix:** Turn husky off for the release step:
 
-```sh
-# .husky/pre-push
-[ "$CI" = "true" ] && exit 0
-# ... rest of hook
+```yaml
+- run: pnpm exec releasekit release
+  env:
+    HUSKY: 0
 ```
 
 ---
 
 ## General CI patterns
 
-### workflow_run trigger never fires
+### A `workflow_run` release is skipped
 
-**Symptom:** A workflow using `workflow_run` as its trigger never starts, even though the upstream workflow completed.
+**Symptom:** A workflow using `workflow_run` as its trigger never starts, or starts and skips its job, after the upstream workflow was cancelled.
 
-**Cause:** If the upstream CI workflow was cancelled (e.g. due to a concurrent push to `main` with `cancel-in-progress: true`), GitHub does not fire `workflow_run` for the cancelled run.
+**Cause:** `workflow_run` fires for a cancelled run too, with `conclusion: cancelled`, so a job guarded by `conclusion == 'success'` skips. A push to `main` that cancels the previous push's CI run (`cancel-in-progress: true`) causes this.
 
 **Fix:** Use per-SHA concurrency groups on push events so sequential main-branch pushes do not cancel each other:
 
@@ -355,10 +283,11 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 
 **Symptom:** The release workflow completes successfully but no version is bumped, no tag is created, and no publish occurs.
 
-**Cause:** Two common cases:
+**Cause:** Common cases:
 
 - **Label trigger mode:** the merged PR has no `bump:*` or `release:graduate` label. The log says `Not releasing: No release labels found`.
-- **Commit mode:** all commits since the last release match `release.ci.skipPatterns` (configure this explicitly, e.g. `["chore: release "]`, to suppress release commits) or are non-releasable types under the preset.
+- **Commit mode:** no commit since the last release is a releasable type under the preset.
+- **Either mode:** the HEAD commit's subject contains a `release.ci.skipPatterns` entry, wherever in the subject. Earlier commits aren't checked. The log says `Skipping release: commit message matches skip pattern`.
 
 **Fix:** In label mode, ensure the merged PR carries a `bump:patch`, `bump:minor`, or `bump:major` label. In commit mode, confirm releasable commits (`feat:`, `fix:`) exist since the package's last release with `git log <at>..HEAD --oneline -- <package dir>`, where `<at>` is its entry's `at` in `releasekit.versions.json`; commits that change that file don't count. Run with `--dry-run --verbose` to see the commit analysis without making changes.
 
@@ -400,7 +329,7 @@ Background for all of these: the [release taxonomy](./release-taxonomy.md) (grou
 
 **Symptom:** Touching one member of a `version.groups` set released the entire set.
 
-**Cause:** This is by design for **atomic** groups. `fixed` releases all members at a shared version on any change; `independent` releases only changed members but expands a target to the whole group so it never ships partially. Targeting (a `scope:*` label, `--target`, or a commit that hits one member) pulls in the group.
+**Cause:** This is by design for **atomic** groups. `fixed` releases all members at a shared version on any change; `independent` releases only changed members but expands a target to the whole group so it never ships partially. Targeting one member (a `scope:*` label or `--target`) pulls in the group.
 
 **Fix:** If members should *not* move together, they aren't a group — use `linked` (shared version, changed-only) only if they share a version line, or drop the group entirely and rely on per-package versioning plus `--include-prerequisites` for dependency coupling.
 
@@ -422,14 +351,76 @@ Background for all of these: the [release taxonomy](./release-taxonomy.md) (grou
 
 ---
 
+## Recovering from a failed publish
+
+A publish run can fail partway through: some packages reach the registry, the next one errors, and the run stops. ReleaseKit never rewrites history to undo that. Already-published versions are skipped on a later run. Do not delete a tag for a version that was published.
+
+What was pushed depends on the mode. The order is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
+
+- **Batch mode** (one shared tag): nothing is pushed. In a direct release the version commit is still local. Re-run; packages already on the registry are skipped, then the branch, tags, and GitHub Releases are pushed.
+- **Per-package mode** (each update has its own tag): the release commit and the tags of packages that published are already on the remote. No GitHub Release was created. Roll forward, and don't delete those tags. The next release bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path before a release publishes it.
+- **A tag push failed after the branch push** (direct release, either mode): the release commit is on the remote, but its tags are not. A re-run fails every time, because its new release commit can't be pushed over this one. Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
+- **Standing-PR mode:** the merge already put the version commit on `main`. Add `release:retry` to the merged standing PR (below). Do not delete a tag whose version was published. A [refused publish](#a-refused-publish) is different.
+
+### The failure report
+
+On a partial-publish failure or a [refused publish](#a-refused-publish), ReleaseKit posts a **failure report** so the state is visible outside the workflow logs. Where it lands depends on the release mode:
+
+- **Standing-pr mode** — a comment on the merged standing PR whose manifest drove the publish.
+- **Direct / label mode** — a comment on the merged feature PR that triggered the release.
+- **Manual dispatch (no PR)** — the workflow step summary.
+
+The report contains a per-package ledger (✅ published / ⏭ skipped / ❌ failed / ⏸ not attempted), the stage that failed and its error, mode-appropriate recovery instructions, and a note that retrying is safe. The comment is idempotent: a repeated failure updates the same report, and a later successful run flips it to **resolved**.
+
+### Recovery path 1 — retry (reconcile the same release)
+
+Re-run when the failed run was batch mode or a standing-PR publish. The publish path skips versions already on the registry. In batch mode the retry then pushes the branch, tags, and GitHub Releases. In per-package mode the commit and earlier tags are already on the remote — roll forward instead of trying to undo them.
+
+- **Standing-pr mode:** add the **`release:retry`** label to the merged standing PR. A workflow validates that the PR is a merged standing PR, dispatches the manifest-driven publish for it, and removes the label — so each application is exactly one retry and you can re-apply the label to retry again. (Applying it to a non-standing or unmerged PR is a no-op: the workflow leaves a comment explaining why and removes the label.) Equivalently, dispatch the release workflow yourself targeting the merged standing PR (`standing-pr publish --pr <number>`, from its merge commit). The label name is configurable via `ci.labels.retry`.
+- **Direct / label mode:** use GitHub's **"Re-run failed jobs"** on the failed workflow run, unless the branch push landed (above). A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
+
+A successful retry marks the failure report resolved and clears the supersede warning described below.
+
+### If you don't retry
+
+The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait. In per-package mode, tags for packages that did publish are already on the remote; leave them.
+
+### The supersede warning on the next standing PR
+
+So a failed publish does not silently fade away, ReleaseKit warns while a partially-published or refused release remains unresolved. The **next** standing PR's body and the release preview include a block such as:
+
+> ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
+
+The warning comes from the most recently merged standing PR, so it shows until a retry succeeds or the next standing PR merges. After a refused publish that can't be retried, it says to restore the record instead.
+
+### A refused publish
+
+Before it creates a tag or publishes anything, `standing-pr publish` checks the merged standing PR's manifest: the release bot wrote it and nobody else made its latest edit, it parses, its override labels still match the PR, the merger has the required permission (`ci.standingPr.authorization`), and it matches the merged source. If a check fails, the publish refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It reads the PR from the GitHub API, whatever triggered it, and refuses a PR that hasn't merged or isn't the standing PR without posting a report there.
+
+The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. Retrying won't help, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown; retry those once the API is reachable. The report says which applies.
+
+If the report says retrying won't help, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
+
+```sh
+git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
+```
+
+Use your changelog file's name if `changelog.file` sets another. For a package the refused release was the first release of, restore its manifest too: with no entry, its version starts from the manifest, which already holds the refused version.
+
+Nothing of the release was published, so the next standing PR computes those versions again. Don't delete tags or revert the rest of the release commit.
+
+`standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
+
+---
+
 ## Debugging tools
 
 releasekit ships three flags useful for diagnosing issues:
 
-**`--dry-run`** — runs the full pipeline without writing files, creating tags, pushing to remote, or publishing to any registry. Use this to confirm what a release would do before enabling it. Output is prefixed with `[dry-run]` in logs.
+**`--dry-run`** — runs the full pipeline without writing files, creating tags, pushing to remote, or publishing to any registry. Use this to confirm what a release would do before enabling it. Log lines for skipped actions start with `[DRY RUN]`.
 
-**`--verbose`** — emits internal decision logs: which commits were found and classified, which packages were discovered, what version strategy was selected, and what LLM requests/responses look like. Use this when the tool exits cleanly but produces an unexpected result.
+**`--verbose`** — emits internal decision logs: which commits were found and classified, which packages were discovered, and which version each one gets. LLM requests need `RELEASEKIT_DEBUG=1` instead. Use this when the tool exits cleanly but produces an unexpected result.
 
 **`--json`** — emits structured JSON on stdout. Useful for piping between stages or for scripted inspection. The result is wrapped in an envelope whose `schemaVersion` changes only on a breaking change to its shape (see the [JSON output contract](./cli.md#json-output-contract)).
 
-**In CI logs:** expand the failing step to see the full output. Look for the `[dry-run]` prefix to confirm dry-run mode is active, and check for `[warn]` lines that may indicate soft failures (such as the LLM key warning) that did not abort the run but produced degraded output.
+**In CI logs:** expand the failing step to see the full output. Look for `[DRY RUN]` to confirm dry-run mode is active, and check for `[WARN]` lines that may indicate soft failures (such as a failed LLM setup) that did not abort the run but produced degraded output.
