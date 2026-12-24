@@ -43,7 +43,12 @@ export const VersionOutputSchema = z.looseObject({
   sharedEntries: z.array(VersionChangelogEntrySchema).optional(),
   bundledReleases: z
     .array(
-      z.looseObject({ packageName: z.string(), version: z.string(), entries: z.array(VersionChangelogEntrySchema) }),
+      z.looseObject({
+        packageName: z.string(),
+        version: z.string(),
+        tag: z.string().optional(),
+        entries: z.array(VersionChangelogEntrySchema),
+      }),
     )
     .optional(),
   commitMessage: z.string().optional(),

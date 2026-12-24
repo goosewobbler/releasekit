@@ -111,7 +111,7 @@ Each version block (`version`) receives:
 | `entries` | `Entry[]` | Changelog entries in commit order. Release-notes templates get the LLM-rewritten entries when `tasks.enhance` is on; changelog templates always get the commit-derived ones |
 | `sections` | `Section[]` | The same entries grouped as the built-in renderer groups them (see below) |
 | `shared` | `Section[]` | [Shared-package entries](monorepo.md#project-wide-changes) in commit-type groups, which the built-in renderer lists under `### Project-wide changes` after the version's own. Empty in a root changelog |
-| `bundled` | `Bundled[]` | A primary's [bundled packages](monorepo.md#bundled-release-notes), each with `packageName`, `version`, `firstVersion` (when it released more than once) and `sections`. Release notes only: empty in a changelog |
+| `bundled` | `Bundled[]` | A primary's [bundled packages](monorepo.md#bundled-release-notes), each with `packageName`, `version`, `firstVersion` (when it released more than once), `sections`, and `releases` (each a `version` and `url`) when it has GitHub releases of its own, in which case `sections` holds only its breaking changes. Release notes only: empty in a changelog |
 | `contributors` | `string[] \| undefined` | Credited PR authors as `@username`, deduplicated in order of first appearance, when `notes.releaseNotes.contributors` is set. Custom templates place the list themselves |
 | `enhanced` | `object \| undefined` | LLM-written text (see below) |
 

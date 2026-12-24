@@ -4,10 +4,13 @@ import {
   BREAKING_SECTION,
   debug,
   groupChangelogSections,
+  hasOwnGitHubRelease,
   info,
   parseGitHubOwnerRepo,
   renderBundledBlocks,
   renderChangelogEntryLine,
+  renderedEntries,
+  repoUrlFallback,
   resolvePackageNotes,
   underPackageHeading,
   unlistedEntries,
@@ -194,10 +197,15 @@ function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions):
     entries: ctx.entries.map(withLine),
     sections: versionSections(ctx, options.categoryOrder).map(toTemplateSection),
     shared: groupChangelogSections(sharedEntries ?? [], (e) => e).map(toTemplateSection),
-    bundled: (bundled ?? []).map(({ entries, ...pkg }) => ({
-      ...pkg,
-      sections: groupChangelogSections(entries.map(underPackageHeading), (e) => e).map(toTemplateSection),
-    })),
+    bundled: (bundled ?? []).map((pkg) => {
+      const { entries: _entries, ...shown } = pkg;
+      return {
+        ...shown,
+        sections: groupChangelogSections(renderedEntries(pkg).map(underPackageHeading), (e) => e).map(
+          toTemplateSection,
+        ),
+      };
+    }),
     // Set even when absent: EJS throws on a bare `enhanced` that isn't a key.
     enhanced: prose.summary || prose.releaseNotes ? prose : undefined,
   };
@@ -505,7 +513,14 @@ export async function runPipeline(
 
   const sharedEntries = input.sharedEntries ?? [];
   const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
-  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
+  const hasOwnRelease = (name: string) => hasOwnGitHubRelease(config.githubRelease, name);
+  const fallbackUrl = repoUrlFallback(input.packages);
+  const notesByPackage = new Map(
+    input.packages.map((pkg) => [
+      pkg.packageName,
+      resolvePackageNotes(run, pkg, { repoUrl: pkg.repoUrl ?? fallbackUrl, hasOwnRelease }),
+    ]),
+  );
   const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
   let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
 
@@ -530,7 +545,7 @@ export async function runPipeline(
   // Enhance only: categorize would nest its categories under each bundled package's heading.
   const bundledEntries =
     llmConfig && llmTasksEnabled && llmConfig.tasks?.enhance
-      ? releaseNotesContexts.flatMap((ctx) => bundledOf(ctx).flatMap((pkg) => pkg.entries))
+      ? releaseNotesContexts.flatMap((ctx) => bundledOf(ctx).flatMap(renderedEntries))
       : [];
   const prCache = new Map<number, PRContext | null>();
   const repoUrl = releaseNotesContexts[0]?.repoUrl ?? input.metadata?.repoUrl;

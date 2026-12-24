@@ -16,6 +16,7 @@ import type { VersionRecord } from '../record/recordFile.js';
 import { versionRecordKey, versionRecordPath } from '../record/versionRecord.js';
 import type { Config, CurrentVersion } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
+import { formatTag, formatVersionPrefix } from '../utils/formatting.js';
 import { setBundled } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
 import { type GroupResolution, resolveGroups } from './groupResolution.js';
@@ -102,6 +103,15 @@ export async function recordBundledReleases(
   const history = await recordedReleases(repoRoot, record.snapshot(), git);
   const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot, git);
   const releases = new Map<string, VersionBundledRelease>();
+  // A group member's tag always names it.
+  const tagOf = (name: string, version: string) =>
+    formatTag(
+      version,
+      formatVersionPrefix(config.versionPrefix),
+      name,
+      config.tagTemplate,
+      !!config.packageSpecificTags || groups.groupOf(name) !== undefined,
+    );
   const bundledByPrimary = new Map<string, VersionBundledPackage[]>();
   const ancestry = new Map<string, Promise<boolean>>();
   const isAncestor = (commit: string, of: string): Promise<boolean> => {
@@ -158,11 +168,11 @@ export async function recordBundledReleases(
       const key = `${name}@${version}`;
       if (!releases.has(key)) {
         // A package's first recorded release starts at the newest earlier release of any package, as a first tag did.
-        const previous =
-          (await newestBefore(
-            recorded.map((release) => release.at),
-            at,
-          )) ?? (await newestBefore(recordedAts, at));
+        const ownPrevious = await newestBefore(
+          recorded.map((release) => release.at),
+          at,
+        );
+        const previous = ownPrevious ?? (await newestBefore(recordedAts, at));
         const revisionRange = previous ? `${previous}..${at}` : at;
         const entries = await readCommitRange(pkg.dir, revisionRange, config.preset, scope, { skip, git }).then(
           (range) => changelogEntriesOf(range.commits).filter((e) => !isPlaceholder(e, version)),
@@ -175,7 +185,15 @@ export async function recordBundledReleases(
             return [];
           },
         );
-        releases.set(key, { packageName: name, version, entries: entries.map((entry) => label(name, entry)) });
+        const tag = tagOf(name, version);
+        // The first recorded release can cover older ones that its own notes don't, so it isn't linked.
+        const linkable = !!ownPrevious && (await git.refExists(`refs/tags/${tag}`, repoRoot));
+        releases.set(key, {
+          packageName: name,
+          version,
+          ...(linkable ? { tag } : {}),
+          entries: entries.map((entry) => label(name, entry)),
+        });
       }
       const release = releases.get(key);
       if (release && includes(release, versions)) {

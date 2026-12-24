@@ -8,6 +8,8 @@ import { parseJsonc } from './parse.js';
 import {
   type CIConfig,
   type GitConfig,
+  type GitHubReleaseConfig,
+  GitHubReleaseConfigSchema,
   type NotesConfig,
   type PublishConfig,
   PublishConfigSchema,
@@ -101,6 +103,16 @@ export function configuredRefsMode(
   notes: { changelog?: false | { refs?: ChangelogRefsMode } } | undefined,
 ): ChangelogRefsMode {
   return (notes?.changelog || undefined)?.refs ?? 'link';
+}
+
+/** `undefined` when a release creates no GitHub releases. */
+export function configuredGitHubRelease({
+  publish,
+  release,
+}: Pick<ReleaseKitConfig, 'publish' | 'release'>): GitHubReleaseConfig | undefined {
+  const githubRelease = publish?.githubRelease ?? GitHubReleaseConfigSchema.parse({});
+  const publishes = release?.steps?.includes('publish') ?? true;
+  return githubRelease.enabled && publishes && release?.ci?.githubRelease !== false ? githubRelease : undefined;
 }
 
 export function loadNotesConfig(options?: LoadOptions): NotesConfig | undefined {

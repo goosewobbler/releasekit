@@ -2,6 +2,7 @@ export { type CargoManifest, isCargoToml, isCratePublishable, isCrateVersioned, 
 export { ConfigError } from './errors.js';
 export { runFormatCommand } from './formatCommand.js';
 export {
+  configuredGitHubRelease,
   configuredRefsMode,
   findConfigFile,
   type LoadOptions,

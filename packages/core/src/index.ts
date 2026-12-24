@@ -14,9 +14,13 @@ export {
   ChangeIndex,
   type ChangelogBlockEntry,
   PROJECT_WIDE_HEADING,
+  type ReleaseLinks,
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
+  renderedEntries,
+  renderReleaseLinks,
+  repoUrlFallback,
   resolvePackageNotes,
   sharedPackageEntriesOf,
   shownBundledEntries,
@@ -123,7 +127,14 @@ export type {
   VersionPackageChangelog,
   VersionPackageUpdate,
 } from './types.js';
-export { assertNotOption, matchesPackageName, sanitizePackageName, unscopedPackageName } from './utils.js';
+export {
+  assertNotOption,
+  hasOwnGitHubRelease,
+  matchesPackageName,
+  sanitizePackageName,
+  startsWithPackageName,
+  unscopedPackageName,
+} from './utils.js';
 export {
   compareVersions,
   containsVersion,

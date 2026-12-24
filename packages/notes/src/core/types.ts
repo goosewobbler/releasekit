@@ -115,6 +115,8 @@ export interface TemplateBundledPackage {
   /** Set when the package released more than once since the primary's previous release. */
   firstVersion?: string;
   version: string;
+  /** The package's own GitHub releases, when it has them. `sections` then holds only its breaking changes. */
+  releases?: { version: string; url: string }[];
   sections: TemplateSection[];
 }
 
@@ -186,6 +188,8 @@ export interface ScopeConfig {
 export interface Config {
   changelog?: false | ChangelogConfig;
   releaseNotes?: false | ReleaseNotesConfig;
+  /** The release's `publish.githubRelease`, absent when it creates no GitHub releases. */
+  githubRelease?: { perPackage: boolean; skipPackages: string[] };
   monorepo?: MonorepoConfig;
 }
 
