@@ -14,6 +14,14 @@ function write(relativePath: string, content: string) {
   writeFileSync(join(repo, relativePath), content);
 }
 
+function addWorktree(): string {
+  const worktree = join(repo, '.claude/worktrees/x');
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  execFileSync('git', ['commit', '-q', '-m', 'add native packages'], { cwd: repo });
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', worktree], { cwd: repo });
+  return worktree;
+}
+
 function lookups(cwd: string, configPath?: string) {
   const { releasable } = loadWorkspace({ cwd, configPath });
   return {
@@ -48,11 +56,15 @@ describe('loadWorkspace', () => {
 
   it('should leave out the packages of a linked worktree inside the repo', () => {
     const before = lookups(repo);
-    execFileSync('git', ['add', '-A'], { cwd: repo });
-    execFileSync('git', ['commit', '-q', '-m', 'add native packages'], { cwd: repo });
-    execFileSync('git', ['worktree', 'add', '-q', '--detach', '.claude/worktrees/x'], { cwd: repo });
+    addWorktree();
 
     expect(lookups(repo)).toEqual(before);
+  });
+
+  it('should return every package when run from inside a linked worktree', () => {
+    const { names } = lookups(addWorktree());
+
+    expect(names).toEqual(['@test/web', 'dart_core', 'engine']);
   });
 
   it('should return the dependents of npm dependencies and Cargo path dependencies', async () => {

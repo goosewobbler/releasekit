@@ -51,7 +51,7 @@ function discoverNpmPackages(workspaceRoot: string): Package[] | null {
   }
 }
 
-/** A linked git worktree's `.git` is a file; its manifests belong to another checkout of the repo. */
+/** A linked worktree's `.git` is a file, as is a submodule's. */
 function isLinkedWorktree(entries: fs.Dirent[]): boolean {
   return entries.some((entry) => entry.name === '.git' && entry.isFile());
 }
