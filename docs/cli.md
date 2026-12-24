@@ -7,7 +7,7 @@ ReleaseKit ships a unified `releasekit` command plus three standalone binaries. 
 | Binary | Provided by | Commands |
 |---|---|---|
 | `releasekit` | `@releasekit/release` | `preview` (default), `release`, `gate`, `standing-pr`, `refresh-after-release`, `backfill`, `init`, `labels`, `version`, `notes`, `publish` |
-| `releasekit-release` | `@releasekit/release` | `preview` (default), `release`, [`gate`](#releasekit-release-gate), `standing-pr`, `refresh-after-release`, [`backfill`](#releasekit-release-backfill) |
+| `releasekit-release` | `@releasekit/release` | `preview` (default), `release`, [`gate`](#releasekit-gate), `standing-pr`, `refresh-after-release`, [`backfill`](#releasekit-backfill) |
 | `releasekit-version` | `@releasekit/version` | `version` |
 | `releasekit-notes` | `@releasekit/notes` | `notes` |
 | `releasekit-publish` | `@releasekit/publish` | `publish` |
@@ -36,10 +36,13 @@ Every command that produces a JSON result — `release`, `gate`, `standing-pr`, 
 - **`data`** carries the command's payload verbatim — the envelope wraps it, never replaces it. `releasekit release --json` exposes its `VersionOutput` at `data.versionOutput`, and `releasekit version --json` at `data`. It is `null` on error, unless a publish failed partway (see below).
 - **`changed`** separates real work from a no-op:
   - A dry run is never `changed`.
+  - `version`: at least one package was bumped.
+  - `release`: at least one package was bumped, even with `--skip-publish`.
   - `publish`: a registry publish or a new release commit.
+  - `standing-pr update`: the standing PR was created, updated or closed.
   - `standing-pr publish`: registry publishes only, since the merge already made the commit. A re-run where every version was already published reports `false`.
   - `standing-pr merge`: the merge. No open standing PR reports `false`.
-  - `gate` and `standing-pr resolve` are read-only, so always `false`.
+  - `gate` and `standing-pr resolve`: always `false`. `gate` can post a comment, but releases nothing.
 - **`errors[]`** replaces prose-only failures in JSON mode. Each carries a stable machine `code`, a coarse `category` (its family in the table below), a `retryable` flag (only `true` for known-transient failures — a timeout, 429, or 5xx from a provider — so an agent never retries an unknown failure), and a human `message`.
 - **Stream discipline:** the envelope is the only thing on stdout; all diagnostics (progress, warnings, error text) go to stderr. Parsing stdout as JSON is always safe, and no command prompts interactively on a CI path.
 
@@ -142,7 +145,7 @@ releasekit release --dry-run
 
 ### Merged-PR labels
 
-In GitHub Actions (`GITHUB_REPOSITORY`, `GITHUB_SHA` and `GITHUB_TOKEN` set, outside `workflow_dispatch`), `release` first makes [`gate`](#releasekit-release-gate)'s decision on the merged PR the pushed commit came from. A PR calls for a release with a `bump:*` or `release:graduate` label under `ci.releaseTrigger: "label"`, without `release:skip` under `"commit"`, and with `release:immediate` in `standing-pr` strategy.
+In GitHub Actions (`GITHUB_REPOSITORY`, `GITHUB_SHA` and `GITHUB_TOKEN` set, outside `workflow_dispatch`), `release` first makes [`gate`](#releasekit-gate)'s decision on the merged PR the pushed commit came from. A PR calls for a release with a `bump:*` or `release:graduate` label under `ci.releaseTrigger: "label"`, without `release:skip` under `"commit"`, and with `release:immediate` in `standing-pr` strategy.
 
 - **No release**: the PR's labels don't call for one, HEAD matches `release.ci.skipPatterns`, or, with sync versioning, a newer tag already contains the pushed commit (a re-run after the checkout moved past its release). `release` exits 0, logs the reason, and `--json` reports `changed: false`. A PR with conflicting labels blocks the release the same way.
 - **Release**: the winning PR's `bump:*` and `channel:prerelease` labels set the bump (under `"commit"`, commits set it: only `bump:major` overrides it, and `channel:prerelease` makes it a prerelease), `release:graduate` the graduation and `scope:*` the target. `--bump`, `--stable` or `--prerelease` replace its bump and channel, and `--target` or `--scope` its scope. Without a scope label, every changed package releases. Without sync versioning, a package with a newer tag that already contains the pushed commit is skipped.
@@ -169,6 +172,7 @@ releasekit release --draft
 # A human edits the notes in the issue body, keeping the <!-- releasekit-notes... --> markers.
 
 # Phase 2 — publish exactly that release with the edited notes, then close the issue.
+# Pass the same flags as the draft run (--bump, --target, …), or the plans won't match and it refuses.
 releasekit release --from-draft 123
 ```
 
@@ -411,7 +415,7 @@ Generate changelog from input data (a version-output JSON, read from a file or s
 | `-q, --quiet` | boolean | `false` | Suppress non-error output |
 
 ```bash
-releasekit version --json | releasekit notes generate --dry-run
+releasekit version --json --dry-run | releasekit notes generate --dry-run
 ```
 
 ### `releasekit notes auth <provider>`
@@ -456,14 +460,14 @@ Publish packages to registries with git tagging and GitHub releases. Reads a ver
 | `--verbose` | boolean | `false` | Verbose logging |
 
 ```bash
-releasekit version --json | releasekit publish --dry-run
+releasekit version --json --dry-run | releasekit publish --dry-run
 ```
 
 ---
 
-## `releasekit-release gate`
+## `releasekit gate`
 
-The `gate` command — used by the GitHub Action's `gate` mode — checks whether a release should proceed based on PR labels and config. It is exposed on both the `releasekit` and `releasekit-release` binaries (from `@releasekit/release`). `releasekit release` makes the same decision itself (see [Merged-PR labels](#merged-pr-labels)), so run `gate` only when a workflow needs the decision before the release job, e.g. to skip its setup. If the PR lookup fails, `gate` reports `shouldRelease: false` with a reason naming the `pull-requests: read` permission.
+Check whether a release should proceed based on PR labels and config. It comments on a merged PR whose release labels don't lead to a release. `releasekit release` makes the same decision itself (see [Merged-PR labels](#merged-pr-labels)), so run `gate` only when a workflow needs the decision before the release job, e.g. to skip its setup. If the PR lookup fails, `gate` reports `shouldRelease: false` with a reason naming the `pull-requests: read` permission.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -478,14 +482,14 @@ The `gate` command — used by the GitHub Action's `gate` mode — checks whethe
 `gate` exits 0 whether or not a release should proceed; with `--json`, the decision is in `data.shouldRelease`.
 
 ```bash
-releasekit gate --json            # or, equivalently: releasekit-release gate --json
+releasekit gate --json
 ```
 
 > Most users run `gate` through the [GitHub Action](./action.md) (`mode: gate`) rather than the CLI directly.
 
-## `releasekit-release backfill`
+## `releasekit backfill`
 
-Regenerate release notes for **already-released** versions of one or more packages by reconstructing each version's notes from git history. Each version is rendered through the notes pipeline and written to per-version files (`notes.releaseNotes.file.dir`), to the matching GitHub release bodies (`--update-releases`), or both. Dry-run by default — pass `--apply` to write. Needs at least one output: `notes.releaseNotes.file.dir` set, `--update-releases`, or both. Exposed on both the `releasekit` and `releasekit-release` binaries; the examples below use `releasekit-release`, but `releasekit backfill` is equivalent.
+Regenerate release notes for **already-released** versions of one or more packages by reconstructing each version's notes from git history. Each version is rendered through the notes pipeline and written to per-version files (`notes.releaseNotes.file.dir`), to the matching GitHub release bodies (`--update-releases`), or both. Dry-run by default — pass `--apply` to write. Needs at least one output: `notes.releaseNotes.file.dir` set, `--update-releases`, or both.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -503,16 +507,16 @@ Regenerate release notes for **already-released** versions of one or more packag
 
 ```bash
 # Preview what would be regenerated
-releasekit-release backfill --package @scope/pkg --path packages/pkg
+releasekit backfill --package @scope/pkg --path packages/pkg
 
 # Write the per-version files
-releasekit-release backfill --package @scope/pkg --path packages/pkg --apply
+releasekit backfill --package @scope/pkg --path packages/pkg --apply
 
 # Backfill every package in the workspace
-releasekit-release backfill --all --apply
+releasekit backfill --all --apply
 
 # Update GitHub release bodies, filling only the gaps
-releasekit-release backfill --package @scope/pkg --update-releases --only-missing --apply
+releasekit backfill --package @scope/pkg --update-releases --only-missing --apply
 ```
 
 `--all` discovers every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages, scoped by `version.packages` — using the version stage's own discovery, and backfills each; packages with no matching tags are skipped. It is mutually exclusive with `--package`. Tags are resolved per package (package-specific) or from the shared global series (sync/single).
@@ -523,4 +527,4 @@ With `sync: true`, a single package's notes come from every commit in its direct
 
 `--update-releases` edits existing releases only (it never creates them) and skips any tag without a release. Backfilled bodies carry a `<!-- releasekit-notes -->` marker. By default a run updates bodies that are empty or carry the marker, and skips any other body as hand-edited unless `--force` is passed. `--only-missing` instead updates only bodies without the marker, so re-runs fill only new gaps.
 
-> **Experimental (#293).** Backfills a single package or, with `--all`, every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages. Works with both package-specific tags (`pkg@v1.2.0`, `version.packageSpecificTags: true`) and the global sync/single tag series (`v1.2.0`), and dates each version from its tag's commit date. LLM range caching and the Action surface are planned follow-ups.
+> **Experimental (#293).** Backfills a single package or, with `--all`, every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages. Works with both package-specific tags (`pkg@v1.2.0`, `version.packageSpecificTags: true`) and the global sync/single tag series (`v1.2.0`), and dates each version from its tag's commit date. The [GitHub Action](./action.md) runs it with `mode: backfill`. LLM range caching is a planned follow-up.

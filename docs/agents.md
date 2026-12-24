@@ -1,6 +1,6 @@
 # Agents
 
-releasekit's agent surface is its CLI contract, not an MCP server — see [ADR-0002](./adr/0002-no-mcp-server-cli-is-the-agent-surface.md). Every orchestration command speaks the same [JSON envelope](./cli.md#json-output-contract), with structured error codes and a `changed` flag, so an agent can act on results without scraping prose.
+releasekit's agent surface is its CLI contract, not an MCP server — see [ADR-0002](./adr/0002-no-mcp-server-cli-is-the-agent-surface.md). `release`, `gate`, `standing-pr`, `version` and `publish` return the same [JSON envelope](./cli.md#json-output-contract), with structured error codes and a `changed` flag, so an agent can act on results without scraping prose.
 
 This page covers the rest: what an agent needs to know about a repo that uses releasekit, and where the safety boundary sits.
 
@@ -48,6 +48,8 @@ The property that matters most — nothing an agent does reaches a registry with
 - it can't reach the publish credentials — keep registry secrets and trusted-publisher bindings scoped to a protected environment that only the release job uses.
 
 In `direct` mode there is no standing PR: merging a feeder PR to `main` is what releases, so that merge is the approval.
+
+With `ci.standingPr.authorization.enforceMergeAuthor`, a publish also refuses a PR merged by someone without the required permission. It backs up the ruleset rather than replacing it, since bots count as authorized.
 
 [`ci.standingPr.authorization`](./configuration.md#cistandingpr) doesn't restrain an agent acting through a GitHub App or bot account: every bot actor counts as authorized. Keep such agents off release labels, merge rights and ruleset bypass lists.
 

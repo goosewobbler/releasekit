@@ -10,7 +10,7 @@ tools' release config hard to reason about.
 | Question | *"Which packages are coupled?"* | *"What else must ship for this to be coherent?"* | *"What do I want to release right now?"* |
 | Source | **Declared** in `version.groups` | **Computed** from the dependency graph at release time | **Chosen** per release (labels / checkboxes / CLI) |
 | Lifetime | Durable invariant | Re-derived every run | Ephemeral, one release |
-| Coupling | Always — members move as a set | Only when a dependency actually changed | None — orthogonal to coupling |
+| Coupling | Always, as the group's mode defines | Only when a dependency actually changed | None — orthogonal to coupling |
 | Bump | Per the group mode (shared or own) | Its **own** commit-driven bump | n/a (picks *which*, not *how much*) |
 
 The rest of this page defines each notion, shows how to combine them, and walks two real consumer
@@ -19,8 +19,8 @@ for the flags see the [CLI reference](./cli.md).
 
 ## Explicit groups — declared coupling
 
-A **group** is a coordination invariant you declare once: a set of packages that release as a unit,
-forever, regardless of what any single release happens to target. Three modes (full semantics in
+A **group** is a coordination invariant you declare once, which every release respects whatever it
+targets. Three modes (full semantics in
 [`version.groups`](./configuration.md#versiongroups)):
 
 - **`fixed`** — any change in any member releases **all** members at one shared version. The global
@@ -48,6 +48,11 @@ dragging its (unchanged) world along:
   `standing-pr update`).
 - Standing-PR label: [`release:with-prerequisites`](./configuration.md#cilabels) on the standing PR.
 
+Both need a target: a release of every changed package already includes its changed dependencies. The
+graph has npm `dependencies` and `peerDependencies`, and Cargo `path` dependencies of crates without a
+`package.json`. Dart dependencies aren't in it yet
+([#547](https://github.com/goosewobbler/releasekit/issues/547)).
+
 The override (a forced `bump:*` / channel) stays scoped to the **explicit** targets; each derived
 prerequisite keeps its **own** commit-driven bump. An *unchanged* dependency is never pulled in —
 there's nothing to release. Unlike a group, the set changes run to run as the graph and the commits
@@ -58,11 +63,11 @@ change.
 **Selection** answers "which packages this release," independent of how they're coupled or bumped.
 It never invents coupling; it just narrows the set:
 
-- **Scope labels** — `scope:<name>` on a feeder PR (standing-pr mode) or the standing PR itself,
-  mapped to package patterns by [`ci.scopeLabels`](./configuration.md#ci). "Release the `auth`
-  packages."
-- **CLI targets** — `--target a,b` (or `--scope <name>` to resolve a configured scope) on `version`
-  / `release`.
+- **Scope labels** — `scope:<name>` on the standing PR, or on a merged PR that releases directly (direct
+  mode, or `release:immediate`), mapped to package patterns by
+  [`ci.scopeLabels`](./configuration.md#ci). "Release the `auth` packages."
+- **CLI targets** — `--target a,b` on `version`, `release` and `standing-pr update`, or on `release`
+  `--scope <name>` to resolve a configured scope.
 - **Standing-PR checkboxes** — the **Packages to release** task-list in the standing-PR body. Every
   changed package is ticked by default; untick one to hold it back from the next release. The choice
   is read back from the body (`<!-- rk-sel:… -->` markers, never the prose) and survives the PR
@@ -112,8 +117,8 @@ is the baseline: **selection + prerequisites, no groups.**
 mixed npm + cargo, `version.sync: false`. Its `@zubridge/tauri` (npm) and `tauri-plugin-zubridge`
 (cargo) packages are coupled by a shared wire protocol: a protocol change must ship in both at once,
 even though they live on **different version lines** (npm vs crate). That is exactly an
-**`independent` group** — atomic, but no shared version. See the migration note below for moving
-zubridge's existing `scope:tauri` selection label onto a declared group.
+**`independent` group** — atomic, but no shared version. It replaces a `scope:tauri` label
+mapped to both packages, which someone had to remember to apply.
 
 ## Setup checklist
 
@@ -134,6 +139,9 @@ ad-hoc holds:
      }
    }
    ```
+
+   If a `scope:*` label holds a family together today, declare the group and keep the label only as a
+   shortcut. Targeting either member then brings in the other when it has changes too.
 
 2. **Declare selection labels** for the subsets you release on demand, in `ci.scopeLabels`:
 
@@ -157,44 +165,3 @@ ad-hoc holds:
    ```
 
    Full workflow in [`examples/ci/standing-pr`](../examples/ci/standing-pr/standing-pr.yml).
-
-## Migration: zubridge's `scope:tauri` → an `independent` group
-
-zubridge originally expressed the tauri coupling as a **selection label** — `scope:tauri` mapped to
-`@zubridge/tauri,tauri-plugin-zubridge`, applied whenever the pair needed releasing. That works, but
-it puts a *durable invariant* (these two always ship together) into an *ephemeral* mechanism (a label
-someone has to remember): nothing stops a release of one without the other.
-
-Moving the coupling into a declared group makes it structural:
-
-```jsonc
-// before — coupling lives in a label you must remember to apply
-{
-  "ci": { "scopeLabels": { "scope:tauri": "@zubridge/tauri,tauri-plugin-zubridge" } }
-}
-
-// after — coupling is a declared invariant; the label (if kept) is pure selection
-{
-  "version": {
-    "groups": {
-      "tauri": { "packages": ["@zubridge/tauri", "tauri-plugin-zubridge"], "sync": "independent" }
-    }
-  },
-  "ci": { "scopeLabels": { "scope:tauri": "@zubridge/tauri,tauri-plugin-zubridge" } }
-}
-```
-
-What changes:
-
-- **Atomicity is now guaranteed.** Targeting either member (by scope label, `--target`, or a commit
-  that only touches one) expands to the whole group — you can no longer accidentally release
-  `@zubridge/tauri` without `tauri-plugin-zubridge`.
-- **Version lines are preserved.** `independent` keeps each on its own commit-driven version (npm at
-  its line, the crate at its), exactly as today — unlike `fixed`/`linked`, which would force a shared
-  version.
-- **The `scope:tauri` label becomes optional, and purely selection.** Keep it as a convenient "act on
-  the tauri family now" shortcut, or drop it — the group already guarantees they move together when
-  either is released.
-
-After editing config, run `releasekit labels sync` and (for checkbox selection) add the `edited`
-trigger as above.

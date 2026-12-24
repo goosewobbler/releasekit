@@ -14,7 +14,7 @@
 - [ ] `refactor` — Code refactoring
 - [ ] `test` — Adding or updating tests
 - [ ] `chore` — Maintenance, dependencies, tooling
-- [ ] Breaking change — Requires major version bump
+- [ ] Breaking change — Bumps the minor version before 1.0, the major after
 
 ## Scope
 
@@ -24,6 +24,8 @@
 - [ ] `@releasekit/release`
 - [ ] `@releasekit/config`
 - [ ] `@releasekit/core`
+- [ ] `@releasekit/forge`
+- [ ] `@releasekit/git`
 - [ ] CI / workflows
 - [ ] Root / monorepo
 
