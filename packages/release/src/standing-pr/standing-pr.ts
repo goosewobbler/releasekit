@@ -17,6 +17,7 @@ import {
   escapeCommentOpeners,
   info,
   markerData,
+  shouldMatchPackageTargets,
   stableBase,
   success,
   warn,
@@ -46,7 +47,12 @@ import { findMergedPRsForCommit, forgeFor } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
 import { deriveLabelDefinitions, syncLabels } from '../label-definitions.js';
 import { type LabelIntent, readLabelIntent } from '../label-intent.js';
-import { DEFAULT_LABELS, graduatedPackageFromLabel, isGraduatePackageLabel } from '../label-utils.js';
+import {
+  DEFAULT_LABELS,
+  graduatedPackageFromLabel,
+  graduatePackageLabel,
+  isGraduatePackageLabel,
+} from '../label-utils.js';
 import { markFeederPreviewsStale } from '../preview/stale.js';
 import { authorizePublish, findTrustedManifest } from '../publish-authorization.js';
 import { type NotesStepResult, runNotesStep, runPublishStep, runVersionStep } from '../steps.js';
@@ -837,7 +843,11 @@ function prereleasePackageNames(versionOutput: VersionOutput): string[] {
  * Widened for group atomicity: a fixed/linked member that adopted the group version from a different baseline
  * reads `'bumped'` but still graduated with its group.
  */
-function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Record<string, string> = {}): string[] {
+function graduatedPackageNames(
+  versionOutput: VersionOutput,
+  currentVersions: Record<string, string>,
+  groups: Parameters<typeof lockstepGroupOf>[1],
+): string[] {
   const updates = publishableUpdates(versionOutput);
   // Without a recorded release the engine says 'first-release', so a move from the current prerelease to its base counts.
   const graduates = (u: VersionPackageUpdate): boolean => {
@@ -850,10 +860,11 @@ function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Re
         stableBase(current) === u.newVersion)
     );
   };
-  const graduatedGroups = new Set(updates.filter((u) => graduates(u) && u.group).map((u) => u.group as string));
+  const graduatedGroups = new Set(updates.filter(graduates).map((u) => lockstepGroupOf(u.packageName, groups)));
   const names = new Set<string>();
   for (const u of updates) {
-    if (graduates(u) || (u.group && graduatedGroups.has(u.group))) {
+    const group = lockstepGroupOf(u.packageName, groups);
+    if (graduates(u) || (group !== undefined && graduatedGroups.has(group))) {
       names.add(u.packageName);
     }
   }
@@ -1288,9 +1299,27 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
         const group = lockstepGroupOf(name, groups);
         return !queuedNames.has(name) && (group === undefined || !changedLockstepGroups.has(group));
       });
+  const inSameLockstep = (a: string, b: string): boolean => {
+    const group = lockstepGroupOf(a, groups);
+    return a === b || (group !== undefined && lockstepGroupOf(b, groups) === group);
+  };
+  /** The current version of the prerelease line an update belongs to, which a sync release or lockstep group shares. */
+  const lineVersion = ({ packageName, newVersion }: VersionPackageUpdate): string | undefined =>
+    prereleaseLine
+      .filter((name) => sync || inSameLockstep(name, packageName))
+      .map((name) => workspaceVersions[name])
+      .find((version) => version && stableBase(version) === stableBase(newVersion));
+  // Graduating ships the current line's base, so an update that a label moves to a new line can't.
+  const graduatable = new Set(
+    buildExtras.prerelease
+      ? []
+      : publishableUpdates(versionOutputDry)
+          .filter((u) => updateChannel(u) === 'prerelease' && lineVersion(u))
+          .map((u) => u.packageName),
+  );
   // A sync release can't hold its queued changes back, so below minPackages it offers nothing.
   const syncGraduationPossible =
-    sync && prereleaseLine.length > 0 && !belowMinPackages && (!queued || channelToggleEnabled);
+    sync && prereleaseLine.length > 0 && !belowMinPackages && (!queued || graduatable.size > 0);
 
   // Graduates every unchanged prerelease, so each graduation row can show its stable version and changelog.
   let versionOutputRows = versionOutputDry;
@@ -1305,7 +1334,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   }
   // The prerelease may be a package the release doesn't version (skipped or out of scope), leaving nothing to graduate.
   const syncGraduationOffered =
-    syncGraduationPossible && graduatedPackageNames(versionOutputRows, workspaceVersions).length > 0;
+    syncGraduationPossible && graduatedPackageNames(versionOutputRows, workspaceVersions, groups).length > 0;
   const candidateSet = new Set(candidates);
   const graduationUpdates = sync
     ? []
@@ -1365,6 +1394,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     queued,
     updates: dryUpdates,
     graduationNames,
+    graduatable,
     syncGraduationOffered,
     groups,
     primaryConfig,
@@ -1502,25 +1532,39 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     firstUpdatedAt = existingManifest.firstUpdatedAt ?? existingManifest.createdAt;
   }
 
-  const graduatedPackages = graduatedPackageNames(versionOutput, workspaceVersions);
+  const graduatedPackages = graduatedPackageNames(versionOutput, workspaceVersions, groups);
   const rowGraduated =
     sync && ticks.syncGraduation && !queued
       ? graduatedPackages
       : graduatedPackages.filter((name) => ticks.graduationRows.has(name));
 
+  const graduationRequested = (packageName: string): boolean =>
+    !!buildExtras.stable ||
+    (write.graduate.length > 0 &&
+      Object.keys(workspaceVersions).some(
+        (name) => inSameLockstep(name, packageName) && shouldMatchPackageTargets(name, write.graduate),
+      ));
+
   const queuedEntries = new Map(versionOutputDry.changelogs.map((cl) => [cl.packageName, cl.entries]));
   // A sync release records its changes once, in its shared changelog, and graduates as one.
   const graduationChecks = sync
-    ? graduatedPackages.slice(0, 1).map((name) => ({
-        subject: 'The release',
-        entries: versionOutputDry.changelogs.flatMap((cl) => cl.entries),
-        current: workspaceVersions[name],
-      }))
-    : graduatedPackages.map((name) => ({
-        subject: `\`${name}\``,
-        entries: queuedEntries.get(name),
-        current: workspaceVersions[name],
-      }));
+    ? publishableUpdates(versionOutput)
+        .filter((u) => graduatedPackages.includes(u.packageName))
+        .slice(0, 1)
+        .map((u) => ({
+          subject: 'The release',
+          entries: versionOutputDry.changelogs.flatMap((cl) => cl.entries),
+          current: lineVersion(u) ?? workspaceVersions[u.packageName],
+        }))
+    : publishableUpdates(versionOutput)
+        .filter((u) => graduatedPackages.includes(u.packageName))
+        .map((u) => ({
+          subject: `\`${u.packageName}\``,
+          entries: queuedEntries.get(u.packageName),
+          // A stable member's changes can move its group off the prerelease line with no request. Checked against its own
+          // version, those changes hold the PR.
+          current: (graduationRequested(u.packageName) && lineVersion(u)) || workspaceVersions[u.packageName],
+        }));
   const graduationHolds: string[] = [];
   for (const { subject, entries, current } of graduationChecks) {
     const needed =
@@ -1613,13 +1657,13 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
     const warningSuffix = warnings.length > 0 ? `\n\n${warnings.map((w) => `> ⚠️ ${w.reason}`).join('\n')}` : '';
     const rowChangelog = makeRowChangelogRenderer(versionOutputRows.changelogs, changelogRefsMode);
-    const channelToggle: ChannelToggleConfig | undefined = channelToggleEnabled
-      ? {
-          prereleased: new Set(ticks.prereleased),
-          graduated: new Set(ticks.graduated),
-          prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
-        }
-      : undefined;
+    const channelToggle: ChannelToggleConfig = {
+      graduatable,
+      graduated: new Set(ticks.graduated),
+      graduateLabel: (name) => graduatePackageLabel(name, ciConfig?.labels),
+      prereleased: channelToggleEnabled ? new Set(ticks.prereleased) : undefined,
+      prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
+    };
     const graduation: GraduationRowsConfig = { updates: graduationUpdates, ticked: ticks.graduationRows };
     renderSelectionBlock = (withChangelogs) =>
       renderSelectionRegion(
@@ -1660,7 +1704,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const notice = truncationNotice(
     shownOutput.changelogs,
     shownUpdates,
-    graduatedPackageNames(shownOutput, workspaceVersions).length > 0,
+    graduatedPackageNames(shownOutput, workspaceVersions, groups).length > 0,
   );
   const body = renderPrBody(versionOutput, {
     supersedeWarning,
@@ -1696,8 +1740,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   try {
     // A label must exist before a maintainer can apply it, so seed `graduate:<package>` for each prerelease package.
-    const graduatable = [...new Set([...prereleasePackageNames(versionOutput), ...graduationNames])];
-    await syncLabels(forge, deriveLabelDefinitions(ciConfig, graduatable));
+    const labelled = [...new Set([...prereleasePackageNames(versionOutput), ...graduationNames])];
+    await syncLabels(forge, deriveLabelDefinitions(ciConfig, labelled));
   } catch (err) {
     warn(`Could not ensure ReleaseKit labels exist: ${err instanceof Error ? err.message : String(err)}`);
   }

@@ -26,6 +26,8 @@ export interface SelectionInput {
   updates: readonly Update[];
   /** The unchanged prereleases, one graduation row each. */
   graduationNames: readonly string[];
+  /** The queued prereleases that can graduate, whose rows show the toggle. */
+  graduatable: ReadonlySet<string>;
   syncGraduationOffered: boolean;
   groups: Record<string, { sync?: string; packages?: string[] }>;
   primaryConfig?: PrimaryConfig;
@@ -88,12 +90,18 @@ interface PackageIndex {
    * line, fixed/linked share one.
    */
   toGroup(names: Iterable<string>): string[];
+  toLockstepGroup(names: Iterable<string>): string[];
   /** Fixed/linked members share one version, so a graduation row's tick moves its whole group. */
   toGraduationGroup(names: Iterable<string>): string[];
 }
 
 export function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
+}
+
+function isLockstep(update: Update, groups: SelectionInput['groups']): boolean {
+  const sync = update.group ? groups[update.group]?.sync : undefined;
+  return sync === 'fixed' || sync === 'linked';
 }
 
 function packageIndex({ updates, graduationNames, groups }: SelectionInput): PackageIndex {
@@ -121,6 +129,9 @@ function packageIndex({ updates, graduationNames, groups }: SelectionInput): Pac
     changed: new Set(byName.keys()),
     update: (name) => byName.get(name),
     toGroup: groupExpander(new Map(updates.map((u) => [u.packageName, u.group]))),
+    toLockstepGroup: groupExpander(
+      new Map(updates.map((u) => [u.packageName, isLockstep(u, groups) ? u.group : undefined])),
+    ),
     toGraduationGroup: groupExpander(new Map(graduationNames.map((name) => [name, lockstepGroupOf(name, groups)]))),
   };
 }
@@ -163,8 +174,7 @@ function heldBack(
     if (!update) {
       continue;
     }
-    const groupSync = update.group ? groups[update.group]?.sync : undefined;
-    if (groupSync === 'fixed' || groupSync === 'linked') {
+    if (isLockstep(update, groups)) {
       warnings.push(
         `Selection: ignoring held-back \`${name}\` — lockstep group \`${update.group}\` members release together.`,
       );
@@ -186,7 +196,7 @@ function channelTicks(input: SelectionInput, index: PackageIndex): ChannelTicks 
     (!!prior.labels.stable || shouldMatchPackageTargets(name, [...(prior.labels.graduate ?? [])]));
   const priorForced = new Set([
     ...index.toGraduationGroup(graduationNames.filter(priorLabelGraduated)),
-    ...index.toGroup([...index.changed].filter(priorLabelGraduated)),
+    ...index.toLockstepGroup([...index.changed].filter(priorLabelGraduated)),
   ]);
   const priorSyncForced = priorLabelsApplied && !!prior.labels.stable;
   // The sync checkbox looks the same with or without queued changes, so a tick given with none lapses once some arrive.
@@ -196,10 +206,16 @@ function channelTicks(input: SelectionInput, index: PackageIndex): ChannelTicks 
     return [...names].filter((name) => allowed.has(name) && !priorForced.has(name));
   };
 
-  // Nested toggles count only with channelToggle; graduation rows and the sync checkbox always show.
-  const bodyChannel = body?.channel ?? { prereleased: [], graduated: [], graduationRows: [] };
+  // Only the prerelease toggles need channelToggle.
+  const bodyChannel = body?.channel ?? { prereleased: [], graduated: [], ungraduated: [], graduationRows: [] };
   const prereleased = channelToggle ? [...bodyChannel.prereleased] : [];
-  const graduated = channelToggle ? userTicks(bodyChannel.graduated, index.changed) : [];
+  // A residual toggle (e.g. from before the repo switched to sync) must not graduate a sync release.
+  const graduatable = sync ? [] : input.graduatable;
+  const toggleTicks = userTicks(bodyChannel.graduated, graduatable);
+  // Every toggle of a graduated package or lockstep group is shown ticked, so unticking any of them ungraduates it.
+  const untickedToggles = bodyChannel.ungraduated.filter((name) => prior.graduated?.includes(name));
+  const untickedGroups = new Set(index.toLockstepGroup(untickedToggles));
+  const graduated = index.toLockstepGroup(toggleTicks.filter((name) => !untickedGroups.has(name)));
   const rowTicks = userTicks([...bodyChannel.graduated, ...bodyChannel.graduationRows], graduationNames);
   // Ticking any member's row graduates its group, so unticking any member's row ungraduates it.
   const bodyRowTicks = new Set(rowTicks);
@@ -219,18 +235,16 @@ function channelTicks(input: SelectionInput, index: PackageIndex): ChannelTicks 
   const manifestRowTicks = new Set(prior.graduationRows ?? []);
   const manifest: ChannelTicks = {
     prereleased: channelToggle ? [...(prior.prereleased ?? [])] : [],
-    graduated: channelToggle
-      ? userTicks(
-          manifestGraduated.filter((name) => !manifestRowTicks.has(name)),
-          index.changed,
-        )
-      : [],
+    graduated: userTicks(
+      manifestGraduated.filter((name) => !manifestRowTicks.has(name)),
+      index.toLockstepGroup(graduatable),
+    ),
     graduationRows: userTicks(manifestGraduated, graduationNames),
     syncGraduation: sync && manifestGraduated.length > 0 && !priorSyncForced && !priorSyncLapsed,
   };
   const prereleaseChanged = !setsEqual(new Set(index.toGroup(prereleased)), new Set(manifest.prereleased));
   // Only an added graduate toggle triggers the notice.
-  const graduateAdded = index.toGroup(graduated).some((name) => !manifest.graduated.includes(name));
+  const graduateAdded = graduated.some((name) => !manifest.graduated.includes(name));
   const rowsChanged = !setsEqual(new Set(index.toGraduationGroup(graduationRows)), new Set(manifest.graduationRows));
   const syncChanged = input.syncGraduationOffered && syncGraduation !== manifest.syncGraduation;
   return { ...manifest, denied: !!body && (prereleaseChanged || graduateAdded || rowsChanged || syncChanged) };
@@ -256,11 +270,7 @@ export function decideSelection(input: SelectionInput): SelectionDecision {
   );
   const graduationRows = new Set(index.toGraduationGroup([...channel.graduationRows, ...labelGraduatedRows]));
   const graduateTargets = [
-    ...new Set([
-      ...(labels.graduate ?? []),
-      ...index.toGroup(channel.graduated.filter((n) => !deselected.has(n))),
-      ...graduationRows,
-    ]),
+    ...new Set([...(labels.graduate ?? []), ...channel.graduated.filter((n) => !deselected.has(n)), ...graduationRows]),
   ];
   // Targets can be globs (`graduate:@scope/*`); expand them so the conflict check drops only the packages a
   // prerelease toggle also names, not the whole glob.
