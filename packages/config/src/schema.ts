@@ -498,6 +498,12 @@ export const LLMCategorySchema = z.strictObject({
   name: z.string().describe("Category label shown in release notes (e.g. 'Features')"),
   description: z.string().describe('LLM instruction describing what commits belong in this category'),
   scopes: z.array(z.string()).optional().describe('Conventional commit scopes assigned to this category'),
+  combineScopes: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Scopes whose entries in this category are combined into one entry per scope, with an LLM-written description and every entry's refs. Case-insensitive. Breaking entries stay separate.",
+    ),
 });
 
 export const ScopeRulesSchema = z.strictObject({

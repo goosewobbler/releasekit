@@ -25,6 +25,8 @@ export interface ChangelogEntry {
   /** The PR this entry shipped through (trailing `(#N)` of a squash-merge subject); marks which of
    *  {@link issueIds} is the PR vs. a closed issue. */
   prNumber?: string;
+  /** In place of {@link prNumber}, on an entry that combines several. */
+  prNumbers?: string[];
   scope?: string;
   originalType?: string;
   breaking?: boolean;
@@ -167,6 +169,7 @@ export interface LLMCategory {
   name: string;
   description: string;
   scopes?: string[];
+  combineScopes?: string[];
 }
 
 export interface ScopeRules {
@@ -228,7 +231,7 @@ export interface LLMConfig {
   examples?: number;
   categoryOrder?: string[];
   cache?: boolean;
-  categories?: Array<{ name: string; description: string; scopes?: string[] }>;
+  categories?: LLMCategory[];
   style?: string;
   scopes?: ScopeConfig;
   prompts?: {

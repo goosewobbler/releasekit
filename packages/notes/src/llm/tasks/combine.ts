@@ -1,0 +1,110 @@
+import { removeDescriptionRefs, warn } from '@releasekit/core';
+import type { ChangelogEntry, EnhancedCategory, LLMCategory } from '../../core/types.js';
+import { withCorrectiveRetry } from '../correctiveRetry.js';
+import type { LLMProvider } from '../index.js';
+import { INSTRUCTION_HIERARCHY, renderEntries } from './shared.js';
+
+function buildSystemPrompt(style: string | undefined): string {
+  return `You are combining several changelog entries for a software project into one.
+Write one sentence that covers all of them. Name each thing that changed once, even when several entries mention it.
+
+${INSTRUCTION_HIERARCHY}
+
+Rules:
+- One line of plain text, with no list, label, or issue and pull request numbers
+- Don't mention anything that isn't in the entries
+- ${style || 'Use past tense ("Updated X" not "Update X")'}
+
+Output only the sentence, nothing else.`;
+}
+
+async function describe(
+  provider: LLMProvider,
+  entries: ChangelogEntry[],
+  refs: string[],
+  style: string | undefined,
+): Promise<string> {
+  // Without PR bodies, which can overflow a small model's context on a long list, or refs, which it would repeat.
+  const plain = entries.map(({ context: _, ...entry }) => ({
+    ...entry,
+    description: `${entry.leadIn ? `${entry.leadIn}: ` : ''}${removeDescriptionRefs(entry.description, refs)}`,
+  }));
+  return withCorrectiveRetry(
+    (messages) => provider.complete(messages),
+    ({ content }) => {
+      const reply = content.trim();
+      if (!reply || reply.includes('\n') || removeDescriptionRefs(reply, refs) !== reply) {
+        return { valid: false, error: 'Expected one line of text with no issue or pull request numbers' };
+      }
+      return { valid: true, value: reply };
+    },
+    (_, error) => [{ role: 'user', content: `${error}. Output only the sentence.` }],
+    [
+      { role: 'system', content: buildSystemPrompt(style) },
+      { role: 'user', content: `Entries:\n${renderEntries(plain)}` },
+    ],
+  );
+}
+
+/** A commit that isn't conventional, such as Dependabot's default `Bump x (#9)`, keeps its PR in the description. */
+function prNumberOf({ prNumber, description }: ChangelogEntry): string | undefined {
+  return prNumber ?? /\(#(\d+)\)\.?$/.exec(description)?.[1];
+}
+
+async function combine(
+  provider: LLMProvider,
+  entries: [ChangelogEntry, ...ChangelogEntry[]],
+  scope: string,
+  style: string | undefined,
+): Promise<ChangelogEntry> {
+  const unique = (refs: Array<string | undefined>) => [
+    ...new Set(refs.flatMap((ref) => (ref ? [`#${ref.replace(/^#/, '')}`] : []))),
+  ];
+  const prNumbers = unique(entries.map(prNumberOf));
+  const refs = unique(entries.flatMap((entry) => [prNumberOf(entry), ...(entry.issueIds ?? [])]));
+  const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
+  const description = await describe(provider, entries, refs, style).catch((error: unknown) => {
+    warn(
+      `LLM couldn't describe ${entries.length} combined ${scope} entries: ${error instanceof Error ? error.message : String(error)}.`,
+    );
+    return `${entries.length} changes`;
+  });
+  return {
+    type: entries[0].type,
+    scope,
+    description,
+    issueIds: refs,
+    ...(prNumbers.length > 0 ? { prNumbers } : {}),
+    ...(thanks ? { descriptionSuffix: thanks } : {}),
+  };
+}
+
+/** Replaces a category's entries that share one of its `combineScopes` with a single entry, where the first one was. */
+export async function combineScopedEntries(
+  provider: LLMProvider,
+  categories: EnhancedCategory[],
+  configured: LLMCategory[] | undefined,
+  style: string | undefined,
+): Promise<EnhancedCategory[]> {
+  const result: EnhancedCategory[] = [];
+  for (const category of categories) {
+    let { entries } = category;
+    for (const scope of configured?.find((c) => c.name === category.name)?.combineScopes ?? []) {
+      // Breaking entries move to their own section, so they stay separate.
+      const matches = entries.filter((e) => !e.breaking && e.scope?.toLowerCase() === scope.toLowerCase());
+      const [first, ...rest] = matches;
+      if (!first || rest.length === 0) {
+        continue;
+      }
+      const combined = await combine(provider, [first, ...rest], scope, style);
+      entries = entries.flatMap((e) => {
+        if (e === first) {
+          return [combined];
+        }
+        return matches.includes(e) ? [] : [e];
+      });
+    }
+    result.push({ ...category, entries });
+  }
+  return result;
+}

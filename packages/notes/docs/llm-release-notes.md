@@ -147,6 +147,26 @@ Each category object:
 | `name` | yes | Display name used in section headers |
 | `description` | yes | Hint sent to the LLM to guide grouping |
 | `scopes` | no | Scope values that always map to this category |
+| `combineScopes` | no | Scopes whose entries become one entry (see below) |
+
+### Combining entries by scope
+
+A long release can collect many small entries of one kind, such as dependency updates. List their scope in the category's `combineScopes` to merge them into one:
+
+```json
+{
+  "name": "Developer",
+  "description": "Internal changes: CI, tooling, dependencies",
+  "scopes": ["Dependencies", "CI"],
+  "combineScopes": ["Dependencies"]
+}
+```
+
+```markdown
+- **Dependencies**: Updated Electron, Biome, ESLint and Vitest (PRs [#982](…), [#1059](…), [#1187](…))
+```
+
+The merged entry takes the first one's place and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. The scope is the one the LLM assigns, so list it in `scopes` too. Each merge makes one more LLM call, which follows `style` but not `prompts.instructions`. If it fails, the entry reads "3 changes", with all its refs. Breaking entries, bundled sections and changelogs aren't merged.
 
 ### Category order
 

@@ -448,6 +448,7 @@ Categories the categorize task sorts entries into. Default: New, Changed, Fixed 
 | `name` | string | — | Category label shown in release notes (e.g. 'Features') |
 | `description` | string | — | LLM instruction describing what commits belong in this category |
 | `scopes` | `string[]` | — | Conventional commit scopes assigned to this category |
+| `combineScopes` | `string[]` | — | Scopes whose entries in this category are combined into one entry per scope, with an LLM-written description and every entry's refs. Case-insensitive. Breaking entries stay separate. |
 
 ---
 

@@ -827,6 +827,13 @@
                               "type": "string"
                             },
                             "description": "Conventional commit scopes assigned to this category"
+                          },
+                          "combineScopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Scopes whose entries in this category are combined into one entry per scope, with an LLM-written description and every entry's refs. Case-insensitive. Breaking entries stay separate."
                           }
                         },
                         "required": [
