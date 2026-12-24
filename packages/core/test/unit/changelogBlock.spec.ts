@@ -104,6 +104,28 @@ describe('resolvePackageNotes', () => {
     ]);
   });
 
+  it('should list an entry two bundled packages share under the first, dropping a version left with none', () => {
+    const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'format the crates' };
+    const reworded = { ...shared, description: 'Format the crates' };
+    const own = { id: 'bbbbbbbbbbbb', type: 'fix', description: 'fix the plugin' };
+    const releases = [
+      { packageName: 'plugin', version: '1.1.0', entries: [shared] },
+      { packageName: 'webdriver', version: '2.0.0', entries: [reworded] },
+      { packageName: 'webdriver', version: '2.0.1', entries: [own] },
+      { packageName: 'utils', version: '3.0.0', entries: [reworded] },
+    ];
+    const bundled = [
+      { packageName: 'plugin', versions: ['1.1.0'] },
+      { packageName: 'webdriver', versions: ['2.0.0', '2.0.1'] },
+      { packageName: 'utils', versions: ['3.0.0'] },
+    ];
+
+    expect(notesOf(releases, bundled).bundled).toEqual([
+      { packageName: 'plugin', version: '1.1.0', entries: [shared] },
+      { packageName: 'webdriver', version: '2.0.1', entries: [own] },
+    ]);
+  });
+
   describe('with prereleases', () => {
     const entry = (version: string) => ({ id: `id-${version}`, type: 'fix', description: `Fix ${version}` });
     const bundledFor = (primaryVersion: string, versions: string[], empty: string[] = []) => {
