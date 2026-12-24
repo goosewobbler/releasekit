@@ -27,7 +27,8 @@
     "dev": "tsup --watch",
     "clean": "rm -rf dist coverage .turbo",
     "test": "vitest run",
-    "test:unit": "vitest run --coverage",
+    "test:unit": "vitest run --dir test/unit",
+    "test:integration": "vitest run --dir test/integration",
     "test:coverage": "vitest run --coverage",
     "lint": "biome check .",
     "typecheck": "tsc --noEmit"

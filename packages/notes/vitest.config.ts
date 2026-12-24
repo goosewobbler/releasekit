@@ -5,7 +5,7 @@ export default mergeConfig(
   baseConfig,
   defineConfig({
     test: {
-      include: ['test/**/*.spec.ts'],
+      include: ['**/*.spec.ts'],
       // Under a full turbo run, the first import of the notes pipeline can exceed the 5s default.
       testTimeout: 15_000,
       coverage: {
