@@ -26,6 +26,10 @@ export interface ChangelogEntry {
    *  {@link issueIds} is the PR vs. a closed issue. */
   prNumber?: string;
   scope?: string;
+  /** The scope to show under the package's own heading, where it differs. */
+  packageScope?: string;
+  /** The same for the package's section in a primary's notes. */
+  bundledScope?: string;
   originalType?: string;
   breaking?: boolean;
   leadIn?: string;

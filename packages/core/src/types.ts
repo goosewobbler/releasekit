@@ -12,6 +12,16 @@ export interface VersionChangelogEntry {
    */
   prNumber?: string;
   scope?: string;
+  /**
+   * The scope to show under the package's own heading, where it differs: without the names that repeat the heading, and
+   * empty when none are left. Absent in older manifests.
+   */
+  packageScope?: string;
+  /**
+   * The same for the package's section in a primary's notes, where it differs from `packageScope`: without the names of
+   * the package's whole group, or of other primaries.
+   */
+  bundledScope?: string;
   originalType?: string;
   breaking?: boolean;
   /**

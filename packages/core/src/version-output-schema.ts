@@ -8,6 +8,8 @@ export const VersionChangelogEntrySchema = z.looseObject({
   issueIds: z.array(z.string()).optional(),
   prNumber: z.string().optional(),
   scope: z.string().optional(),
+  packageScope: z.string().optional(),
+  bundledScope: z.string().optional(),
   originalType: z.string().optional(),
   breaking: z.boolean().optional(),
   sharedPackage: z.boolean().optional(),

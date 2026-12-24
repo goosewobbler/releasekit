@@ -98,7 +98,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
           groups: { app: { packages: ['app', 'lib'], sync: 'linked' } },
           primaryPackages: ['app'],
         },
-        notes: { releaseNotes: { contributors: {} } },
+        notes: { changelog: { mode: 'both' }, releaseNotes: { contributors: {} } },
         publish: { npm: { enabled: false } },
       }),
     );
@@ -144,7 +144,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
 
   it("should bundle a dependency's release into its primary's notes and credit its outside author, but not in the changelog", async () => {
     setUpRepo();
-    commit('lib', 'fix(lib): plug a leak (#12)');
+    commit('lib', 'fix(app,lib): plug a leak (#12)');
     commit('app', 'feat(app): add a feature');
     const output = join(root, 'release.json');
 
@@ -159,7 +159,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
       repo,
     ]);
 
-    const bundled = '### lib 1.1.0\n\n#### Fixed\n\n- **lib**: plug a leak, thank you @outsider (PR [#12]';
+    const bundled = '### lib 1.1.0\n\n#### Fixed\n\n- plug a leak, thank you @outsider (PR [#12]';
     const contributors = '### Contributors\n\n- @outsider';
     const body = readFileSync(join(bin, 'app@v1.1.0.md'), 'utf-8');
     expect(body).toContain(bundled);
@@ -169,8 +169,9 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     expect(data.releaseNotes.app).toContain(contributors);
 
     const changelog = git(repo, 'show', 'HEAD:CHANGELOG.md');
-    expect(changelog).toContain('plug a leak');
+    expect(changelog).toContain('- **app,lib**: plug a leak');
     expect(changelog).not.toContain('thank you');
     expect(changelog).not.toContain('@outsider');
+    expect(git(repo, 'show', 'HEAD:packages/lib/CHANGELOG.md')).toContain('- **app**: plug a leak');
   });
 });
