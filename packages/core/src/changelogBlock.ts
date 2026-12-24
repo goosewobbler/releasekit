@@ -99,6 +99,7 @@ export interface BundledPackage<T> {
 
 interface BundledEntry extends SharedEntry {
   description: string;
+  primaries?: readonly string[];
   synthetic?: boolean;
 }
 
@@ -110,10 +111,15 @@ interface Release<T> {
 
 export function shownBundledEntries<T extends BundledEntry>(
   release: { version: string; entries: readonly T[] },
-  primary: { entries: readonly Change[]; projectWide: readonly Change[] },
+  primary: { packageName: string; entries: readonly Change[]; projectWide: readonly Change[] },
 ): T[] {
   return unlistedEntries(
-    release.entries.filter((e) => !e.synthetic && e.description !== `Update version to ${release.version}`),
+    release.entries.filter(
+      (e) =>
+        !e.synthetic &&
+        e.description !== `Update version to ${release.version}` &&
+        (!e.primaries || e.primaries.includes(primary.packageName)),
+    ),
     [...primary.entries, ...primary.projectWide],
   );
 }
@@ -137,7 +143,7 @@ function foldPrereleases<T>(
 function resolveBundled<T extends BundledEntry>(
   bundled: readonly VersionBundledPackage[] | undefined,
   releases: readonly Release<T>[],
-  primary: { version: string; entries: readonly Change[]; projectWide: readonly Change[] },
+  primary: { packageName: string; version: string; entries: readonly Change[]; projectWide: readonly Change[] },
 ): BundledPackage<T>[] {
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
     const shown = versions.map((version) => {

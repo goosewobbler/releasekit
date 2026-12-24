@@ -17,6 +17,11 @@ export interface VersionChangelogEntry {
    * absent in older manifests.
    */
   packageScope?: string;
+  /**
+   * The only primaries whose notes bundle the entry: those its commit's scope names, and the package's own. Absent when
+   * the scope limits nothing, and in older manifests.
+   */
+  primaries?: string[];
   originalType?: string;
   breaking?: boolean;
   /**

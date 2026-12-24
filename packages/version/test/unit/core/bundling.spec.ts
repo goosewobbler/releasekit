@@ -134,6 +134,21 @@ describe('recordBundledReleases', () => {
     });
   });
 
+  it("should leave a dependency's release out of the primaries its commits' scopes don't name", async () => {
+    vi.mocked(commitParser.readCommitRange).mockImplementation(async (_dir, range) =>
+      rangeOf([{ type: 'fix', description: `commits in ${range}`, scope: 'cli' }]),
+    );
+    changelog('app', 'c3', '1.2.0');
+    changelog('cli', 'c1', '1.0.1');
+
+    await bundle();
+
+    expect(Object.fromEntries(getJsonData().changelogs.map((c) => [c.packageName, c.bundled]))).toEqual({
+      app: undefined,
+      cli: [{ packageName: 'lib', versions: ['1.0.1', '1.0.2'] }],
+    });
+  });
+
   it('should bundle nothing in a sync release', async () => {
     setVersioningStrategy('sync');
     changelog('app', 'c3', '1.2.0');

@@ -116,6 +116,8 @@ A stable release's notes list a package's prereleases under the stable version t
 
 Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. The LLM `enhance` task rewrites the entries, but `categorize` doesn't regroup them. When the run also writes the package's own release notes, the section uses their wording. A section leaves out entries the primary already lists, as its own or under Project-wide changes, and a version left with no entries isn't bundled. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
 
+When a commit's scope names a primary, or a package in its group, the other primaries' notes leave the entry out: `fix(cli): …` in `utils` appears in the `cli` notes and not in the `api` ones. An entry stays in every primary's notes when it has no scope, or when its scope names only shared packages, only primaries that don't bundle the package, or something ReleaseKit can't place. A group-mate's entries always stay in its own primary's notes. Map short scopes to packages with [`version.commitScopes`](../../../docs/configuration.md#version).
+
 Scope labels are shortened as in [per-package changelogs](#per-package-changelogs).
 
 ---

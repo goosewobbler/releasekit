@@ -18,7 +18,7 @@ import type { Config, CurrentVersion } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
 import { setBundled } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
-import { resolveGroups } from './groupResolution.js';
+import { type GroupResolution, resolveGroups } from './groupResolution.js';
 import type { EntryLabeller } from './packageScope.js';
 import type { Workspace } from './workspace.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
@@ -28,12 +28,13 @@ function isPlaceholder(entry: VersionChangelogEntry, version: string): boolean {
 }
 
 /** Group-mates, then internal dependencies transitively, without following into another primary. */
-function bundledPackageNames(
+export function bundledPackageNames(
   primary: string,
   graph: WorkspaceDependencyGraph,
-  groupMates: string[],
+  groups: GroupResolution,
   isPrimary: (name: string) => boolean,
 ): string[] {
+  const groupMates = groups.groupOf(primary)?.members.map((p) => p.packageJson.name) ?? [];
   const names = new Set(groupMates.filter((name) => name !== primary && !isPrimary(name)));
   const seen = new Set([primary]);
   const visit = (name: string) => {
@@ -185,13 +186,13 @@ export async function recordBundledReleases(
   };
 
   for (const { primary, since } of primaries) {
-    const groupMates = groups.groupOf(primary.packageName)?.members.map((p) => p.packageJson.name) ?? [];
     const primaryNotes = {
+      packageName: primary.packageName,
       entries: primary.entries,
       projectWide: sharedPackageEntriesOf(primary, output.sharedEntries ?? []),
     };
     const bundled: VersionBundledPackage[] = [];
-    for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
+    for (const name of bundledPackageNames(primary.packageName, graph, groups, isPrimary)) {
       const includes = (
         release: { version: string; entries: readonly VersionChangelogEntry[] },
         earlier: readonly string[],
