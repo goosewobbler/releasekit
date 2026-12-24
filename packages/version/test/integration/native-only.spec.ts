@@ -2,6 +2,7 @@
  * Runs the built CLI against temp git repos with no package.json, configured with the Rust and Dart quickstarts.
  * Requires `pnpm build` in @releasekit/version first.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -118,6 +119,48 @@ describe('Rust-only repo', () => {
 
     expect(result.status).toBe(2);
     expect(JSON.parse(result.stdout).errors).toEqual([expect.objectContaining({ code: 'PACKAGES_NOT_FOUND' })]);
+  });
+});
+
+describe('Repository URL', () => {
+  const crate = '[package]\nname = "solo"\nversion = "1.0.0"\n';
+
+  function repoUrls(): Array<string | null> {
+    write('releasekit.config.json', JSON.stringify({ version: { cargo: { enabled: true }, pub: { enabled: true } } }));
+    initGitRepo(tempDir);
+    execFileSync('git', ['remote', 'add', 'origin', 'https://x-access-token:secret@github.com/org/remote.git'], {
+      cwd: tempDir,
+    });
+    createConventionalCommit(tempDir, 'fix', 'fix bug');
+    return runVersionJson(tempDir).changelogs.map((c) => c.repoUrl);
+  }
+
+  it("should come from a crate's Cargo.toml", () => {
+    write('Cargo.toml', `${crate}repository = "https://github.com/org/crate"\n`);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/crate']);
+  });
+
+  it('should come from the workspace manifest a crate inherits it from', () => {
+    write(
+      'Cargo.toml',
+      '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nrepository = "https://github.com/org/ws"\n',
+    );
+    write('crates/solo/Cargo.toml', `${crate}repository.workspace = true\n`);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/ws']);
+  });
+
+  it("should come from a Dart package's pubspec.yaml", () => {
+    write('pubspec.yaml', 'name: solo_dart\nversion: 1.2.0\nrepository: https://github.com/org/dart\n');
+
+    expect(repoUrls()).toEqual(['https://github.com/org/dart']);
+  });
+
+  it('should fall back to the origin remote, without its credentials', () => {
+    write('Cargo.toml', crate);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/remote']);
   });
 });
 

@@ -4,6 +4,7 @@ export {
   type CargoLockUpdate,
   findCargoLockfile,
   findCargoPathDependencies,
+  findCargoWorkspaceRoot,
   listCargoManifests,
   planCargoLockUpdates,
 } from './cargo.js';

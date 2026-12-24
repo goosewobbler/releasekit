@@ -33,7 +33,7 @@ function isExcluded(workspace: CargoWorkspace, rootDir: string, manifestPath: st
 }
 
 /** Mirrors cargo's workspace-root rule. */
-function findCargoWorkspaceRoot(crateDir: string, read: ReadManifest = readManifest): string {
+export function findCargoWorkspaceRoot(crateDir: string, read: ReadManifest = readManifest): string {
   const manifestPath = path.join(path.resolve(crateDir), 'Cargo.toml');
   const manifest = read(manifestPath);
   const pointer = asTable(manifest?.package).workspace;
