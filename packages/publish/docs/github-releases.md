@@ -1,6 +1,6 @@
 # GitHub Releases
 
-`@releasekit/publish` creates a GitHub Release for each published package. This guide covers configuration options and how to use LLM-generated prose as the release body.
+`@releasekit/publish` creates a GitHub Release for each tag it pushes, so nothing is created with `git.push: false` or `--skip-git`. A release that fails to create only warns, since the packages are already published. This guide covers configuration options and how to use LLM-generated prose as the release body.
 
 ## Enabling GitHub Releases
 
@@ -34,11 +34,13 @@ Controls what appears in the GitHub Release description.
 
 | Value | Behaviour |
 |-------|-----------|
-| `"auto"` (default) | Use LLM release notes if available, otherwise changelog entries, otherwise GitHub auto-generated notes |
-| `"releaseNotes"` | Use LLM-generated prose release notes (requires `notes.releaseNotes.llm.tasks.releaseNotes: true`) |
+| `"auto"` (default) | Use release notes if [`notes.releaseNotes`](../../../docs/configuration.md#notesreleasenotes) is on, otherwise changelog entries, otherwise GitHub auto-generated notes |
+| `"releaseNotes"` | Use release notes, otherwise GitHub auto-generated notes |
 | `"changelog"` | Use the formatted changelog entries for this version |
 | `"generated"` | GitHub's auto-generated release notes (from merged PRs and commits) |
 | `"none"` | No release body |
+
+Release notes reach this step only through `releasekit release` or a standing PR. The standalone `releasekit-publish` doesn't receive them.
 
 ```json
 {
@@ -165,7 +167,7 @@ The default produces titles like `@releasekit/version: v1.0.0`. Tags without a p
 
 ## Per-Package Releases
 
-In a monorepo, a separate GitHub Release is created for each published package by default.
+Every tag gets its own GitHub Release by default, so with `version.packageSpecificTags` each package has one.
 
 ```json
 {
@@ -177,7 +179,7 @@ In a monorepo, a separate GitHub Release is created for each published package b
 }
 ```
 
-Set `"perPackage": false` to create a single release for the entire repo.
+Set `"perPackage": false` to create a release for the first tag only. When there are several tags, its body can't fall back to the changelog, which covers one package.
 
 ---
 
@@ -201,22 +203,6 @@ Tags are still created for skipped packages — this is required so that changel
 
 ---
 
-## Full Configuration Reference
+## Configuration Reference
 
-```json
-{
-  "publish": {
-    "githubRelease": {
-      "enabled": true,
-      "draft": true,
-      "prerelease": "auto",
-      "perPackage": true,
-      "body": "auto",
-      "titleTemplate": "${packageName}: ${version}",
-      "skipPackages": []
-    }
-  }
-}
-```
-
-See the [@releasekit/publish README](../README.md) for all options.
+Every key and its default is under [`publish.githubRelease`](../../../docs/configuration.md#publishgithubrelease).

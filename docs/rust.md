@@ -15,8 +15,8 @@ See [configuration.md](./configuration.md) for the full config reference.
 - Publishing to crates.io with `cargo publish`
 - Workspace dependency ordering via topological sort (Kahn's algorithm) so path-dependent crates are published in the correct sequence
 - Idempotent publish: crates already present on crates.io are silently skipped both before publish (via the crates.io API) and after (via error pattern matching, to handle sparse index lag)
-- Pre-publish verification: polls crates.io after each publish to confirm the version is visible
-- `--allow-dirty` automatically passed when the git working directory has uncommitted changes (expected after a version bump commit)
+- Post-publish verification: polls crates.io until the new version is visible, and warns if it never is
+- `--allow-dirty` automatically passed when the git working directory has uncommitted changes
 - Optional `cargo clean` before publish (`publish.cargo.clean`)
 - Explicit publish order override (`publish.cargo.publishOrder`) when the automatic sort is insufficient
 
@@ -116,7 +116,7 @@ releasekit checks for this environment variable at the start of the cargo publis
 
 ## Publish ordering
 
-When publishing a Cargo workspace, crates that are path dependencies of other crates must be published first. releasekit resolves this automatically using a topological sort (Kahn's algorithm) over the path dependency graph.
+When publishing a Cargo workspace, crates that are path dependencies of other crates must be published first. releasekit sorts them by path dependency.
 
 Only `[dependencies]` and `[build-dependencies]` entries with a `path` key are used for ordering, including `[target.*]` tables and `workspace = true` entries whose `[workspace.dependencies]` entry has a `path`. Dev-dependencies aren't, since a crate often dev-depends on its own dependent. Registry dependencies (version strings or `{ version = "..." }`) and git dependencies are not included in the graph — those are already available on crates.io before the release starts.
 
@@ -136,39 +136,25 @@ Only `[dependencies]` and `[build-dependencies]` entries with a `path` key are u
 }
 ```
 
-Setting `publishOrder` turns off the automatic sort, so list every crate in a path dependency, dependencies first.
+Setting `publishOrder` turns off the automatic sort, so list every crate in a path dependency, dependencies first. Crates you leave out publish last, in the order they were found.
 
 ---
 
 ## GitHub Actions workflow
 
-A minimal release workflow for a Rust-only repository. It releases on every push to `main`, which needs `"ci": { "releaseTrigger": "commit" }` in `releasekit.config.json`:
+Pass the token to a release job that uses the [ReleaseKit action](./action.md):
 
 ```yaml
-name: Release
+- uses: dtolnay/rust-toolchain@stable
 
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: dtolnay/rust-toolchain@stable
-
-      # No pnpm/Node setup needed: the action sets up its own.
-      - name: Run releasekit
-        uses: goosewobbler/releasekit@v0
-        with:
-          mode: release
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+- uses: goosewobbler/releasekit@v0
+  with:
+    mode: release
+  env:
+    CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 ```
+
+[`examples/ci/monorepo-rust`](../examples/ci/monorepo-rust) is a complete workflow that installs the CLI instead.
 
 ---
 
@@ -187,13 +173,13 @@ releasekit edits each lock's text the way cargo would, and fails the version ste
 
 `cargo publish` runs a pre-publish verification step that builds the crate from the packaged tarball. This can fail in some environments (missing system libraries, conflicting feature flags, etc.). As a workaround, set `publish.cargo.noVerify: true` to pass `--no-verify` — but note that this skips all pre-publish checks, so it is best treated as a temporary measure rather than a permanent setting.
 
-**Dirty working directory after version bump**
+**Dirty working directory**
 
-This is expected behaviour. releasekit bumps the version in `Cargo.toml`, commits the change, and then runs the publish stage. At publish time the release commit exists but the working directory may still be considered dirty by cargo (the index has not been updated). releasekit detects this via `git status --porcelain` and automatically appends `--allow-dirty` to the publish command.
+cargo refuses to publish with uncommitted changes, which build steps often leave. releasekit passes `--allow-dirty` when `git status --porcelain` reports any, so check that a build step doesn't leave files in a crate that you don't want published.
 
 **`cargo: command not found`**
 
-The Rust toolchain is not pre-installed on GitHub-hosted runners. Add the `dtolnay/rust-toolchain@stable` step before releasekit runs (see the workflow example above). For more control over the toolchain version, use the `toolchain` input:
+A self-hosted runner or a container job may not have Rust installed. Add the `dtolnay/rust-toolchain@stable` step before releasekit runs (see the workflow example above). For more control over the toolchain version, use the `toolchain` input:
 
 ```yaml
 - uses: dtolnay/rust-toolchain@stable
@@ -201,17 +187,16 @@ The Rust toolchain is not pre-installed on GitHub-hosted runners. Add the `dtoln
     toolchain: '1.78'
 ```
 
-**Publish verification timeout**
+**Publish verification takes hours**
 
-crates.io index propagation can take several minutes. If `publish.verify.cargo` polls are exhausted before the version appears, increase `maxAttempts` or `initialDelay`:
+A crate that never becomes visible holds the job for about four hours with the defaults: 10 checks, waiting 30 seconds after the first and twice as long after each. Verification only warns, so lower the values to give up sooner:
 
 ```json
 {
   "publish": {
     "verify": {
       "cargo": {
-        "maxAttempts": 15,
-        "initialDelay": 60000
+        "maxAttempts": 5
       }
     }
   }

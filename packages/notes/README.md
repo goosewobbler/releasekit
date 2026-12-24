@@ -13,7 +13,7 @@ Generates CHANGELOG.md and release notes from `@releasekit/version` output, with
 
 ## Features
 
-- 📝 **Conventional changelog** — Keep a Changelog, Angular, or custom format
+- 📝 **Conventional changelog** — Keep a Changelog, or your own template
 - 🤖 **LLM-enhanced release notes** — enhance descriptions, summarize, categorize, or generate prose; `CHANGELOG.md` stays commit-derived
 - 🎨 **Flexible templating** — Liquid, Handlebars, or EJS; single-file or composable layout
 - 📦 **Monorepo support** — root aggregation, per-package changelogs, or both
@@ -47,13 +47,13 @@ releasekit-version --json | releasekit-notes
 releasekit-notes --input version-data.json
 
 # Preview without writing
-releasekit-notes --dry-run
+releasekit-notes --input version-data.json --dry-run
 
 # With LLM-enhanced release notes
 releasekit-notes --input version-data.json \
   --release-notes-dir release-notes \
   --llm-provider openai \
-  --llm-model gpt-4o-mini \
+  --llm-model <your-model> \
   --llm-tasks enhance,summarize
 ```
 
@@ -80,7 +80,7 @@ All options live under the `notes` key in `releasekit.config.json`:
     "releaseNotes": {
       "llm": {
         "provider": "openai",
-        "model": "gpt-4o-mini",
+        "model": "<your-model>",
         "tasks": {
           "enhance": true,
           "summarize": true
@@ -125,29 +125,21 @@ LLM configuration lives under `notes.releaseNotes.llm`:
 |----------|-----|------|
 | OpenAI | `openai` | `OPENAI_API_KEY` or `releasekit-notes auth openai` |
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` or `releasekit-notes auth anthropic` |
-| Ollama | `ollama` | None (local) |
-| OpenAI-compatible | `openai-compatible` | Varies — set `baseURL` and `apiKey` |
+| Ollama | `ollama` | None locally; `OLLAMA_API_KEY` for Ollama Cloud |
+| OpenAI-compatible | `openai-compatible` | `OPENAI_API_KEY`, `releasekit-notes auth openai-compatible` or `apiKey` |
 
 ### LLM Tasks
 
 | Task | What it does |
 |------|-------------|
 | `enhance` | Rewrites each entry description in the release notes to be clearer |
-| `summarize` | Generates a one-paragraph summary of the release |
+| `summarize` | Generates a 2–3 sentence summary, printed above the entries |
 | `categorize` | Groups entries into semantic categories (default set: New, Changed, Fixed, Developer); breaking entries lead under Breaking |
 | `releaseNotes` | Generates full prose release notes (use as GitHub release body) |
 
 ## Templates
 
-### Built-in Templates
-
-| Name | Engine | Description |
-|------|--------|-------------|
-| `keep-a-changelog` | Liquid | [Keep a Changelog](https://keepachangelog.com) format (default) |
-| `angular` | Handlebars | Angular-style changelog |
-| `github-release` | EJS | GitHub release notes format |
-
-### Custom Templates
+Without a template, the built-in renderer writes [Keep a Changelog](https://keepachangelog.com) sections.
 
 ```bash
 # Single file

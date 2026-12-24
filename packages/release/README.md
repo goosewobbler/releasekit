@@ -14,7 +14,7 @@
 - **Single command** — runs version, notes, and publish as one pipeline
 - **Programmatic orchestration** — calls each tool's API directly, no subprocesses
 - **CI-friendly** — exits cleanly (code 0) when there are no releasable changes
-- **Skippable steps** — skip notes, publish, git, or GitHub releases independently
+- **Skippable steps** — skip notes, publish, git, or GitHub releases. Skipping git skips GitHub releases too
 - **Dry-run mode** — preview the full pipeline without side effects
 - **JSON output** — structured results for scripting and CI integration
 - **Monorepo support** — target specific packages or version all in sync
@@ -57,7 +57,7 @@ The release command runs three steps in order:
 
 1. **Version** — analyse conventional commits and calculate the next semver bump
 2. **Notes** — generate changelog from the version output *(skippable)*
-3. **Publish** — git commit/tag, npm/cargo publish, GitHub release *(skippable)*
+3. **Publish** — git commit/tag, npm, crates.io and pub.dev publish, GitHub release *(skippable)*
 
 If no releasable changes are found after step 1, the command exits with code 0 and skips the remaining steps.
 
@@ -159,6 +159,7 @@ if (result) {
 const gateResult = await runGate({
   projectDir: process.cwd(),
   json: true,
+  notify: false, // don't comment on the PR
 });
 
 console.log(`Should release: ${gateResult.shouldRelease}`);

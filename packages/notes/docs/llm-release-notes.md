@@ -1,6 +1,6 @@
 # LLM-Enhanced Release Notes
 
-The LLM pipeline transforms raw conventional commit entries into polished, user-readable release notes. It can rewrite entry descriptions for clarity, group them into semantic categories, generate scannable `leadIn` phrases for notable features, automatically route breaking changes, and produce full prose release notes suitable for a GitHub release body. See [LLM providers](./llm-providers.md) for provider setup and authentication.
+The LLM pipeline transforms raw conventional commit entries into polished, user-readable release notes. It can rewrite entry descriptions for clarity, group them into semantic categories, generate scannable `leadIn` phrases for notable features, and produce full prose release notes suitable for a GitHub release body. See [LLM providers](./llm-providers.md) for provider setup and authentication.
 
 ---
 
@@ -28,19 +28,19 @@ Add an `llm` block under `notes.releaseNotes` in `releasekit.config.json`:
 
 ## What the LLM changes
 
-Without LLM, the built-in renderer groups entries by their conventional commit type:
+Without LLM, the built-in renderer groups entries by their conventional commit type, breaking changes first:
 
 ```markdown
 ## [2.0.0] - 2026-01-15
 
-### Changed
+### Breaking
 
 - rename connect() to initialize() across public API
 
 ### Added
 
-- add triggerDeeplink() for deep link testing
-- add mock IPC handler support
+- **ipc**: add triggerDeeplink() for deep link testing
+- **ipc**: add mock IPC handler support
 
 ### Fixed
 
@@ -66,7 +66,7 @@ With `enhance + categorize` enabled, the same commits produce:
 - Resolve memory leak in renderer process
 ```
 
-The LLM rewrites descriptions, groups by user intent instead of commit type, generates scannable `leadIn` phrases for notable entries, and routes breaking changes to a dedicated section.
+The LLM rewrites descriptions, groups by user intent instead of commit type, and generates scannable `leadIn` phrases for notable entries.
 
 This applies to release notes only: GitHub release bodies, per-version notes files and the standing PR's notes region. `CHANGELOG.md` always keeps the commit-type form.
 
@@ -81,11 +81,11 @@ Four tasks are available. Any combination can be enabled simultaneously.
 | `enhance` | Rewrites entry descriptions to be clear and user-facing | `entries[].description` (replaced in-place) |
 | `categorize` | Groups entries into semantic categories | `sections` in template context |
 | `summarize` | Generates a 2–3 sentence release summary | `enhanced.summary` in template context |
-| `releaseNotes` | Writes full prose markdown release notes | `enhanced.releaseNotes` / pipeline result |
+| `releaseNotes` | Writes full prose markdown release notes | GitHub release body, and `enhanced.releaseNotes` in template context |
 
 **Recommended starting point:** Enable `enhance` and `categorize` together. This is the most impactful combination - rewriting and grouping both happen in a single LLM call, and it also unlocks `leadIn` phrases in the built-in renderer. Add `summarize` or `releaseNotes` when you want prose output for GitHub releases.
 
-> **Efficiency tip:** When both `enhance` and `categorize` are enabled, the pipeline makes a **single combined LLM call** (`enhanceAndCategorize`) instead of two sequential calls. This combined path also produces `leadIn` phrases and scope assignments, which are not available when running `enhance` alone.
+> **Efficiency tip:** When both `enhance` and `categorize` are enabled, the pipeline makes a **single combined LLM call** (`enhanceAndCategorize`) instead of two sequential calls. It sends entries in batches of 30 and also produces `leadIn` phrases, which neither task gives alone.
 
 ---
 
@@ -96,7 +96,7 @@ Rewrites each entry description to be clear, concise, and user-focused.
 **Input:** `"fix: npe in auth middleware when token is null"`
 **Output:** `"Fix crash during authentication when no token is provided"`
 
-Entries are processed in parallel. Control the batch size with `concurrency` (default: `5`):
+Each entry is its own request. `concurrency` (default: `5`) sets how many run at once, and also how many packages are processed at once, so a monorepo can reach `concurrency` × `concurrency` requests. Lower it if your provider rate-limits you:
 
 ```json
 { "concurrency": 3 }
@@ -104,7 +104,7 @@ Entries are processed in parallel. Control the batch size with `concurrency` (de
 
 It also rewrites [bundled release notes](./monorepo.md#bundled-release-notes), which stay grouped by type even with `categorize` on.
 
-> **Note:** Running `enhance` alone rewrites descriptions only. `leadIn` phrases and scope assignments need `categorize` too - see [Combined enhance + categorize](#combined-enhance--categorize).
+> **Note:** Running `enhance` alone rewrites descriptions only. Scope assignments come from `categorize`, and `leadIn` phrases need both - see [Combined enhance + categorize](#combined-enhance--categorize).
 
 ---
 
@@ -123,7 +123,7 @@ When `categories` is not configured, the following defaults are used:
 | `Fixed` | Bug fixes |
 | `Developer` | Internal changes: CI, tooling, dependencies, refactoring |
 
-The LLM is constrained to these exact names. If the model returns an invalid category, the pipeline sends a follow-up message pointing out the error and asking it to revise — this is called a corrective retry. If all retries are exhausted, all entries are placed in a single `"General"` fallback category.
+The LLM is constrained to these exact names. If the model returns an invalid category, the pipeline sends a follow-up message pointing out the error and asking it to revise — this is called a corrective retry. If every attempt fails, the entries in that request go under `"General"`: a batch of up to 30 in the combined call, or the whole version with `categorize` alone.
 
 ### Custom categories
 
@@ -164,7 +164,7 @@ Control the render order with `categoryOrder`. Categories not in the list appear
 
 ## Task: `summarize`
 
-Generates a 2–3 sentence summary of the entire release. The result is available as `enhanced.summary` in the template context.
+Generates a 2–3 sentence summary of the entire release. The result is available as `enhanced.summary` in the template context. The built-in renderer prints it above the entries, unless `releaseNotes` prose replaces them.
 
 ```json
 { "tasks": { "summarize": true } }
@@ -174,13 +174,13 @@ Generates a 2–3 sentence summary of the entire release. The result is availabl
 
 ## Task: `releaseNotes`
 
-Generates complete prose markdown release notes for the version — suitable for a GitHub release body. The result is available as `enhanced.releaseNotes` in the pipeline result, and is used automatically when `publish.githubRelease.body` is set to `"releaseNotes"`.
+Generates complete prose markdown release notes for the version — suitable for a GitHub release body. It becomes the GitHub release body unless `publish.githubRelease.body` is `"changelog"`, `"generated"` or `"none"`.
 
 ```json
 { "tasks": { "releaseNotes": true } }
 ```
 
-No `mode` or `file` is required for this task — the generated text is passed through the pipeline even without file output.
+No `file` is needed for this task: the text reaches the GitHub release without it.
 
 ---
 
@@ -258,7 +258,7 @@ Controls how the LLM assigns scopes to entries.
 }
 ```
 
-Invalid scopes trigger a corrective retry — the LLM is told which scopes are valid and asked to revise its response. After all retry attempts are exhausted, the invalid scope is cleared rather than causing a failure.
+A scope that isn't allowed doesn't trigger another request. `rules.invalidScopeAction` decides what happens to it: `"remove"` (the default) clears it, `"keep"` leaves it, and `"fallback"` replaces it with `rules.fallbackScope`.
 
 ---
 
@@ -266,7 +266,7 @@ Invalid scopes trigger a corrective retry — the LLM is told which scopes are v
 
 When `context.pullRequests` is `true` (the default), the pipeline fetches the body of each entry's own pull request (the `(#N)` on a squash-merge subject) and includes it in the LLM prompt. This gives the LLM additional context — PR descriptions, linked issues, migration notes — for writing accurate enhanced entries.
 
-Requires `GITHUB_TOKEN` or `GH_TOKEN`. If no token is available, PR fetching is silently skipped and a warning is logged.
+Requires `GITHUB_TOKEN` or `GH_TOKEN`. Without a token, a warning is logged and the entries go to the LLM without their PR bodies.
 
 Set to `false` to disable:
 
@@ -278,19 +278,19 @@ Set to `false` to disable:
 
 ## Few-shot examples (`examples`)
 
-The pipeline fetches up to `examples` (default: `3`) past GitHub releases and includes them in the LLM prompt as style references. The LLM uses the format and tone of prior releases to make new output consistent with your project's history.
+The pipeline fetches up to `examples` (default: `3`) past GitHub releases and includes them as style references in the combined enhance and categorize prompt and the `releaseNotes` prompt. The LLM uses the format and tone of prior releases to make new output consistent with your project's history.
 
 ```json
 { "examples": 5 }
 ```
 
-Allowable range: `0`–`5`. Set to `0` to disable. Requires `GITHUB_TOKEN` or `GH_TOKEN` and a valid `repoUrl` in the input. Fetching is skipped silently if neither is available.
+Allowable range: `0`–`5`. Set to `0` to disable. Requires `GITHUB_TOKEN` or `GH_TOKEN` and a valid `repoUrl` in the input. Without either, no examples are used.
 
 ---
 
 ## Writing style (`style`)
 
-The `style` string is appended to every LLM prompt as a style instruction. Default:
+The `style` string is the style instruction for `enhance`, alone or combined with `categorize`. To steer the other tasks, use [`prompts.instructions`](#prompt-customisation). Default:
 
 ```
 Write in past tense ("Added feature", not "Add feature"). Be concise and user-focused. Lead with the impact, not the implementation detail.
@@ -348,7 +348,7 @@ Links are de-duplicated by URL. Explicit `items` take precedence over discovered
 
 ## Prompt customisation
 
-Override the built-in prompt instructions for any task using `prompts.instructions`. The string is appended to the relevant system prompt.
+Add to the built-in prompt for any task with `prompts.instructions`. The string is appended to that task's system prompt.
 
 ```json
 {
@@ -372,16 +372,16 @@ Key clarification: `enhanceAndCategorize` applies when **both** `enhance: true` 
 
 ## Error handling and fallback
 
-The LLM pipeline is designed to be non-blocking. All failures are handled gracefully:
+A failed LLM step warns and never stops the release, except a missing `llm.model`, which fails the run before it writes anything. Rate limits, timeouts, server and network errors are retried (`llm.retry`, 3 attempts by default); other errors, such as a rejected key, aren't:
 
 | Failure | Behaviour |
 |---------|-----------|
-| Provider unreachable, auth error, or unexpected exception | Warning logged; pipeline falls back to non-LLM rendering (type-based grouping) |
-| Categorisation fails after all corrective retries | All entries placed in a single `"General"` category |
-| Individual `enhance` entry fails | Original entry description preserved for that entry |
-| Scope validation fails after all retries | Invalid scope cleared; entry rendered without scope |
+| Provider can't be set up, such as a missing API key | No LLM task runs; entries are grouped by commit type |
+| `categorize` request fails, or its replies don't validate | The request's entries go under `"General"`, unrewritten in the combined call |
+| `enhance` request fails for an entry | That entry keeps its original description |
+| `summarize` or `releaseNotes` request fails | The text is left out; the other tasks' results are kept |
 
-Set `RELEASEKIT_DEBUG=1` for verbose LLM request/response logging.
+Set `RELEASEKIT_DEBUG=1` to print each request's messages. They include PR bodies, so don't leave it on in public CI logs. `--dry-run` still calls the LLM.
 
 ---
 

@@ -8,8 +8,8 @@
 |---|---|---|
 | `openai` | OpenAI (GPT models) | `OPENAI_API_KEY` |
 | `anthropic` | Anthropic (Claude models) | `ANTHROPIC_API_KEY` |
-| `ollama` | Ollama (local models) | None |
-| `openai-compatible` | Any OpenAI-compatible endpoint | Varies |
+| `ollama` | Ollama, local or Cloud | None locally; `OLLAMA_API_KEY` for Cloud |
+| `openai-compatible` | Any OpenAI-compatible endpoint | `OPENAI_API_KEY`, if the endpoint needs a key |
 
 ---
 
@@ -26,7 +26,7 @@ releasekit-notes auth anthropic
 releasekit-notes auth openai --key sk-...
 ```
 
-Alternatively, set the provider's environment variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.). Environment variables take precedence over stored keys.
+In CI, set the provider's environment variable instead. ReleaseKit uses `llm.apiKey` from the config, then a stored key, then the environment variable. In the config, write `"{env:NAME}"` rather than the key itself.
 
 ---
 
@@ -74,9 +74,9 @@ Set `ANTHROPIC_API_KEY` or run `releasekit-notes auth anthropic`.
 
 See the [Anthropic models documentation](https://docs.anthropic.com/en/docs/about-claude/models) for current model IDs.
 
-### Ollama (local)
+### Ollama
 
-Ollama runs entirely on your machine — no API key required.
+A local Ollama needs no API key.
 
 ```bash
 # Pull a model first
@@ -97,7 +97,7 @@ ollama pull llama3.2
 }
 ```
 
-Ollama defaults to `http://localhost:11434`. Override with `baseURL` if needed. See the [Ollama model library](https://ollama.com/library) for available models.
+The default server is `http://localhost:11434`. Set `baseURL` or `OLLAMA_BASE_URL` for another one, and `OLLAMA_API_KEY` if it needs a key, as Ollama Cloud (`https://ollama.com`) does. See the [Ollama model library](https://ollama.com/library) for available models.
 
 ### OpenAI-Compatible Endpoint
 
@@ -118,7 +118,7 @@ For self-hosted or third-party OpenAI-compatible APIs (LM Studio, vLLM, Azure Op
 }
 ```
 
-Set `baseURL` to the endpoint's base path and `model` to the model ID accepted by that endpoint. If authentication is required, set `apiKey` in the config or store it with `releasekit-notes auth openai-compatible`.
+Set `baseURL` to the endpoint's base path and `model` to the model ID accepted by that endpoint. If the endpoint needs a key, set `OPENAI_API_KEY`, store one with `releasekit-notes auth openai-compatible`, or set `"apiKey": "{env:MY_KEY}"`.
 
 ---
 
@@ -147,7 +147,7 @@ When `enhance` and `categorize` are both enabled, the pipeline runs a single com
 
 ### `summarize`
 
-Generates a one-paragraph summary of the entire release, added to the template context as `enhanced.summary`.
+Generates a 2–3 sentence summary of the entire release, added to the template context as `enhanced.summary`. The built-in renderer prints it above the entries, unless `releaseNotes` prose replaces them.
 
 ```json
 { "tasks": { "summarize": true } }
@@ -191,13 +191,13 @@ Control the render order of categories with `categoryOrder`. The `Breaking` cate
 
 ### `releaseNotes`
 
-Generates complete prose release notes for the version — suitable for a GitHub release body. Available in the pipeline result as `releaseNotes` and used automatically when `publish.githubRelease.body` is set to `"releaseNotes"`.
+Generates complete prose release notes for the version — suitable for a GitHub release body. It becomes the GitHub release body unless `publish.githubRelease.body` is `"changelog"`, `"generated"` or `"none"`.
 
 ```json
 { "tasks": { "releaseNotes": true } }
 ```
 
-You do not need `mode` or `file` configured for this task — the generated text is passed through the pipeline even without file output.
+You don't need `file` configured for this task: the text reaches the GitHub release without it.
 
 ### Links section
 
@@ -261,6 +261,6 @@ releasekit-notes \
   --input version-output.json \
   --release-notes-dir release-notes \
   --llm-provider anthropic \
-  --llm-model claude-haiku-4-5 \
+  --llm-model <your-model> \
   --llm-tasks enhance,release-notes
 ```
