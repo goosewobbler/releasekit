@@ -3617,8 +3617,9 @@ describe('runStandingPRUpdate', () => {
       const result = await run({ reconcile: true });
 
       expect(result.action).toBe('created');
-      expect(forge.createdPullRequests[0]?.title).toBe('chore: release preparation');
-      expect(fakeGit.committed.at(-1)).toMatchObject({ message: 'chore: release preparation', allowEmpty: true });
+      const title = 'chore: release (2 prereleases ready to graduate)';
+      expect(forge.createdPullRequests[0]?.title).toBe(title);
+      expect(fakeGit.committed.at(-1)).toMatchObject({ message: title, allowEmpty: true });
       expect(body()).toContain('Tick a package to graduate it to stable');
       expect(body()).toContain('- [ ] `c` graduate to stable → 2.1.0 <!-- rk-grad:c -->');
       expect(body()).toContain('- [ ] `d` graduate to stable → 0.4.0 <!-- rk-grad:d -->');
@@ -3938,6 +3939,7 @@ describe('runStandingPRUpdate', () => {
 
         expect(result.action).toBe('created');
         expect(writeCall().stable).toBeUndefined();
+        expect(forge.createdPullRequests[0]?.title).toBe('chore: release (v1.1.0 ready to graduate)');
         expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
         expect(body()).not.toContain('Merging this PR will publish');
         expect(forge.commitStatuses.at(-1)?.state).toBe('pending');

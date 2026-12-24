@@ -454,7 +454,7 @@ The `standing-pr update` workflow **preserves maintainer-added labels across run
 - Once the package has queued changes it's a prerelease row again, and a tick given before they arrived lapses. To graduate it with the changes, tick its nested toggle (needs `channelToggle`) or add `graduate:<package>`. If the changes need a bigger bump than the line's base (a breaking change on `1.1.0-next.N`), the status check holds the PR and names the package.
 - A sync release on a prerelease line gets one **graduate to stable** checkbox under the release version instead: on its own when nothing is queued, and with `channelToggle` when changes are queued.
 - Graduation rows don't count toward `minPackages`: below it, the PR offers only them and holds the queued changes back.
-- A PR showing only unticked graduation rows hasn't started its `minAge` wait. It starts when a row is ticked or changes arrive.
+- A PR showing only unticked graduation rows says so in its title, such as `chore: release (2 prereleases ready to graduate)`, and hasn't started its `minAge` wait. The usual title and the wait start when a row is ticked or changes arrive.
 
 **Private packages are never released.** Packages marked `"private": true` — test apps, examples, internal fixtures — are excluded from the release set automatically: they never appear in the selection checklist or the changelog, and need no `version.skip` entry. (Cargo `publish = false` and pub `publish_to: none` are skipped the same way.) Set [`version.includePrivate`](../../../docs/configuration.md#version) to `true` only if you deliberately version a private package for internal tracking.
 
