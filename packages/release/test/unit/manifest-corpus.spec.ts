@@ -6,7 +6,7 @@ import { parseManifest } from '../../src/standing-pr/standing-pr.js';
 
 const FIXTURES = join(import.meta.dirname, '../fixtures/manifests');
 
-// The wrapper every release so far has written, kept literal so a change to serializeManifest can't hide a break.
+// The wrapper every release up to 0.49.0 wrote, kept literal so a change to serializeManifest can't hide a break.
 function manifestComment(manifest: unknown): string {
   const encoded = Buffer.from(JSON.stringify(manifest)).toString('base64');
   return [
