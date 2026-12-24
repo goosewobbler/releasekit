@@ -104,21 +104,14 @@ All new features and bug fixes should include tests. Test through the path a use
 package's exported API, not only the helper underneath. CI fails a pull request that drops a package's coverage below
 its threshold.
 
-### Kinds of tests
+### Beyond `pnpm test`
 
-`pnpm test` skips the kinds marked "no" below. CI runs them, some only when the files they cover change.
+`pnpm test` covers most changes. CI also runs slower suites. Run the matching one locally, after `pnpm build`, if you change:
 
-| Kind | Where | Run with | In `pnpm test`? | When it matters |
-|---|---|---|---|---|
-| Unit | `packages/*/test/unit/` | `pnpm test` | yes | every change |
-| Package integration | `packages/{notes,publish}/test/integration/` | `pnpm test` | yes | pipeline and stage behaviour |
-| Version and release integration | `packages/{version,release}/test/integration/` | `pnpm --filter @releasekit/version test:integration`, and the same for `@releasekit/release` | no | version CLI changes; standing-PR flow changes (release's holds the standing-PR lifecycle model) |
-| Cross-package integration | `test/integration/` | `pnpm test`, after `pnpm build` | yes | CLI commands run end to end |
-| Notes eval | `packages/notes/test/eval/` | `pnpm test` | yes | LLM prompt changes |
-| Action harness | `scripts/test-harness/` | `pnpm test:action:preview`, `pnpm test:action:release`, `pnpm test:harness:multi`, `pnpm test:harness:multi-npm-disabled`, `pnpm test:harness:backfill` | no | CLI or `action.yml` changes |
-| E2E and package tests | `test/e2e/` (run by `scripts/test-e2e.ts`), `scripts/test-packages.ts` | `pnpm exec tsx scripts/test-e2e.ts`, `pnpm exec tsx scripts/test-packages.ts` | no | what a package ships |
-| Examples | `examples/` | the Examples Smoke and Examples Validate workflows | no | changes to an example |
-| Live | e.g. `packages/notes/test/integration/ollama-live.spec.ts` | its opt-in variable, e.g. `RELEASEKIT_NOTES_LIVE=1 pnpm --filter @releasekit/notes test` | skipped | real-service integrations |
+- **the version CLI:** `pnpm --filter @releasekit/version test:integration`
+- **the standing-PR flow:** `pnpm --filter @releasekit/release test:integration`
+- **the release CLI:** `pnpm test:action:preview` and `pnpm test:action:release`
+- **what a package ships:** `pnpm exec tsx scripts/test-packages.ts` and `pnpm exec tsx scripts/test-e2e.ts`
 
 ## Pull Request Process
 
