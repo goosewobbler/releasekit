@@ -20,10 +20,10 @@ CLI: `gh workflow run prerelease.yml -f identifier=rc`.
 ## Assumptions
 
 - Prereleases are deliberate, maintainer-triggered events, hence
-  `workflow_dispatch` and `ci.releaseStrategy: "manual"` (no push/merge auto-fires
-  this).
-- `publish.npm.tag: "next"` keeps prereleases off the `latest` dist-tag —
-  consumers opt in with `npm install pkg@next`. Change to match your channel.
+  `workflow_dispatch` as the only trigger. `ci.releaseStrategy: "manual"` tells
+  PR previews that merging doesn't release.
+- The npm dist-tag is the identifier, so consumers opt in with
+  `npm install pkg@beta`.
 - `version.prereleaseIdentifier` sets the default identifier; the workflow input
   overrides it per run via `--prerelease`.
 - npm publishing via OIDC; swap to `NODE_AUTH_TOKEN`/`NPM_TOKEN` for token auth.

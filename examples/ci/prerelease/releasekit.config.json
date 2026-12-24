@@ -10,8 +10,7 @@
   "publish": {
     "npm": {
       "enabled": true,
-      "access": "public",
-      "tag": "next"
+      "access": "public"
     }
   },
   "ci": {

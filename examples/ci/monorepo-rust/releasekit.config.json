@@ -7,15 +7,10 @@
     "preset": "angular",
     "packages": [
       "packages/js-lib",
-      "packages/cli"
-    ],
-    "cargo": {
-      "enabled": true,
-      "paths": [
-        "crates/core",
-        "crates/ffi"
-      ]
-    }
+      "packages/cli",
+      "crates/core",
+      "crates/ffi"
+    ]
   },
   "publish": {
     "npm": {

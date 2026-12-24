@@ -19,7 +19,7 @@
       "major": "bump:major",
       "minor": "bump:minor",
       "patch": "bump:patch",
-      "skip": "release:skip"
+      "graduate": "release:graduate"
     }
   }
 }

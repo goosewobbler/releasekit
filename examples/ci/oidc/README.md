@@ -14,8 +14,7 @@ automatically; `publish.npm.auth: "oidc"` here forces it.
 
 ## Assumptions
 
-- **npm >= 9.5.0.** Node 24 ships a recent enough npm, so `setup-node@v6` is
-  fine as-is.
+- **npm 11.5.1 or later.** Node 24 ships one. Node 22's npm 10 is too old.
 - Each package has a **trusted publisher** configured on npmjs.com (package
   Settings -> Trusted publishing -> add a GitHub Actions publisher for this repo
   **and this workflow filename**). The publisher is keyed to the top-level

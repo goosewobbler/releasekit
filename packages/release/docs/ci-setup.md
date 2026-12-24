@@ -124,15 +124,14 @@ For monorepos, scope labels let a single PR target a subset of packages without 
   "ci": {
     "releaseTrigger": "label",
     "scopeLabels": {
-      "scope:core": "@myorg/*",
-      "scope:docs": "docs/**",
+      "scope:core": "@myorg/core-*",
       "scope:cli": "@myorg/cli"
     }
   }
 }
 ```
 
-When a PR is merged with a `scope:*` label, `releasekit release` resolves the glob and releases only the matching packages. Without a scope label, it releases all packages with releasable changes since their last release.
+When a PR is merged with a `scope:*` label and a `bump:*` label, `releasekit release` resolves the glob and releases only the matching packages. A scope label alone doesn't trigger a release with `releaseTrigger: "label"`. Without a scope label, it releases all packages with releasable changes since their last release.
 
 The CLI accepts `--scope <name>` to apply the same resolution from the command line:
 
@@ -141,7 +140,7 @@ pnpm exec releasekit release --scope core
 # or: npx releasekit release --scope core
 ```
 
-`--scope` and `--target` are mutually exclusive, and either replaces a merged PR's scope label. Use `--target @myorg/foo,@myorg/bar` when you want explicit package names without going through the label map.
+Either `--scope` or `--target` replaces a merged PR's scope label, and `--scope` wins if you pass both. Use `--target @myorg/foo,@myorg/bar` when you want explicit package names without going through the label map.
 
 ---
 
@@ -218,7 +217,7 @@ Only `release` and `immediate`, which publish, add `id-token: write` for npm OID
 |---|---|---|
 | `GITHUB_TOKEN` | all jobs | Always (auto-provided). |
 | `NPM_TOKEN` | `release` and `immediate` | Only if not using OIDC. With OIDC, omit it entirely. Store it in the `release` environment. |
-| `OLLAMA_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | `release` and `immediate` | Required for LLM-enhanced notes at publish time. Also pass to `update` and `reconcile` only if you use the `release:preview-notes` label. Without a key, enhancement falls back to ungrouped output (warning, not a failure). |
+| `OLLAMA_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | `release` and `immediate` | Required for LLM-enhanced notes at publish time. Also pass to `update` and `reconcile` only if you use the `release:preview-notes` label. Without a key, the notes are built from the commits, with a warning. |
 | `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` | every job that writes | Only to act as a GitHub App: see [The release App](#the-release-app-optional). Store them in the `release` environment. |
 
 **Branch protection:** if `release/next` is protected, the bot's force-push will fail. Either leave the release branch unprotected or grant the bot bypass permissions.
@@ -265,6 +264,8 @@ With the App, commits and tags are authored as its bot user, `<name>[bot]`. Push
 ```
 
 All `ci.standingPr.*` options are in the [configuration reference](../../../docs/configuration.md#cistandingpr).
+
+`mergeMethod` applies to `releasekit standing-pr merge`, not GitHub's merge button. To enforce squash there too, allow only squash merging in the repository's settings.
 
 ### Securing the standing PR
 
@@ -363,7 +364,7 @@ The jobs use two concurrency groups, and GitHub replaces a group's queued job wi
 
 ### How it works
 
-1. **Update → PR:** On every push to `main`, `standing-pr update` runs a dry-run version analysis against commits since the last release tag. If there are releasable changes, it force-resets `release/next` from `main`, writes the version bumps and regenerated changelogs, force-pushes, and creates or updates the standing PR with the version table and notes.
+1. **Update → PR:** On every push to `main`, `standing-pr update` runs a dry-run version analysis of the commits since each package's last release. If there are releasable changes, it force-resets `release/next` from `main`, writes the version bumps and regenerated changelogs, force-pushes, and creates or updates the standing PR with the version table and notes.
 2. **Merge → publish:** Maintainers merge the standing PR when ready. The merge's push to `main` starts the `release` job, which checks out the merge commit, reads the release manifest from the bot's PR comment and publishes the packages. It does not re-run the version-bump computation, but it does **validate the manifest against the merged source** before publishing anything (see **Manifest integrity** below), so the publish reflects exactly what was reviewed and merged. The `reconcile` job then runs `standing-pr update --reconcile`, so prereleases that just shipped are offered for graduation without waiting for the next push.
 3. **Recurring re-evaluation:** The hourly `schedule` trigger re-runs `update`, which is essentially free when nothing has changed but advances the `minAge` countdown so the status check transitions from `pending` to `success` as time passes.
 
@@ -373,7 +374,7 @@ Use `release:graduate` and `channel:prerelease` labels on **the standing PR itse
 
 ### Lifecycle and edge cases
 
-- **No releasable commits since last release:** the standing PR is closed with an explanatory comment. It reopens automatically when releasable commits land. While any package is on a prerelease line, it stays open with only graduation rows instead, and its status check stays `pending` until one is ticked.
+- **No releasable commits since last release:** the standing PR is closed with an explanatory comment. A new one opens when releasable commits land. While any package is on a prerelease line, it stays open with only graduation rows instead, and its status check stays `pending` until one is ticked.
 - **A release still publishing:** an update waits while `main` holds a release whose tags aren't on the remote yet, so it can't bump on top of the untagged versions. The `reconcile` job rebuilds the standing PR once they exist. An update goes ahead anyway if that release's publish posted a failure report, or, with a warning, two hours after it landed.
 - **Dependabot and other `chore` commits:** trigger the workflow. Under `conventionalcommits` (the default) they aren't releasable on their own: they join an existing standing PR, or the workflow no-ops. Under `angular`, which releases at least a patch for any commit, they open a standing PR proposing a patch.
 - **Coexistence with label-driven releases:** safe by design. The label-driven path publishes immediately and writes a `chore: release …` commit, with a CI-skip marker, which the standing PR's skip-pattern guard (`release.ci.skipPatterns`, default `["chore: release "]`) recognises, so that commit's push doesn't update the standing PR. The `reconcile` job rebuilds the standing PR instead, and once the release is tagged, scheduled runs, label changes and checkbox edits update it as usual.
@@ -432,7 +433,7 @@ Labels behave differently in standing-pr mode than in direct mode. There are two
 
 **2. The standing PR itself** — labels are the **canonical override surface**.
 
-A maintainer can edit labels directly on the standing PR (via the GitHub UI or `gh pr edit <n> --add-label bump:major`). Adding or removing a label re-runs `standing-pr update` immediately (the relay dispatches it on `main`), so the recomputed version table and status check reflect the new labels within seconds — no waiting for the next push or the hourly cron. The update reads those labels and applies them as overrides:
+A maintainer can edit labels directly on the standing PR (via the GitHub UI or `gh pr edit <n> --add-label bump:major`). Adding or removing a label re-runs `standing-pr update` immediately (the relay dispatches it on `main`), so the recomputed version table and status check reflect the new labels within a minute or two — no waiting for the next push or the hourly cron. The update reads those labels and applies them as overrides:
 
 | Label on standing PR | Effect |
 |---|---|
@@ -446,7 +447,7 @@ Conflicts (e.g. both `bump:patch` and `bump:major`) surface as a `pending` `rele
 
 The `standing-pr update` workflow **preserves maintainer-added labels across runs** — labels you add stick until you remove them.
 
-**Ad-hoc package selection.** The standing PR body carries a **Packages to release** checklist — one ticked row per changed package. Untick a package to hold it back from the next release and save; the relay re-runs `standing-pr update`, which excludes it from the version bump entirely (no orphan version lands on `main`) and records the held-back set in the manifest. The choice survives later pushes — a held-back package re-renders as an unticked row until you re-tick it. The package each row refers to is read from its `<!-- rk-sel:… -->` marker comment, so keep those intact. A ⚠️ warning in the body flags an untick that splits a release: a member of an `independent` group, a prerequisite of a ticked target, or a runtime dependency (npm `dependencies`/`peerDependencies`, a Cargo `path` dependency) of a still-releasing package. Members of a lockstep (`fixed`/`linked`) group can't be held back individually and re-tick automatically. (Sync releases ship atomically and carry no checklist.) When a standing PR mixes maturities, the checklist splits into a **Stable** section (advancing on `latest`) and a **Prereleases** section (each row showing the pre-release dist-tag it advances on, e.g. `next`); a single-channel PR shows one flat list. Checkboxes are one of three release-coordination mechanisms — see the [release taxonomy](../../../docs/release-taxonomy.md) for how selection composes with groups and prerequisites.
+**Ad-hoc package selection.** The standing PR body carries a **Packages to release** checklist — one ticked row per changed package. Untick a package to hold it back from the next release and save; the relay re-runs `standing-pr update`, which excludes it from the version bump entirely (no orphan version lands on `main`) and records the held-back set in the manifest. The choice survives later pushes — a held-back package re-renders as an unticked row until you re-tick it. The package each row refers to is read from its `<!-- rk-sel:… -->` marker comment, so keep those intact. A ⚠️ warning in the body flags an untick that splits a release: a member of an `independent` group, a prerequisite of a ticked target, or a runtime dependency (npm `dependencies`/`peerDependencies`, a Cargo `path` dependency) of a still-releasing package. Members of a lockstep (`fixed`/`linked`) group can't be held back individually and re-tick automatically. (Sync releases, the default, ship atomically and carry no checklist: it needs `version.sync: false`.) When a standing PR mixes maturities, the checklist splits into a **Stable** section (advancing on `latest`) and a **Prereleases** section (each row showing the pre-release dist-tag it advances on, e.g. `next`); a single-channel PR shows one flat list. Checkboxes are one of three release-coordination mechanisms — see the [release taxonomy](../../../docs/release-taxonomy.md) for how selection composes with groups and prerequisites.
 
 **Graduation rows.** A package on a prerelease line with nothing queued gets an unticked **graduate to stable** row, with or without `channelToggle`. Tick it and merge to publish its stable base version (`1.1.0-next.3` → `1.1.0`), with a changelog from the last stable tag.
 
@@ -466,7 +467,7 @@ The `standing-pr update` workflow **preserves maintainer-added labels across run
 
 **Why this design**: labels live in one canonical place. There's no question about which feeder PR's bump label "wins" when multiple PRs disagree — there is only the standing PR. Provenance is GitHub's own audit log (`gh pr view <n> --json events`).
 
-> **Graduating to 1.0.0 is opt-in.** Pre-1.0, a conventional breaking change auto-bumps the 0.x minor, not `1.0.0` (see [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor)). To cut `1.0.0`, add the **`bump:major`** label to the standing PR — an explicit override always graduates.
+> **Graduating to 1.0.0 is opt-in.** Pre-1.0, a conventional breaking change auto-bumps the 0.x minor, not `1.0.0` (see [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor)). To cut `1.0.0`, add the **`bump:major`** label to the standing PR — an explicit bump isn't held below 1.0.
 
 #### Bypassing the standing PR for one merge
 
@@ -503,13 +504,13 @@ Applying the label to a non-standing or unmerged PR doesn't match the relay's gu
 By default the standing PR generates only changelogs — LLM release notes are produced at **publish** time, so the workflow never depends on LLM availability on every push. To review and **edit** the release notes *before* merging, label the standing PR **`release:preview-notes`** (configurable via `ci.labels.previewNotes`).
 
 1. Add the label to the standing PR (`gh pr edit <n> --add-label release:preview-notes`).
-2. On the next `standing-pr update` — the next push to `main`, the hourly `schedule`, or a manual re-run of the workflow — releasekit generates LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
+2. Adding the label starts an update, in which releasekit generates LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
 3. Edit the prose between the markers directly in the PR description. **Keep the marker comments** — they delimit the region that's read back.
 4. Merge as usual. Each package's notes in the region become its GitHub release body, except untouched notes cut at the 8,000-character cap, which are regenerated in full.
 
 Untouched notes **refresh when their changes do**: a later update regenerates a package's block only if its changelog entries, its version or the `notes.releaseNotes` config changed. A block you edited is **kept** as written, so a push to `main` while you're mid-edit won't clobber your text. To regenerate an edited block, clear it; the next update fills it again. Requires `notes.releaseNotes.llm` configured and the provider secret available to the `update` job (same as publish-time generation).
 
-This is a standing-pr-only feature — it needs a durable pre-publish artifact (the PR body) to edit. In `direct`/`manual` mode, edit the GitHub Release after it's published instead. (A manual-mode draft-then-dispatch flow is tracked in [#319](https://github.com/goosewobbler/releasekit/issues/319).)
+This is a standing-pr-only feature — it needs a durable pre-publish artifact (the PR body) to edit. In `manual` mode, review the notes in a [release draft](../../../docs/cli.md#draft-then-dispatch-manual-mode). In `direct` mode, edit the GitHub Release, which is a draft by default.
 
 > **Edit race:** a standing-PR update reads the live PR body, merges your edits, and rewrites it. An edit saved in the narrow window between that read and rewrite can be overwritten. Updates are infrequent (push/schedule-driven), so in practice this is rare — re-apply the edit if it happens.
 
@@ -518,14 +519,13 @@ This is a standing-pr-only feature — it needs a durable pre-publish artifact (
 | Symptom | Cause / fix |
 |---|---|
 | `403 — GitHub Actions is not permitted to create or approve pull requests` | Repo setting not enabled. See [Setup requirements](#setup-requirements). |
-| `OLLAMA_API_KEY is not set. … Returning entries ungrouped.` | LLM secret not passed to the job generating the notes: `release` and `immediate`, or `update` and `reconcile` for `release:preview-notes`. Add it to the job's `env:` block (or the equivalent for your provider). |
-| `error: too many arguments for 'preview'` | Pre-fix releasekit where `standing-pr` was missing from `cli.ts`. Upgrade `@releasekit/release`. |
+| `OLLAMA_API_KEY is not set`, or `LLM setup failed: … API key not configured` | LLM secret not passed to the job generating the notes: `release` and `immediate`, or `update` and `reconcile` for `release:preview-notes`. Add it to the job's `env:` block (or the equivalent for your provider). |
 | Standing PR never appears despite merges | Check, in order: (1) the GitHub repo setting; (2) the head commit doesn't match `release.ci.skipPatterns`; (3) there are releasable conventional commits (`feat:`, `fix:`) since the last release; (4) the `update` job logs — they print the dry-run version output. |
 | Standing PR keeps closing, or shows only graduation rows while changes are queued | `minPackages` is set higher than the current change count. Either lower the threshold or wait for more package changes to accumulate. |
 | Every standing-PR update re-runs my whole build matrix | Your CI triggers on `pull_request` and isn't exempting the release branch. Add a head-ref guard — see [Keeping CI off the standing PR](#keeping-ci-off-the-standing-pr). `[skip ci]` can't be used here (it would suppress publish on merge). |
 | Standing PR ignores my `bump:*` label on a feeder PR | By design — feeder labels are advisory in standing-pr mode. Add the label to the standing PR itself, or use `release:immediate` to bypass the queue. |
 | Standing PR shows `pending` status `Conflicting bump labels…` | Two conflicting labels on the standing PR (e.g. `bump:patch` + `bump:major`). Remove one and re-run `standing-pr update`. |
-| Added `release:preview-notes` but no notes appear | The region is written on the next `standing-pr update` (push to `main`, the hourly `schedule`, or a manual re-run) — not the instant the label is applied. Also confirm `notes.releaseNotes.llm` is set and the provider secret reaches the `update` job. |
+| Added `release:preview-notes` but no notes appear | Adding the label starts an update, which takes a minute or two. Check that its `relay` and `update` jobs ran. Also confirm `notes.releaseNotes.llm` is set and the provider secret reaches the `update` job. |
 | Edited release notes didn't ship | Confirm you edited *inside* the `<!-- releasekit-notes:<package> -->` markers and left them intact — content outside the markers isn't read back. |
 | Force-push to `release/next` fails | Branch is protected. Remove protection on the release branch, or grant the bot bypass. |
 | A job fails with `Branch "…" is not allowed to deploy to release` | The workflow was dispatched on another branch. Run it on `main`. |
@@ -565,7 +565,7 @@ Standing-pr mode handles both batched and one-off releases through a single work
 With OIDC, no `NPM_TOKEN` secret is required. The workflow exchanges a GitHub-issued OIDC token for a short-lived npm token at publish time.
 
 **Requirements:**
-- npm `>=9.5.0`
+- npm 11.5.1 or later, which Node 24 ships. Node 22's npm 10 is too old.
 - Each package must have a **trusted publisher** configured at npmjs.com (package Settings → Trusted publishing → add a GitHub Actions publisher for your repo and workflow, and, for the standing-PR example, the `release` environment)
 
 The workflow needs:
@@ -589,52 +589,9 @@ ReleaseKit detects OIDC availability automatically (`npm-auth: auto`). To force 
 
 ---
 
-## pub.dev Publishing (Dart / Flutter)
+## Rust and Dart Publishing
 
-ReleaseKit publishes detected Dart and Flutter packages to pub.dev by default; set `publish.pub.enabled: false` to opt out. Flutter packages are detected automatically from the `environment.flutter` key in `pubspec.yaml`.
-
-### OIDC automated publishing (recommended)
-
-pub.dev supports automated publishing without a token if you configure a publisher on the pub.dev package admin page:
-
-1. Go to the package page on pub.dev → **Admin** → **Automated publishing**.
-2. Enable **GitHub Actions publishing** and set the repository, workflow file, and (optionally) environment.
-3. No secret is required — the workflow gets `id-token: write` permission and pub.dev validates the OIDC token at publish time.
-
-```yaml
-permissions:
-  contents: write
-  id-token: write   # required for pub.dev OIDC publishing
-  pull-requests: read
-```
-
-ReleaseKit will run `dart pub publish --force` (or `flutter pub publish --force` for Flutter packages) directly. No credential setup step is needed.
-
-### Token-based publishing
-
-If OIDC is not configured, set the `PUB_TOKEN` environment variable. ReleaseKit will run `dart pub token add https://pub.dev --env-var PUB_TOKEN` before publishing.
-
-```yaml
-- run: pnpm exec releasekit release
-  env:
-    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
-```
-
-### Config
-
-```json
-{
-  "publish": {
-    "pub": {
-      "enabled": true,
-      "publishOrder": ["my_core_package", "my_app_package"]
-    }
-  }
-}
-```
-
-`publishOrder` is optional — use it to control the sequence when packages within the same release have inter-dependencies.
+Crates and Dart packages publish in the same run as npm packages. Each registry needs its own credentials: see [Auth for crates.io](../../../docs/rust.md#auth) and [Auth for pub.dev](../../../docs/dart.md#auth).
 
 ---
 
@@ -653,18 +610,11 @@ The workflow is [`examples/ci/prerelease`](../../../examples/ci/prerelease/prere
 
 ## Monorepo Targeted Release
 
-Release only specific packages:
+Release only specific packages, by name or glob:
 
 ```bash
 pnpm exec releasekit release --target @myorg/core,@myorg/cli
 # or: npx releasekit release --target @myorg/core,@myorg/cli
-```
-
-Or version all packages together:
-
-```bash
-pnpm exec releasekit release --sync
-# or: npx releasekit release --sync
 ```
 
 ---
