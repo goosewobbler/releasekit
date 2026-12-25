@@ -79,8 +79,6 @@ export function orderNpmUpdates<T extends { packageName: string; filePath: strin
 }
 
 function npmSkip(target: Pick<NpmTarget, 'packageName' | 'filePath'>, ctx: PipelineContext): SkipDecision | undefined {
-  // Cargo and pub manifests flow through here too; skip them before JSON.parse chokes on TOML/YAML and
-  // emits a confusing "Failed to read package.json" debug.
   if (!target.filePath.endsWith('package.json')) {
     return { reason: 'Not an npm package' };
   }
@@ -97,8 +95,8 @@ function npmSkip(target: Pick<NpmTarget, 'packageName' | 'filePath'>, ctx: Pipel
     debug(`Failed to read package.json: ${error}`);
   }
 
-  // Validate `private` OUTSIDE the parse try/catch: a quoted `"private": "true"` must abort the
-  // publish, not get swallowed as a "malformed package.json" and then published (irreversible).
+  // Outside the try/catch: a quoted `"private": "true"` must abort the publish, not pass as a malformed package.json and
+  // get published.
   if (isPrivatePackageJson(pkgJson, pkgJsonPath)) {
     debug(`Skipping private package: ${target.packageName}`);
     return { reason: 'Package is private' };
@@ -121,8 +119,7 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     const authMethod = config.npm.auth === 'auto' ? detectNpmAuth() : config.npm.auth;
     debug(`NPM auth method: ${authMethod}`);
 
-    // Crates and private packages need no credentials. The whole release counts, so a missing one stops it before
-    // anything publishes.
+    // Checked over the whole release, so missing credentials stop it before anything publishes.
     const publishes = (ctx.releaseUpdates ?? ctx.input.updates).some((update) => !npmSkip(update, ctx));
     if (!authMethod && publishes && !ctx.cliOptions.dryRun) {
       throw createPublishError(
