@@ -261,6 +261,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "maxRateLimitWait": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1800000,
+          "description": "Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits."
+        },
         "git": {
           "type": "object",
           "additionalProperties": false,

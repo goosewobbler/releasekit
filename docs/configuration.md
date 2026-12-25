@@ -157,6 +157,9 @@ Dart/Flutter pub configuration.
 
 Publishing configuration.
 
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `maxRateLimitWait` | integer | `1800000` | Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits. |
 
 ### `publish.git`
 

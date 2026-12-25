@@ -140,6 +140,7 @@ export async function runPipeline(
     cwd,
     releaseNotes: options.releaseNotes,
     additionalFiles: mergeFiles(options.additionalFiles, input.additionalFiles),
+    rateLimitBudget: { remaining: config.maxRateLimitWait },
     repo: createReleaseRepo({ gitConfig: config.git, cwd, dryRun: options.dryRun }),
     output: {
       dryRun: options.dryRun,

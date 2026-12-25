@@ -365,6 +365,14 @@ export const VerifyConfigSchema = z.strictObject({
 });
 
 export const PublishConfigSchema = z.strictObject({
+  maxRateLimitWait: z
+    .number()
+    .int()
+    .nonnegative()
+    .default(1_800_000)
+    .describe(
+      'Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits.',
+    ),
   git: PublishGitConfigSchema.optional().describe('Git publishing options'),
   npm: NpmConfigSchema.default({
     enabled: true,
