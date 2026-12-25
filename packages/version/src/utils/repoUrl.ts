@@ -48,7 +48,6 @@ function pubspecRepository(dir: string): unknown {
   return parsePubspec(path.join(dir, 'pubspec.yaml')).repository;
 }
 
-/** From the first of the package's manifests that names a repository. */
 export function readRepoUrl(pkgDir: string): string | undefined {
   for (const read of [packageJsonRepository, cargoRepository, pubspecRepository]) {
     try {
