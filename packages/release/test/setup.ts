@@ -10,8 +10,7 @@ for (const key of Object.keys(process.env)) {
   }
 }
 
-// Commands chdir into --project-dir. Going back to a temp folder, not the package, keeps a test that timed out but is
-// still running from writing to the repo's own files.
+// A test that times out keeps running, so from the package folder it could overwrite the repo's own files.
 const cwd = mkdtempSync(join(tmpdir(), 'rk-release-cwd-'));
 process.chdir(cwd);
 afterEach(() => process.chdir(cwd));
