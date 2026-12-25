@@ -95,7 +95,7 @@ function npmSkip(target: Pick<NpmTarget, 'packageName' | 'filePath'>, ctx: Pipel
     debug(`Failed to read package.json: ${error}`);
   }
 
-  // Outside the try: a quoted `"private": "true"` throws, and must stop the publish.
+  // A quoted `"private": "true"` must abort the publish.
   if (isPrivatePackageJson(pkgJson, pkgJsonPath)) {
     debug(`Skipping private package: ${target.packageName}`);
     return { reason: 'Package is private' };
