@@ -66,7 +66,7 @@ export interface PublishConfig {
   pub: PubConfig;
   git: GitConfig;
   githubRelease: GitHubReleaseConfig;
-  retry: BasePublishConfig['retry'];
+  maxRateLimitWait: number;
   verify: VerifyConfig;
   /** `notes.changelog.refs`, for release bodies built from changelog entries. */
   changelogRefs: ChangelogRefsMode;
@@ -175,7 +175,7 @@ export function toPublishConfig(
   { changelogRefs = 'link', tagTemplate }: { changelogRefs?: ChangelogRefsMode; tagTemplate?: string } = {},
 ): PublishConfig {
   // Zod shallow-clones defaults, so nested default objects would otherwise be shared between configs.
-  const { npm, cargo, pub, git, githubRelease, retry, verify } = structuredClone(config);
+  const { npm, cargo, pub, git, githubRelease, maxRateLimitWait, verify } = structuredClone(config);
   return {
     npm,
     cargo,
@@ -191,7 +191,7 @@ export function toPublishConfig(
       formatCommand: git?.formatCommand,
     },
     githubRelease,
-    retry,
+    maxRateLimitWait,
     verify,
     changelogRefs,
     tagTemplate,

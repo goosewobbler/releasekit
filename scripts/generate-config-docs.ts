@@ -258,6 +258,10 @@ function renderVersion(prop: SchemaProperty): void {
 function renderPublish(prop: SchemaProperty): void {
   emit('## `publish`', '');
   emit(ensurePeriod(prop.description), '');
+  const { maxRateLimitWait } = prop.properties ?? {};
+  if (maxRateLimitWait) {
+    emit(propsTable({ maxRateLimitWait }));
+  }
   emitBlank();
 
   const git = prop.properties?.git;
@@ -297,14 +301,6 @@ function renderPublish(prop: SchemaProperty): void {
     emit('### `publish.githubRelease`', '');
     emit(ensurePeriod(gh.description), '');
     emit(propsTable(gh.properties ?? {}));
-    emitBlank();
-  }
-
-  const retry = prop.properties?.retry;
-  if (retry) {
-    emit('### `publish.retry`', '');
-    emit(ensurePeriod(retry.description), '');
-    emit(propsTable(retry.properties ?? {}));
     emitBlank();
   }
 

@@ -135,7 +135,7 @@ export async function withPublishRetry<T>(
           warn(
             `${registryName} rate-limited the publish of ${label}` +
               `${requested ? ` and asked for a wait of ${formatWait(requested)}` : ''}. Not retrying: ` +
-              `${formatWait(budget.remaining)} is left of publish.retry.maxRateLimitWait.`,
+              `${formatWait(budget.remaining)} is left of publish.maxRateLimitWait.`,
           );
           throw error;
         }

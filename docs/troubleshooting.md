@@ -126,7 +126,7 @@ Paths are resolved relative to the project root (the directory containing `relea
 
 **Cause:** A short-lived registry or network blip — HTTP 5xx, `ETIMEDOUT`, `ECONNRESET`, or `EAI_AGAIN` — interrupted the publish.
 
-**Fix:** No action required when it recovers. releasekit auto-retries transient errors per package up to **2 times** (3 attempts total) with exponential backoff before failing; [`publish.retry`](./configuration.md#publishretry) changes both. The attempt count is recorded in the per-package publish result. Permanent errors (auth, missing scope/package, validation) are **not** retried and still fail fast. If the retries are exhausted, the final error shown is the real registry error — check the registry status page, then re-run the release. Re-running is safe: a version that already landed is detected and skipped rather than re-published. If the failure left a release partially published, see [Recovering from a failed publish](#recovering-from-a-failed-publish).
+**Fix:** No action required when it recovers. releasekit auto-retries transient errors per package up to **2 times** (3 attempts total) with exponential backoff before failing. The attempt count is recorded in the per-package publish result. Permanent errors (auth, missing scope/package, validation) are **not** retried and still fail fast. If the retries are exhausted, the final error shown is the real registry error — check the registry status page, then re-run the release. Re-running is safe: a version that already landed is detected and skipped rather than re-published. If the failure left a release partially published, see [Recovering from a failed publish](#recovering-from-a-failed-publish).
 
 ---
 
@@ -138,7 +138,7 @@ Paths are resolved relative to the project root (the directory containing `relea
 
 **Fix:** None needed if it recovers. releasekit waits as long as the registry asks, or else 1 minute, doubling each time. After 30 minutes of waiting in total, the run fails with the registry's error. Re-running it later is safe: versions that already landed are skipped.
 
-If a release needs longer, raise [`publish.retry.maxRateLimitWait`](./configuration.md#publishretry) and check that the job's `timeout-minutes` allows for it. During a long wait:
+If a release needs longer, raise [`publish.maxRateLimitWait`](./configuration.md#publish) and check that the job's `timeout-minutes` allows for it. During a long wait:
 
 - **GitHub App token:** it expires after an hour, so a longer run can't push its tags with one.
 - **Standing-PR mode:** keep the whole publish under 2 hours. After that, a standing-PR update stops waiting for it and can bump its versions again.

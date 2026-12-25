@@ -261,6 +261,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "maxRateLimitWait": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1800000,
+          "description": "Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits."
+        },
         "git": {
           "type": "object",
           "additionalProperties": false,
@@ -476,37 +482,6 @@
             }
           },
           "description": "GitHub Release configuration"
-        },
-        "retry": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "maxAttempts": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 3,
-              "description": "Attempts per package on a network or registry error, including the first. Rate limits are not counted."
-            },
-            "initialDelay": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1000,
-              "description": "Wait in ms before the first retry of a network or registry error, doubling each time."
-            },
-            "rateLimitDelay": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 60000,
-              "description": "Wait in ms after a registry's first rate-limit response (429), doubling each time. A time the registry gives is used instead."
-            },
-            "maxRateLimitWait": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 1800000,
-              "description": "Most time in ms a publish run spends waiting on rate limits, over all its packages. 0 never waits."
-            }
-          },
-          "description": "Retries of a package publish that failed on a network error, a registry error or a rate limit."
         },
         "verify": {
           "type": "object",

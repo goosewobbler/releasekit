@@ -206,8 +206,7 @@ describe('runPublishStage dispatcher', () => {
       }
     });
     const ctx = createContext();
-    ctx.config.retry.maxRateLimitWait = 90_000;
-    ctx.config.retry.rateLimitDelay = 60_000;
+    ctx.config.maxRateLimitWait = 90_000;
 
     const start = Date.now();
     const promise = runPublishStage(makeRegistry({ discover: async () => [target('a'), target('b')], publish }), ctx);
