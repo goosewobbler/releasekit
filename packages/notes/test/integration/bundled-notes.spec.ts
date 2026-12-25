@@ -29,7 +29,13 @@ vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
       cache: Map<number, unknown>,
     ) => {
       for (const number of numbers) {
-        cache.set(number, { number, title: `PR ${number}`, body: `body of PR ${number}` });
+        cache.set(number, {
+          number,
+          title: `PR ${number}`,
+          body: `body of PR ${number}`,
+          author: { login: 'ext', type: 'User' },
+          authorAssociation: 'CONTRIBUTOR',
+        });
       }
     },
   };
@@ -316,6 +322,23 @@ describe('Bundled release notes', () => {
     );
 
     expect(enhancePrompts.find((p) => p.includes('fix lib once'))).toContain('body of PR 7');
+  });
+
+  it('should keep the enhanced wording of a credited bundled entry', async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[0].repoUrl = 'https://github.com/o/r';
+    output.bundledReleases[0].entries[0].prNumber = '#7';
+    output.changelogs[1].entries[0].prNumber = '#8';
+
+    const result = await processInput(
+      JSON.stringify(output),
+      { changelog: false, releaseNotes: { contributors: {}, llm: llm({ enhance: true }) } },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).toContain('- Enhanced fix lib once, thank you @ext (PR [#7]');
+    expect(result.releaseNotes?.app).toContain('- Enhanced fix plugin, thank you @ext (PR [#8]');
+    expect(result.releaseNotes?.app).toContain('- Enhanced add lib option\n');
   });
 
   it("should keep a bundled package's own entries when enhancing fails", async () => {
