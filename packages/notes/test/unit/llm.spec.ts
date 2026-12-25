@@ -86,6 +86,47 @@ describe('enhanceEntry()', () => {
   });
 });
 
+describe('enhanceEntry() output shape', () => {
+  const entry: ChangelogEntry = {
+    type: 'added',
+    description: 'capture console',
+    scope: 'electrobun,native-utils',
+    breaking: true,
+  };
+
+  it.each([
+    '**electrobun,native-utils**: Console capture is opt-in',
+    '**electrobun, native-utils (breaking):** Console capture is opt-in',
+    '**electrobun,native-utils** (breaking change): Console capture is opt-in',
+    '- electrobun,native-utils: Console capture is opt-in',
+    'electrobun,native-utils!: Console capture is opt-in',
+    '**Breaking:** Console capture is opt-in',
+    '**electrobun,native-utils**: **Breaking:** Console capture is opt-in',
+  ])('should drop the label the model echoed in %j', async (content) => {
+    expect(await enhanceEntry(makeMockProvider(content), entry, llmContext)).toBe('Console capture is opt-in');
+  });
+
+  it.each([
+    ["a word that isn't the entry's label", {}, 'Linux: console capture is opt-in'],
+    ['an identifier that starts with the scope', { scope: 'node' }, 'node:fs imports now resolve'],
+    ['a bold phrase that starts with the scope', { scope: 'api' }, '**api: retries** now back off'],
+    ["a breaking marker the entry isn't flagged with", { breaking: false }, '**Breaking:** the callback is gone'],
+  ])('should keep %s', async (_, fields, content) => {
+    expect(await enhanceEntry(makeMockProvider(content), { ...entry, ...fields }, llmContext)).toBe(content);
+  });
+
+  it('should fold several paragraphs into one line', async () => {
+    const provider = makeMockProvider('Console capture is opt-in.\n\nMigration: set `capture`.\n');
+    expect(await enhanceEntry(provider, entry, llmContext)).toBe(
+      'Console capture is opt-in. Migration: set `capture`.',
+    );
+  });
+
+  it('should keep the original description when only a label comes back', async () => {
+    expect(await enhanceEntry(makeMockProvider('**Breaking:**'), entry, llmContext)).toBe('capture console');
+  });
+});
+
 describe('enhanceEntries()', () => {
   it('should enhance all entries', async () => {
     const provider = makeMockProvider('Enhanced description');
