@@ -11,7 +11,7 @@ See [configuration.md](./configuration.md) for the full config reference.
 - `pubspec.yaml` version bumping driven by conventional commits — **comments and formatting are preserved** (only the `version:` line is rewritten, including any inline comment)
 - Per-package git tags (via `version.packageSpecificTags`)
 - Publishing to pub.dev with `dart pub publish` — or `flutter pub publish` for Flutter packages (auto-detected from a `flutter` SDK constraint in the pubspec's `environment`)
-- Token auth via `PUB_TOKEN`, or pub.dev's OIDC automated publishing in a workflow that a tag push starts
+- Token auth via `PUB_TOKEN`, or pub.dev's OIDC automated publishing in a workflow that runs on a tag
 - Custom/private registries via `publish_to` in `pubspec.yaml`
 - A pubspec with `publish_to: none` or no `version` (a Dart workspace root or app manifest) is never bumped or published
 - Idempotent publish: versions already on pub.dev are skipped both before publish (via the pub.dev REST API) and after (via error pattern matching)
@@ -89,7 +89,7 @@ The Dart keys are [`version.pub`](./configuration.md#versionpub), [`publish.pub`
 
 ## Auth
 
-releasekit runs `dart pub publish` in the job that releases, and authenticates with `PUB_TOKEN` when it's set. pub.dev's keyless OIDC publishing works only in a workflow started by pushing a tag, and rejects the publish from a push to `main` or a merged PR, which is where releasekit usually runs.
+releasekit runs `dart pub publish` in the job that releases, and authenticates with `PUB_TOKEN` when it's set. pub.dev's keyless OIDC publishing works only in a workflow that runs on a tag, so it rejects a publish from a push to `main` or a merged PR, which is where releasekit usually runs.
 
 ### Option 1 — token from a Google Cloud service account
 
