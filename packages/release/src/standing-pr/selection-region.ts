@@ -306,7 +306,6 @@ function attachChangelog(
 
 /** Shifts one package's channel without narrowing the release; ticks round-trip via {@link extractChannelSelection}. */
 export interface ChannelToggleConfig {
-  /** The prereleases whose row offers graduation. */
   graduatable: ReadonlySet<string>;
   graduated: ReadonlySet<string>;
   graduateLabel(packageName: string): string;
@@ -596,7 +595,7 @@ export interface ChannelSelection {
   prereleased: string[];
   /** Ticked `rk-grad` toggles nested under a release row. */
   graduated: string[];
-  /** Packages with an unticked `rk-grad` toggle, which can also be in `graduated` when several rows repeat the toggle. */
+  /** Packages with an unticked `rk-grad` toggle. One with the toggle on several rows can be in `graduated` too. */
   ungraduated: string[];
   /** Ticked `rk-grad` graduation rows, told apart from the nested toggles by having no `rk-sel` row of their own. */
   graduationRows: string[];

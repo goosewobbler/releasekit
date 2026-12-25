@@ -1561,8 +1561,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
         .map((u) => ({
           subject: `\`${u.packageName}\``,
           entries: queuedEntries.get(u.packageName),
-          // A stable member's changes can move its group off the prerelease line with no request. Checked against its own
-          // version, those changes hold the PR.
+          // When a stable member's changes take its group off the prerelease line unasked, checking against its own
+          // version holds the PR.
           current: (graduationRequested(u.packageName) && lineVersion(u)) || workspaceVersions[u.packageName],
         }));
   const graduationHolds: string[] = [];
