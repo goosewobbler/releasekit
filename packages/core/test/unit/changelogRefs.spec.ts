@@ -275,6 +275,9 @@ describe('renderChangelogEntryLine', () => {
     ['see \\@octocat', 'see `@octocat`'],
     ['keep `@octocat` as code', 'keep `@octocat` as code'],
     ['accept ` in @octocat paths', 'accept \\` in `@octocat` paths'],
+    ['accept \\` in @octocat paths', 'accept \\` in `@octocat` paths'],
+    ['keep ``@scope/pkg uses `x` `` as code', 'keep ``@scope/pkg uses `x` `` as code'],
+    ['[search](https://github.com/search?q=@octocat)', '[search](https://github.com/search?q=@octocat)'],
   ])('should write only the whole mention as code: %s', (description, expected) => {
     expect(line({ description })).toBe(`- ${expected}`);
   });
