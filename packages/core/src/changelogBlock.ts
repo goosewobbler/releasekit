@@ -201,12 +201,10 @@ export function resolvePackageNotes<T extends BundledEntry>(
 
 type ScopeLabels = { scope?: string; packageScope?: string; bundledScope?: string };
 
-/** An entry as listed in its own package's changelog. */
 export function underPackageHeading<T extends ScopeLabels>(entry: T): T {
   return { ...entry, scope: (entry.packageScope ?? entry.scope) || undefined };
 }
 
-/** An entry as listed in its package's section of a primary's notes. */
 export function underBundledHeading<T extends ScopeLabels>(entry: T): T {
   return { ...entry, scope: (entry.bundledScope ?? entry.packageScope ?? entry.scope) || undefined };
 }
