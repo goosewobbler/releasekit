@@ -12,7 +12,6 @@ export type LabelMode = 'label' | 'commit' | 'immediate' | 'advisory' | 'standin
 
 export interface LabelIntent {
   mode: LabelMode;
-  /** The configured label names. */
   names: LabelConfig;
   /** Every `bump:*` label present, largest first. */
   bumps: Magnitude[];
@@ -22,7 +21,7 @@ export interface LabelIntent {
   /** In config order. */
   scopes: Array<{ label: string; target: string }>;
   conflicts: { bump: boolean; channel: boolean };
-  /** The bump the labels ask for. Undefined leaves it to the commits. */
+  /** Undefined leaves the bump to the commits. */
   magnitude?: Magnitude;
   /**
    * `magnitude` on the requested channel. A `pre*` bump starts a fresh line (`bump:major` on `1.1.1-next.1` gives
@@ -30,7 +29,6 @@ export interface LabelIntent {
    */
   bump?: Magnitude | `pre${Magnitude}`;
   releases: boolean;
-  /** Why the labels do or don't release. */
   reason?: string;
 }
 
@@ -125,7 +123,6 @@ export function hasLabelConflict({ mode, conflicts }: LabelIntent): boolean {
   return mode !== 'advisory' && (conflicts.bump || conflicts.channel);
 }
 
-/** Whether the PR can't release until its labels change. */
 export function needsLabelChange(intent: LabelIntent): boolean {
   return hasLabelConflict(intent) || (intent.mode === 'label' && !intent.releases);
 }
