@@ -118,6 +118,16 @@ Also consider reducing `llm.concurrency` (default `5`) if the provider rate-limi
 
 ---
 
+### Release notes thank a maintainer as an outside contributor
+
+**Symptom:** With `contributors` set, releases made in CI thank an org member on every entry.
+
+**Cause:** Their org membership is private. GitHub reports them as `CONTRIBUTOR` to a token that can't see it, including a workflow's `GITHUB_TOKEN`.
+
+**Fix:** Have them make their membership public, or add them to [`notes.releaseNotes.contributors.exclude`](./configuration.md#notesreleasenotescontributors), which also leaves them out of the contributors list.
+
+---
+
 ### Template path not found
 
 **Symptom:** The notes stage warns `Failed to write changelog: Template path not found: <path>`, or the same for release notes. The release continues without them.
