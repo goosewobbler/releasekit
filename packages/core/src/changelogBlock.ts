@@ -17,7 +17,6 @@ interface SharedEntry extends Change {
   sharedPackage?: boolean;
 }
 
-/** A change without an id, as in manifests written before entries carried one, matches nothing. */
 export class ChangeIndex<V> {
   private readonly byId = new Map<string, V>();
 
