@@ -109,6 +109,7 @@ interface BundledEntry extends SharedEntry {
   description: string;
   primaries?: readonly string[];
   synthetic?: boolean;
+  breaking?: boolean;
 }
 
 interface Release<T> {
@@ -153,13 +154,12 @@ function foldPrereleases<T>(releases: readonly ShownRelease<T>[]): ShownRelease<
   return [...folded, ...pending];
 }
 
-/** Which packages get a GitHub release of their own, and the repository it's in. */
 export interface ReleaseLinks {
   repoUrl: string | null;
   hasOwnRelease(packageName: string): boolean;
 }
 
-/** For a changelog with no repository URL. Without one, refs and releases aren't linked. */
+/** Without a repository URL, a changelog's refs and releases aren't linked. */
 export function repoUrlFallback(changelogs: readonly { repoUrl: string | null }[]): string | null {
   const repository = process.env.GITHUB_REPOSITORY;
   const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';

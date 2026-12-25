@@ -16,10 +16,7 @@ export function matchesPackageName(name: string, packageName: string): boolean {
   return name === packageName || name === sanitizePackageName(packageName);
 }
 
-/**
- * Whether a package gets a GitHub release of its own. `githubRelease` is the `publish.githubRelease` config, or
- * `undefined` when no GitHub releases are created.
- */
+/** Whether a package gets a GitHub release of its own. None does when `githubRelease` is `undefined`. */
 export function hasOwnGitHubRelease(
   githubRelease: { perPackage: boolean; skipPackages: readonly string[] } | undefined,
   packageName: string,
