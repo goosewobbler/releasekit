@@ -1416,13 +1416,19 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   /* biome-ignore lint/suspicious/noTemplateCurlyInString: template string uses config variable */
   const defaultTitle = isSync ? 'chore: release ${tag}' : 'chore: release ${count} package(s)';
   const titleTemplate = standingPrConfig?.title ?? defaultTitle;
-  const renderedTitle =
-    count > 0
-      ? titleTemplate
-          .replace(/\$\{count\}/g, String(count))
-          .replace(/\$\{version\}/g, firstUpdate?.newVersion ?? '')
-          .replace(/\$\{tag\}/g, syncVersionDisplay(versionOutput))
-      : FALLBACK_TITLE;
+  let renderedTitle = FALLBACK_TITLE;
+  if (count > 0) {
+    renderedTitle = titleTemplate
+      .replace(/\$\{count\}/g, String(count))
+      .replace(/\$\{version\}/g, firstUpdate?.newVersion ?? '')
+      .replace(/\$\{tag\}/g, syncVersionDisplay(versionOutput));
+  } else if (queueEmpty) {
+    const rows = graduationUpdates.length;
+    const offered = syncGraduationOffered
+      ? syncVersionDisplay(versionOutputRows)
+      : `${rows} prerelease${rows === 1 ? '' : 's'}`;
+    renderedTitle = `chore: release (${offered} ready to graduate)`;
+  }
 
   const title = safeStandingPrTitle(renderedTitle, skipPatterns);
   let notesRegion: string | undefined;
