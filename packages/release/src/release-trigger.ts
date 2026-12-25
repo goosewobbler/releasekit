@@ -10,7 +10,7 @@ export interface ReleaseTrigger {
   pushedSha: string | null;
   /** The commit a triggering workflow run tested, on `workflow_run` events. */
   testedSha?: string;
-  /** The commit the run releases: the tested one, else the pushed one. */
+  /** The tested commit, else the pushed one. */
   releaseSha: string | null;
   /** A `workflow_dispatch` run, which no merged PR has a say in. */
   manual: boolean;

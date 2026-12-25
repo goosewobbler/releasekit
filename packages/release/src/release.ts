@@ -41,7 +41,6 @@ async function reportReleaseFailure(
   }
   try {
     const prNumber = await triggeringPR(trigger);
-    // With no triggering PR the report goes to the workflow step summary.
     const mode = prNumber !== undefined ? 'direct' : 'manual';
     await postFailureReport({ forge: trigger.forge, mode, prNumber }, versionOutput, err);
   } catch (reportErr) {
@@ -131,7 +130,6 @@ function configureLogging({ verbose, quiet, json }: ReleaseOptions): void {
   }
 }
 
-/** Null when there is nothing to release. */
 async function runVersionPhase(
   options: ReleaseOptions,
   config: ReleaseKitConfig,

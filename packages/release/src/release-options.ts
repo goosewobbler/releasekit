@@ -3,7 +3,6 @@ import type { GateOutput } from './gate/gate.js';
 import type { ReleaseOptions } from './types.js';
 
 export interface DerivedReleaseInputs {
-  /** What `--scope` resolves to. */
   scopeTarget?: string;
   /** Absent when no merged PR has a say, so commits and flags alone decide. */
   verdict?: GateOutput;

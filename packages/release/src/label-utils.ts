@@ -112,7 +112,6 @@ export function composeBumpFromLabels(prLabels: string[], labels: LabelConfig = 
   return undefined;
 }
 
-/** The target of the `--scope` flag. */
 export function resolveScopeFlag(scope: string, scopeLabels: Record<string, string> | undefined): string {
   if (!scopeLabels || Object.keys(scopeLabels).length === 0) {
     throw new Error(`--scope "${scope}" provided but ci.scopeLabels is not configured`);
