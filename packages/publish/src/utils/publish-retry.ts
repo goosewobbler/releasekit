@@ -21,7 +21,7 @@ const TRANSIENT_PATTERNS: RegExp[] = [
   /\b429\b|too many requests|rate[ -]?limit/i,
 ];
 
-// The output includes the build's, where a bare 429 or `rate-limit` can be a line number, a path or source code.
+// Build output is included, where a bare 429 or `rate-limit` can be a line number or a path.
 const RATE_LIMIT_PATTERN =
   /(?:\bgot |\bstatus(?: code)?:? |\bHTTP(?:\/[\d.]+)? |\bE)429\b|\b429 too many requests|\brate limit (?:exceeded|has been reached)/i;
 
@@ -48,10 +48,7 @@ export function classifyPublishError(error: unknown): PublishErrorClass {
   return 'permanent';
 }
 
-/**
- * How long a rate-limited registry asked for, in ms: a `Retry-After` header, which cargo prints with the response, or
- * crates.io's "try again after <date>".
- */
+/** Reads a `Retry-After` header, which cargo prints with the response, or crates.io's "try again after <date>". */
 export function requestedWait(error: unknown, now = Date.now()): number | undefined {
   const output = getExecErrorOutput(error);
   const value =
@@ -63,22 +60,19 @@ export function requestedWait(error: unknown, now = Date.now()): number | undefi
   return wait > 0 ? wait : undefined;
 }
 
-/** The time a run may still spend waiting on rate limits, in ms. */
 export interface RateLimitBudget {
   remaining: number;
 }
 
 export interface PublishRetryOptions {
-  /** Total attempts, including the first; rate-limited ones aren't counted. */
+  /** Total attempts, including the first. Rate-limited ones aren't counted. */
   maxAttempts: number;
   /** Base backoff delay in ms; doubled each retry. */
   initialDelay: number;
-  /** Base backoff delay in ms when the registry doesn't say how long to wait; doubled each time. */
   rateLimitDelay: number;
   rateLimitBudget: RateLimitBudget;
   registryName: string;
   sleep?: (ms: number) => Promise<void>;
-  /** Wrap {@link classifyPublishError}, its default, to stop on an outcome that shouldn't be retried. */
   classify?: (error: unknown) => PublishErrorClass;
   label: string;
   /**
@@ -129,7 +123,7 @@ export async function withPublishRetry<T>(
       if (errorClass === 'rate-limited') {
         const requested = requestedWait(error);
         const backoff = Math.min(rateLimitDelay, budget.remaining);
-        // A registry that limits the publish again asked for too little, so back off as well.
+        // Limited again after waiting, so don't trust a short requested wait.
         const wait = rateLimited ? Math.max(requested ?? 0, backoff) : (requested ?? backoff);
         if (wait <= 0 || wait > budget.remaining) {
           warn(

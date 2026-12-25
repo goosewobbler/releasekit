@@ -160,7 +160,7 @@ export interface PipelineContext {
   additionalFiles?: string[];
   /** HEAD was already the release commit: nothing was committed this run, but the branch still needs pushing. */
   releaseCommitReused?: boolean;
-  /** Shared by every package of a run, so the cap on waiting covers all of them. */
+  /** Shared by every package of a run. */
   rateLimitBudget?: RateLimitBudget;
   /** Read through {@link releaseRepoOf}. */
   repo?: ReleaseRepo;
