@@ -326,7 +326,7 @@ First-release placeholder intro, shown when a package has no prior version (prev
 
 #### `notes.releaseNotes.contributors`
 
-Credit PR authors in release notes and release-notes files. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. GitHub reports a private org member as CONTRIBUTOR to the workflow token, so CI thanks them unless they make their membership public or are in exclude. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.
+Credit PR authors in release notes and release-notes files. Off unless set; {} enables both per-entry thanks for non-maintainers and a contributors list. Maintainers have author_association OWNER, MEMBER or COLLABORATOR. Needs GITHUB_TOKEN or GH_TOKEN; without one, warns and renders no credits.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
