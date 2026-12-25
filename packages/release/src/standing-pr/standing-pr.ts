@@ -348,10 +348,34 @@ function truncateAtLineBoundary(text: string, maxChars: number): string {
   return lastNewline > 0 ? slice.slice(0, lastNewline) : slice;
 }
 
-const TRUNCATION_NOTICE =
-  "> **Changelog truncated** — the full changelog exceeded GitHub's PR-body limit and was shortened here. " +
-  "Each package's complete changelog is in its `CHANGELOG.md`. This usually means a package has no entry in " +
-  '`releasekit.versions.json`, so its changelog spans the entire git history — add one to scope it.';
+function truncationNotice(
+  changelogs: VersionOutput['changelogs'],
+  updates: VersionPackageUpdate[],
+  graduating: boolean,
+): string {
+  const sentences = [
+    "> **Changelog truncated** — the full changelog exceeded GitHub's PR-body limit and was shortened here. " +
+      "Each package's complete changelog is in its `CHANGELOG.md`.",
+  ];
+  // With no record entry there is no previous version, and the range is the whole history.
+  const unrecorded = changelogs.filter(
+    (cl) => cl.previousVersion === null && cl.revisionRange === 'HEAD' && cl.entries.length > 0,
+  );
+  if (unrecorded.length > 0) {
+    // A sync release's changelog may carry a display name, which can't be added to the record.
+    const names = unrecorded
+      .filter((cl) => updates.some((u) => u.packageName === cl.packageName))
+      .map((cl) => `\`${cl.packageName}\``);
+    sentences.push(
+      'No entry in `releasekit.versions.json`, so the changelog spans the entire git history' +
+        `${names.length > 0 ? `: ${names.join(', ')}` : ''}. Add one to scope it.`,
+    );
+  }
+  if (graduating) {
+    sentences.push("A graduating package's changelog covers its whole prerelease cycle.");
+  }
+  return sentences.join(' ');
+}
 
 // Last resort when even a fully trimmed changelog leaves the body over the cap. Dropping the notes region keeps the
 // PR updatable (a 422 would wedge every future update); publish regenerates the notes from source anyway.
@@ -367,13 +391,22 @@ interface RenderPrBodyOptions {
   /** A sync release's own graduation checkbox, in place of the selection region's rows. */
   syncGraduation?: string;
   footer: string;
+  truncationNotice: string;
   summaryLine?: string;
   summaryTable?: string;
 }
 
 function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions): string {
-  const { supersedeWarning, notesRegion, renderSelectionBlock, syncGraduation, footer, summaryLine, summaryTable } =
-    options;
+  const {
+    supersedeWarning,
+    notesRegion,
+    renderSelectionBlock,
+    syncGraduation,
+    footer,
+    summaryLine,
+    summaryTable,
+    truncationNotice,
+  } = options;
 
   // Parameterised so the cap fallback can re-render with progressively trimmed changelogs and notes.
   const build = (
@@ -461,7 +494,7 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
         }
       }
       const bareSelection = renderSelectionBlock(false);
-      const body = build(bareSelection, '', TRUNCATION_NOTICE, notesSection);
+      const body = build(bareSelection, '', truncationNotice, notesSection);
       if (body.length <= STANDING_PR_BODY_CAP) {
         return body;
       }
@@ -473,13 +506,13 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
     if (footer) {
       // 8 = 4 (\n\n around the footer) + 2 (\n\n before the notice) + 2 safety margin.
       const room =
-        STANDING_PR_BODY_CAP - build(undefined, '', undefined, notesSection).length - TRUNCATION_NOTICE.length - 8;
+        STANDING_PR_BODY_CAP - build(undefined, '', undefined, notesSection).length - truncationNotice.length - 8;
       if (room <= 0) {
         return build(undefined, '', undefined, notesSection);
       }
       return build(
         undefined,
-        `${truncateAtLineBoundary(footer, room)}\n\n${TRUNCATION_NOTICE}`,
+        `${truncateAtLineBoundary(footer, room)}\n\n${truncationNotice}`,
         undefined,
         notesSection,
       );
@@ -1602,12 +1635,21 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
 
+  // A sync release's body has no changelog per row, only the footer.
+  const shownOutput = sync ? versionOutput : versionOutputRows;
+  const shownUpdates = sync ? publishableUpdates(versionOutput) : [...dryUpdates, ...graduationUpdates];
+  const notice = truncationNotice(
+    shownOutput.changelogs,
+    shownUpdates,
+    graduatedPackageNames(shownOutput, workspaceVersions).length > 0,
+  );
   const body = renderPrBody(versionOutput, {
     supersedeWarning,
     notesRegion,
     renderSelectionBlock,
     syncGraduation,
     footer,
+    truncationNotice: notice,
     summaryLine,
     summaryTable,
   });

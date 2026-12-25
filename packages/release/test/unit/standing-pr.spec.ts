@@ -2622,18 +2622,42 @@ describe('runStandingPRUpdate', () => {
     expect(footer).not.toContain('Fix B bug');
   });
 
-  it("should truncate the PR body when a held-back row's changelog would exceed GitHub's limit", async () => {
+  it.each([
+    {
+      cause: 'a package with no record entry',
+      previousVersion: null,
+      revisionRange: 'HEAD',
+      action: 'first-release' as const,
+      hint: ' No entry in `releasekit.versions.json`, so the changelog spans the entire git history: `@scope/core`. Add one to scope it.',
+    },
+    {
+      cause: 'a graduation',
+      previousVersion: '0.9.0',
+      revisionRange: 'abc123..HEAD',
+      action: 'graduated' as const,
+      hint: " A graduating package's changelog covers its whole prerelease cycle.",
+    },
+    {
+      cause: 'a long release',
+      previousVersion: '0.9.0',
+      revisionRange: 'abc123..HEAD',
+      action: 'bumped' as const,
+      hint: '',
+    },
+  ])("should truncate a held-back changelog over GitHub's limit, and explain $cause", async (row) => {
     const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    // A no-baseline-tag package's full-history changelog: thousands of entries blow past 65,536 chars.
-    const hugeEntries = Array.from({ length: 4000 }, (_, i) => ({
-      type: 'added',
-      description: `feature number ${i} with some descriptive text to pad the changelog body length`,
-    }));
+    const entries = (length: number) =>
+      Array.from({ length }, (_, i) => ({
+        type: 'added',
+        description: `feature number ${i} with some descriptive text to pad the changelog body length`,
+      }));
+    const dryBase = createMockVersionOutput([
+      { packageName: '@scope/a', newVersion: '1.1.0' },
+      { packageName: '@scope/core', newVersion: '1.0.0' },
+    ]);
     const dryOutput = {
-      ...createMockVersionOutput([
-        { packageName: '@scope/a', newVersion: '1.1.0' },
-        { packageName: '@scope/core', newVersion: '1.0.0' },
-      ]),
+      ...dryBase,
+      updates: dryBase.updates.map((u) => (u.packageName === '@scope/core' ? { ...u, action: row.action } : u)),
       strategy: 'async' as const,
       changelogs: [
         {
@@ -2647,10 +2671,10 @@ describe('runStandingPRUpdate', () => {
         {
           packageName: '@scope/core',
           version: '1.0.0',
-          previousVersion: null,
-          revisionRange: 'HEAD',
+          previousVersion: row.previousVersion,
+          revisionRange: row.revisionRange,
           repoUrl: null,
-          entries: hugeEntries,
+          entries: entries(4000),
         },
       ],
     };
@@ -2685,6 +2709,7 @@ describe('runStandingPRUpdate', () => {
     // the 64,001–65,535 safety margin still fails the test.
     expect(body.length).toBeLessThanOrEqual(STANDING_PR_BODY_CAP);
     expect(body).toContain('Changelog truncated');
+    expect(body).toContain(`complete changelog is in its \`CHANGELOG.md\`.${row.hint}\n`);
     // The selection region above the changelog is preserved so the PR is still usable.
     expect(body).toContain('- [ ] `@scope/core` → 1.0.0');
   });
@@ -3417,6 +3442,7 @@ describe('runStandingPRUpdate', () => {
       packageName: string;
       newVersion: string;
       entries?: VersionChangelogEntry[];
+      repoUrl?: string;
     }
 
     // Each run honours exclude, stable and graduate like the engine: a graduating prerelease lands on its stable base,
@@ -3454,7 +3480,7 @@ describe('runStandingPRUpdate', () => {
             version: newVersion,
             previousVersion: null,
             revisionRange: 'HEAD',
-            repoUrl: null,
+            repoUrl: change?.repoUrl ?? null,
             entries: change?.entries ?? [{ type: 'added', description: `prerelease work in ${name}` }],
           });
         }
@@ -4001,6 +4027,31 @@ describe('runStandingPRUpdate', () => {
         expect(writeCall().stable).toBe(true);
         expect(body()).toContain('Merging this PR will publish **v1.1.0**');
         expect(body()).toContain('- [x] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
+      });
+
+      it.each([
+        ['mention the graduation in a truncated changelog once it is ticked', 'x', true],
+        ['not mention a graduation that is only offered', ' ', false],
+      ])('should %s', async (_, tick, blamed) => {
+        // Refs render as links, so the body goes over its limit while the manifest stays under its own.
+        const entries = Array.from({ length: 400 }, (_, i) => ({
+          type: 'added',
+          description: `add ${i}`,
+          issueIds: ['#1', '#2', '#3', '#4', '#5'],
+        }));
+        const { body } = await setup({
+          versions: syncVersions,
+          sync: true,
+          queued: [{ packageName: 'a', newVersion: '1.1.0-next.4', entries, repoUrl: 'https://github.com/owner/repo' }],
+          standingPr: { channelToggle: true },
+          body: `- [${tick}] graduate to stable → v1.1.0 <!-- rk-grad-sync -->`,
+        });
+
+        await run();
+
+        expect(body()).toContain('Changelog truncated');
+        expect(body()).toContain('so the changelog spans the entire git history. Add one to scope it.');
+        expect(body().includes('A graduating package')).toBe(blamed);
       });
 
       it('should hold the status when the queued changes need more than the line’s bump', async () => {
