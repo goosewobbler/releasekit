@@ -239,7 +239,15 @@ There is no OIDC equivalent for crates.io at this time.
 
 **Cause:** Branch protection or a ruleset blocks the workflow's direct push. In batch mode the packages are already on the registry by then: see [Recovering from a failed publish](#recovering-from-a-failed-publish).
 
-**Fix:** Push as an actor that may bypass the rule. Either pass a GitHub App's token to the action's [`github-token` input](./action.md#required-permissions-and-env), or pass a deploy key to its `ssh-key` input, and add the app or key to the bypass list. If your workflow does its own checkout, give `actions/checkout` the token or key: git uses the credentials it stored, even when [`git.httpsTokenEnv`](./configuration.md#git) names another token. Adding `github-actions[bot]` to the bypass list also works, but applies to every workflow in the repo: see [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals). A [standing PR](../packages/release/docs/ci-setup.md#standing-release-pr) avoids the push, since the release commit arrives by merge.
+**Fix:** Push as an actor on the rule's bypass list:
+
+- **GitHub App:** pass its token to the action's [`github-token` input](./action.md#required-permissions-and-env).
+- **Deploy key:** pass it to the action's `ssh-key` input.
+- **`github-actions[bot]`:** needs no token, but the bypass applies to every workflow in the repo. See [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals).
+
+If your workflow does its own checkout, give `actions/checkout` the token or key: git uses the credentials it stored, even when [`git.httpsTokenEnv`](./configuration.md#git) names another token.
+
+A [standing PR](../packages/release/docs/ci-setup.md#standing-release-pr) avoids pushing the release commit, since it arrives by merge.
 
 ---
 
