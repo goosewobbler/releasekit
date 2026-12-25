@@ -1629,7 +1629,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
 
-  // A sync release shows only the footer, the others also show a changelog per row.
+  // A sync release's body has no changelog per row, only the footer.
   const shownOutput = sync ? versionOutput : versionOutputRows;
   const shownUpdates = sync ? publishableUpdates(versionOutput) : [...dryUpdates, ...graduationUpdates];
   const notice = truncationNotice(
