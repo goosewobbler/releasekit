@@ -90,6 +90,21 @@ export function escapeChangelogMentions(text: string): string {
   return text.replace(CODE_SPAN_OR_MENTION, (match) => (match.startsWith('`') ? match : `\\${match}`));
 }
 
+// A mention takes in a package's version, dist-tag or `/*`. A lone backtick would pair with one added around it, and
+// backticks added inside a URL would become part of it.
+const CODE_SPAN_URL_LONE_BACKTICK_OR_MENTION =
+  /\\[\\`]|(?<!`)``(?!`)(?:[^`]|`(?!`))+``(?!`)|`[^`]*`|https?:\/\/[^\s()<>`]+|(`)|(?<![0-9A-Za-z_@\\/])\\?(@[A-Za-z0-9][A-Za-z0-9-]*(?:\/(?:\*|[A-Za-z0-9._-]*[A-Za-z0-9-]))?(?:@[0-9A-Za-z_.+^~-]*[0-9A-Za-z])?)/g;
+
+/** Code, not a backslash: GitHub lists an escaped `\@name` as a contributor to the release. */
+function codeChangelogMentions(line: string): string {
+  return line.replace(CODE_SPAN_URL_LONE_BACKTICK_OR_MENTION, (match, lone?: string, mention?: string) => {
+    if (mention) {
+      return `\`${mention}\``;
+    }
+    return lone ? '\\`' : match;
+  });
+}
+
 // A parenthesised `(#123)` or a bare `#123` at a word boundary, but not one already escaped (`\#`), a markdown link
 // (`[#123]`) or part of a `/`-path. One optional leading space is captured so a removed ref doesn't leave a double
 // space (bounded `( ?)`, not `(\s*)`, to avoid polynomial backtracking). Inline-code spans are skipped as in the
@@ -177,7 +192,7 @@ export function renderChangelogEntryLine(
   const line = credited
     ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/(?<!\.)\.$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
     : `${descriptionLine}${ending}`;
-  const escaped = escapeChangelogMentions(line);
+  const escaped = codeChangelogMentions(line);
   // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
   // removing a ref or a suffix edge can join the halves of a split opener.
   return escapeCommentOpeners(credited ? escaped.replace(SUFFIX_SLOT, () => credited) : escaped);
