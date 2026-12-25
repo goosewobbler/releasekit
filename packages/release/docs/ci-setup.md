@@ -504,7 +504,7 @@ Applying the label to a non-standing or unmerged PR doesn't match the relay's gu
 By default the standing PR generates only changelogs — LLM release notes are produced at **publish** time, so the workflow never depends on LLM availability on every push. To review and **edit** the release notes *before* merging, label the standing PR **`release:preview-notes`** (configurable via `ci.labels.previewNotes`).
 
 1. Add the label to the standing PR (`gh pr edit <n> --add-label release:preview-notes`).
-2. Adding the label starts an update, in which releasekit generates LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
+2. Adding the label starts an update that generates LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
 3. Edit the prose between the markers directly in the PR description. **Keep the marker comments** — they delimit the region that's read back.
 4. Merge as usual. Each package's notes in the region become its GitHub release body, except untouched notes cut at the 8,000-character cap, which are regenerated in full.
 
