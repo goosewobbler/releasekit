@@ -194,7 +194,7 @@ export async function recordBundledReleases(
         release: { version: string; entries: readonly VersionChangelogEntry[] },
         earlier: readonly string[],
       ) => {
-        // A stable primary's notes name the stable version its prereleases became, even one with no changes of its own.
+        // A stable primary's notes list earlier prereleases under this version, so it counts even with no changes itself.
         const graduates =
           !isPrerelease(primary.version) && !isPrerelease(release.version) && isPrerelease(earlier.at(-1) ?? '');
         return graduates || shownBundledEntries(release, primaryNotes).length > 0;
