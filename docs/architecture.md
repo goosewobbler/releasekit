@@ -153,7 +153,7 @@ Supported providers: OpenAI, Anthropic, Ollama (local), and any OpenAI-compatibl
 npm, Rust and Dart packages can coexist in a single repo under a single config. The version, notes, and publish stages are all package-manager aware:
 
 - Crates are discovered from their `Cargo.toml` files and Dart packages from their `pubspec.yaml`. `version.cargo.paths` and `version.pub.paths` point each package at a manifest elsewhere, relative to the package.
-- `publish.npm.enabled`, `publish.cargo.enabled` and `publish.pub.enabled` all default to `true`; set either to `false` to version and tag without publishing ([ADR-0004](./adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md)).
+- `publish.npm.enabled`, `publish.cargo.enabled` and `publish.pub.enabled` all default to `true`; set one to `false` to version and tag without publishing ([ADR-0004](./adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md)).
 
 Each crate and Dart package appears as a named entry in `VersionOutput.updates` alongside npm packages. Within a publish step the registries run in order: npm, then crates.io, then pub.dev.
 

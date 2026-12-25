@@ -45,7 +45,7 @@ releasekit init
 
 `init` also writes `releasekit.versions.json`, which holds each package's current version and the commit of its last release, read from the project's release tags. Check the entries it lists, then commit the file on its own: a commit that changes it doesn't count towards a release. The config keeps the shape of those tags, so the first release continues their series. See [`releasekit init`](cli.md#releasekit-init) for how it reads the tags.
 
-It picks one root changelog for a single package and one per package for a monorepo. The config for a single package:
+`init` sets up one root changelog for a single package, or a changelog per package for a monorepo. The config for a single package:
 
 > Comments (`//` and `/* … */`) and trailing commas are supported. Name the file `releasekit.config.jsonc` if you want your editor to accept comments without warnings — both filenames are auto-discovered.
 
