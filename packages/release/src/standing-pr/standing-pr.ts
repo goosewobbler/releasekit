@@ -110,8 +110,7 @@ const MANIFEST_GZIP = manifestPayload('<!-- gzip-base64');
 // Written before manifests were compressed, so still in open PRs.
 const MANIFEST_BASE64 = manifestPayload('<!-- base64');
 
-// A legitimate manifest is a few hundred KB even for a large monorepo. The cap keeps a bloated or hostile payload from
-// driving an unbounded decompression or JSON.parse.
+// Limits how far an edited manifest comment can decompress. Real manifests are a few hundred KB at most.
 const MAX_MANIFEST_BYTES = 1_000_000;
 
 // A write-access actor can edit the comment's base64, so the fields a merge will publish (packages, versions, tags)
@@ -606,7 +605,6 @@ export function assertManifestFits(m: StandingPRManifest): void {
 
 const UPDATE_FAILED_MARKER = '<!-- releasekit-update-failed -->';
 
-/** Reported on the PR, since its body and ticks no longer match the manifest a merge would publish. */
 async function reportingManifestFailure<T>(
   forge: Forge,
   prNumber: number | undefined,
@@ -1545,7 +1543,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     notesFiles: notesResult.files,
     createdAt: new Date().toISOString(),
     baseSha,
-    // Stands in for the release branch's head until the push below.
+    // Replaced with the release branch's head after the push below.
     headSha: baseSha,
     firstUpdatedAt,
     overrideLabels: extractOverrideLabels(effectiveLabels, ciConfig),

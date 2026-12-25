@@ -6,8 +6,7 @@ import { parseManifest } from '../../src/standing-pr/standing-pr.js';
 
 const FIXTURES = join(import.meta.dirname, '../fixtures/manifests');
 
-// The wrapper every release up to 0.49.0 wrote, kept literal so a change to serializeManifest can't hide a break.
-function manifestComment(manifest: unknown): string {
+function legacyManifestComment(manifest: unknown): string {
   const encoded = Buffer.from(JSON.stringify(manifest)).toString('base64');
   return [
     '<!-- releasekit-manifest -->',
@@ -25,11 +24,11 @@ describe.each(fixtures)('the manifest persisted in %s', (file) => {
   const persisted = JSON.parse(readFileSync(join(FIXTURES, file), 'utf-8'));
 
   it('should parse', () => {
-    expect(() => parseManifest(manifestComment(persisted))).not.toThrow();
+    expect(() => parseManifest(legacyManifestComment(persisted))).not.toThrow();
   });
 
   it("should render each changelog's release notes", async () => {
-    const { versionOutput } = parseManifest(manifestComment(persisted));
+    const { versionOutput } = parseManifest(legacyManifestComment(persisted));
 
     const result = await runPipeline(
       versionOutputToChangelogInput(versionOutput),
