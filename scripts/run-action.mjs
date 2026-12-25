@@ -32,11 +32,9 @@ function pushBooleanFlag(args, flag, value, defaultValue = false) {
 }
 
 /**
- * - `supportsDryRun`: whether the CLI command has a dry run. Without one, the `dry-run` input is an error.
- * - `pushes`: whether it pushes to the repo, `'with-apply'` if only when the `apply` input is set. action.yml's
- *   "Resolve push access" step repeats this, as it runs before Node is set up.
- * - `resultFile`: whether the CLI writes its result to `--output`, away from the subprocess and log noise on stdout.
- * - `writeOutputs`: sets the mode's own outputs from the CLI's result, on a failure too with `outputsOnFailure`.
+ * - `pushes`: `'with-apply'` means only when the `apply` input is set. action.yml's "Resolve push access" step repeats
+ *   this, as it runs before Node is set up.
+ * - `resultFile`: the CLI writes its result to `--output`, because stdout also carries log noise.
  */
 export const MODES = {
   release: {
