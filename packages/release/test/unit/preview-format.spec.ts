@@ -347,7 +347,7 @@ describe('formatPreviewComment', () => {
     if (firstChangelog) {
       firstChangelog.entries = [{ type: 'fixed', description: 'Accept ` in paths', scope: '@org/team' }];
     }
-    expect(formatPreviewComment(withBacktick)).toContain('- **`@org/team`**: Accept ` in paths');
+    expect(formatPreviewComment(withBacktick)).toContain('- **`@org/team`**: Accept \\` in paths');
   });
 
   it('should wrap each package changelog in details element', () => {

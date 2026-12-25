@@ -78,66 +78,30 @@ export function renderIssueRefs(
   return rendered ? `(${rendered})` : '';
 }
 
-// A mention is a word-boundary `@name` or `@org/team`, which scoped package names, with an optional version or dist-tag,
-// also match. The lookbehind skips emails and mid-word `@`.
-const MENTION =
-  /(?<![0-9A-Za-z_@\\/])\\?(@[A-Za-z0-9][A-Za-z0-9-]*(?:\/(?:\*|[A-Za-z0-9._-]*[A-Za-z0-9-]))?(?:@[0-9A-Za-z_.+^~-]*[0-9A-Za-z])?)/;
-// GitHub doesn't read a mention inside a URL, and a compare link's tags can hold a package name.
-const BACKTICKS_URL_OR_MENTION = new RegExp(`\\\\[\\\\\`]|\`+|https?://[^\\s()<>\`]+|${MENTION.source}`, 'g');
+// A mention is a word-boundary `@name` or `@org/team`, which scoped package names also match. The lookbehind skips
+// emails, mid-word `@` and an already-escaped `\@`. Inline-code spans are matched first and left alone, since GitHub
+// doesn't linkify a mention inside code. Only single-backtick spans: the variable-length ```(`+)…\1``` form
+// backtracks polynomially on adversarial backtick runs (ReDoS), and a mention in a rare multi-backtick span just gets
+// a harmless backslash.
+const CODE_SPAN_OR_MENTION = /`[^`]*`|(?<![0-9A-Za-z_@\\/])@[A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9._-]+)?/g;
 
-function escapeBlockMentions(block: string): string {
-  if (!MENTION.test(block)) {
-    return block;
-  }
-  const runs = new Map<number, number[]>();
-  for (const { 0: run, index } of [...block.matchAll(/`+/g)].reverse()) {
-    const starts = runs.get(run.length);
-    if (starts) {
-      starts.push(index);
-    } else {
-      runs.set(run.length, [index]);
-    }
-  }
-  let codeEnd = 0;
-  return block.replace(BACKTICKS_URL_OR_MENTION, (match, mention: string | undefined, offset: number) => {
-    if (offset < codeEnd) {
-      return match;
-    }
+/** Unescaped, GitHub turns these into mentions that ping or subscribe a real user, org or team. */
+export function escapeChangelogMentions(text: string): string {
+  return text.replace(CODE_SPAN_OR_MENTION, (match) => (match.startsWith('`') ? match : `\\${match}`));
+}
+
+// A mention takes in a package's version, dist-tag or `/*`. A lone backtick would pair with one added around it.
+const CODE_SPAN_LONE_BACKTICK_OR_MENTION =
+  /`[^`]*`|(`)|(?<![0-9A-Za-z_@\\/])\\?(@[A-Za-z0-9][A-Za-z0-9-]*(?:\/(?:\*|[A-Za-z0-9._-]*[A-Za-z0-9-]))?(?:@[0-9A-Za-z_.+^~-]*[0-9A-Za-z])?)/g;
+
+/** Code, not a backslash: GitHub lists an escaped `\@name` as a contributor to the release. */
+function codeChangelogMentions(line: string): string {
+  return line.replace(CODE_SPAN_LONE_BACKTICK_OR_MENTION, (match, lone?: string, mention?: string) => {
     if (mention) {
       return `\`${mention}\``;
     }
-    if (!match.startsWith('`')) {
-      return match;
-    }
-    // A code span closes at the next run of as many backticks.
-    const closers = runs.get(match.length) ?? [];
-    while ((closers.at(-1) ?? Number.POSITIVE_INFINITY) <= offset) {
-      closers.pop();
-    }
-    const close = closers.at(-1);
-    if (close === undefined) {
-      // Unpaired backticks would pair with the ones added around a later mention.
-      return MENTION.test(block.slice(offset)) ? match.replaceAll('`', '\\`') : match;
-    }
-    codeEnd = close + match.length;
-    return match;
+    return lone ? '\\`' : match;
   });
-}
-
-// The capture keeps the fenced blocks, at the odd indexes.
-const FENCED_BLOCK = /^(```[^`\n]*\n[\s\S]*?\n```[ \t]*)$/m;
-// A code span can wrap onto the next line, but not into another paragraph, list item or heading.
-const BLOCK_BREAK = /\n(?=[ \t]*(?:\r?\n|[-*+] |\d+[.)] |#))/;
-
-/**
- * Written as code, since GitHub otherwise reads these as mentions that ping a real user, org or team. A backslash isn't
- * enough: a release still lists an escaped `\@name` as a contributor.
- */
-export function escapeChangelogMentions(text: string): string {
-  return text
-    .split(FENCED_BLOCK)
-    .map((part, i) => (i % 2 ? part : part.split(BLOCK_BREAK).map(escapeBlockMentions).join('\n')))
-    .join('');
 }
 
 // A parenthesised `(#123)` or a bare `#123` at a word boundary, but not one already escaped (`\#`), a markdown link
@@ -227,7 +191,7 @@ export function renderChangelogEntryLine(
   const line = credited
     ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/(?<!\.)\.$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
     : `${descriptionLine}${ending}`;
-  const escaped = escapeChangelogMentions(line);
+  const escaped = codeChangelogMentions(line);
   // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
   // removing a ref or a suffix edge can join the halves of a split opener.
   return escapeCommentOpeners(credited ? escaped.replace(SUFFIX_SLOT, () => credited) : escaped);

@@ -2975,7 +2975,7 @@ describe('runStandingPRUpdate', () => {
       });
 
       expect(body).toContain(
-        'Previous release v0.24.0 &lt;!-- releasekit-notes:`@scope/core` --> is partially published',
+        'Previous release v0.24.0 &lt;!-- releasekit-notes:\\@scope/core --> is partially published',
       );
       expect(extractNotesRegions(body, versionOutput)).toEqual({ '@scope/core': 'HUMAN NOTES' });
     });
@@ -4543,14 +4543,14 @@ describe('runStandingPRUpdate', () => {
       const credited = (cl: Changelog) => `- Fix, thank you @alice (${cl.packageName})`;
       const seeded = await update(output(initial), undefined, credited);
 
-      expect(seeded.body).toContain('thank you `@alice`');
-      expect(seeded.body).not.toMatch(/(?<!`)@alice/);
+      expect(seeded.body).toContain('thank you \\@alice');
+      expect(seeded.body).not.toMatch(/(?<!\\)@alice/);
 
       await update(output(newCommitForB), seeded, credited);
 
       expect(generatedFor).toEqual([['pkg-b']]);
       expect(await publish(output(initial), seeded, credited)).toMatchObject({
-        'pkg-a': '- Fix, thank you `@alice` (pkg-a)',
+        'pkg-a': '- Fix, thank you \\@alice (pkg-a)',
       });
     });
 
@@ -6350,8 +6350,8 @@ describe('publishFromManifest', () => {
 
       const body = await expectRefusedWithReport(forge, /does not correspond to any package/);
 
-      expect(body).toContain('| 1.2.3 `@org/team` --> x |');
-      expect(body).toContain('## ❌ Release of v1.2.3 `@org/team` --> x was refused');
+      expect(body).toContain('| 1.2.3 \\@org/team --> x |');
+      expect(body).toContain('## ❌ Release of v1.2.3 \\@org/team --> x was refused');
       expect(body).toContain('````');
       expect(body).not.toContain('<!-- releasekit-publish-failure-status: resolved');
       expect((await detectUnresolvedFailure(forge, 99))?.previousLabel).toBe('v1.2.3 @org/team --> x');
