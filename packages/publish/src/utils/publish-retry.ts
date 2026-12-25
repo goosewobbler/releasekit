@@ -63,7 +63,7 @@ export function requestedWait(error: unknown, now = Date.now()): number | undefi
   return wait > 0 ? wait : undefined;
 }
 
-/** What is left of the time a run may spend waiting on rate limits, in ms. */
+/** The time a run may still spend waiting on rate limits, in ms. */
 export interface RateLimitBudget {
   remaining: number;
 }
@@ -75,7 +75,6 @@ export interface PublishRetryOptions {
   initialDelay: number;
   /** Base backoff delay in ms when the registry doesn't say how long to wait; doubled each time. */
   rateLimitDelay: number;
-  /** Reduced by each wait. */
   rateLimitBudget: RateLimitBudget;
   registryName: string;
   sleep?: (ms: number) => Promise<void>;

@@ -136,7 +136,13 @@ Paths are resolved relative to the project root (the directory containing `relea
 
 **Cause:** The registry answered `429`. This is most common on crates.io when a release has many crates, above all new ones.
 
-**Fix:** None needed if it recovers. releasekit waits as long as the registry asks, or else 1 minute, doubling each time. A run waits 30 minutes at most in total, then fails with the registry's error; raise [`publish.retry.maxRateLimitWait`](./configuration.md#publishretry) if a release needs longer, and check the job's `timeout-minutes` allows for it. In standing-PR mode, keep the whole publish under 2 hours: after that, a standing-PR update stops waiting for it and can bump its versions again. A GitHub App token expires after an hour, so a longer run can't push its tags with one. In a direct release, don't merge to the release branch while it waits, or its final push is rejected. Re-running the publish later is also safe: versions that already landed are skipped.
+**Fix:** None needed if it recovers. releasekit waits as long as the registry asks, or else 1 minute, doubling each time. After 30 minutes of waiting in total, the run fails with the registry's error. Re-running it later is safe: versions that already landed are skipped.
+
+If a release needs longer, raise [`publish.retry.maxRateLimitWait`](./configuration.md#publishretry) and check that the job's `timeout-minutes` allows for it. During a long wait:
+
+- **GitHub App token:** it expires after an hour, so a longer run can't push its tags with one.
+- **Standing-PR mode:** keep the whole publish under 2 hours. After that, a standing-PR update stops waiting for it and can bump its versions again.
+- **Direct release:** don't merge to the release branch, or the run's final push is rejected.
 
 ---
 
