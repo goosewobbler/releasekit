@@ -90,6 +90,15 @@ function describeMissingContext(context: GitHubContext | null, repository: strin
   return ['GITHUB_TOKEN is not set', `Set GITHUB_TOKEN to a token with access to ${repository}`];
 }
 
+/** The pattern HEAD's commit message matches, so a release never fires on its own commit. */
+export async function headSkipPattern(projectDir: string, patterns: string[] = []): Promise<string | undefined> {
+  if (patterns.length === 0) {
+    return undefined;
+  }
+  const message = await getHeadCommitMessage(projectDir);
+  return message ? matchesSkipPattern(message, patterns) : undefined;
+}
+
 export function matchesSkipPattern(commitMessage: string, patterns: string[]): string | undefined {
   return patterns.find((p) => commitMessage.includes(p));
 }

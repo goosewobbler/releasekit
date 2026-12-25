@@ -1,3 +1,5 @@
+import { info } from '@releasekit/core';
+
 export interface LabelConfig {
   graduate: string;
   graduatePackagePrefix: string;
@@ -108,6 +110,15 @@ export function composeBumpFromLabels(prLabels: string[], labels: LabelConfig = 
     return 'patch';
   }
   return undefined;
+}
+
+export function resolveScopeFlag(scope: string, scopeLabels: Record<string, string> | undefined): string {
+  if (!scopeLabels || Object.keys(scopeLabels).length === 0) {
+    throw new Error(`--scope "${scope}" provided but ci.scopeLabels is not configured`);
+  }
+  const target = resolveScopeToTarget(scope, scopeLabels);
+  info(`Scope "${scope}" resolved to target: ${target}`);
+  return target;
 }
 
 export function resolveScopeToTarget(scopeName: string, scopeLabels: Record<string, string>): string {
