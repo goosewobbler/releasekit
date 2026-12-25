@@ -45,6 +45,8 @@ Edits can still be lost or bypassed:
 
 The manifest comment carries the machine state for the merge: the computed versions, the base SHA the plan was built against, the release-branch commit it describes, the labels in force, the selection and channel choices, and hashes that tell untouched notes from edited ones. At publish it's checked against the merged source, so it can't publish anything that isn't in the merged code (see **Manifest integrity** under [Label semantics in standing-pr mode](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode)). Once anyone but the bot edits it, it's void: `standing-pr update` ignores and rewrites it, and publish refuses it.
 
+If an update can't write the manifest, it fails and comments the reason on the PR. Don't merge the PR while that comment is unresolved: the merge won't publish what you expect. The next successful update marks the comment resolved.
+
 Don't edit it. To regenerate it, re-run the Standing Release PR workflow, or wait for the next push or scheduled run. Don't run `standing-pr update` from a local checkout to do it: the command discards uncommitted changes, commits any untracked files along with the version bumps, and force-pushes the release branch with your credentials — and outside the workflow it can leave the branch and the manifest out of step.
 
 ## Who can change what

@@ -114,6 +114,17 @@ describe('runReleaseDraft', () => {
     expect(created).not.toBeNull();
   });
 
+  it('should fail before opening an issue when the manifest would be too large to publish', async () => {
+    mockRunRelease.mockResolvedValue({
+      versionOutput,
+      notesGenerated: true,
+      releaseNotes: { '@scope/core': 'a'.repeat(1_000_000) },
+    });
+
+    await expect(runReleaseDraft(baseOptions)).rejects.toThrow(/over the 1000000-byte limit for publishing/);
+    expect(forge.createdIssues).toEqual([]);
+  });
+
   it('should reuse the existing open draft issue (with a manifest comment) instead of stacking a new one', async () => {
     const seeded = createFakeForge({
       openIssues: [{ number: 7, url: 'u', labels: [DRAFT_LABEL] }],

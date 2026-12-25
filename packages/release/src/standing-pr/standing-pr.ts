@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   type CIConfig,
   configuredRefsMode,
@@ -10,7 +11,16 @@ import type {
   VersionPackageUpdate,
   WorkspaceDependencyGraph,
 } from '@releasekit/core';
-import { deriveReleaseChannel, info, markerData, stableBase, success, warn } from '@releasekit/core';
+import {
+  deriveReleaseChannel,
+  escapeChangelogMentions,
+  escapeCommentOpeners,
+  info,
+  markerData,
+  stableBase,
+  success,
+  warn,
+} from '@releasekit/core';
 import {
   VersionChangelogEntrySchema,
   VersionOutputSchema,
@@ -94,14 +104,13 @@ const DENIED_NOTICES: Record<DeniedChange | 'label', { marker: string; notice: (
 const MANIFEST_SCHEMA_MIN_VERSION = 1;
 
 // Raw payload only; decoding and validation stay in parseManifest for its specific error messages.
-const MANIFEST_BASE64 = markerData<string>({
-  open: '<!-- base64',
-  serialize: (encoded) => encoded,
-  deserialize: (payload) => payload || null,
-});
+const manifestPayload = (open: string) =>
+  markerData<string>({ open, serialize: (encoded) => encoded, deserialize: (payload) => payload || null });
+const MANIFEST_GZIP = manifestPayload('<!-- gzip-base64');
+// Written before manifests were compressed, so still in open PRs.
+const MANIFEST_BASE64 = manifestPayload('<!-- base64');
 
-// A legitimate manifest is a few KB even for a large monorepo; reject anything far larger before parsing so a
-// bloated (or hostile) payload can't drive an unbounded JSON.parse.
+// Limits how far an edited manifest comment can decompress. Real manifests are a few hundred KB at most.
 const MAX_MANIFEST_BYTES = 1_000_000;
 
 // A write-access actor can edit the comment's base64, so the fields a merge will publish (packages, versions, tags)
@@ -534,6 +543,8 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
 
 const GITHUB_COMMENT_LIMIT = 65_536;
 
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
 interface PooledManifest {
   versionOutput: { changelogs: Record<string, unknown>[] } & Record<string, unknown>;
   sharedPackageEntryPool?: VersionChangelogEntry[];
@@ -607,38 +618,85 @@ function largestManifestParts(pooled: PooledManifest, count: number): string {
     .join(', ');
 }
 
-function assertManifestCommentFits(m: StandingPRManifest): void {
+export function assertManifestFits(m: StandingPRManifest): void {
+  const pooled = poolSharedPackageEntries(m);
   const { length } = serializeManifest(m);
+  const bytes = Buffer.byteLength(JSON.stringify(pooled));
+  let problem: string;
   if (length > GITHUB_COMMENT_LIMIT) {
-    throw new Error(
-      `Release manifest comment is ${length} characters, over GitHub's ${GITHUB_COMMENT_LIMIT}-character ` +
-        `comment limit. Largest parts, in characters of JSON before base64: ${largestManifestParts(poolSharedPackageEntries(m), 5)}`,
-    );
+    problem = `Release manifest comment is ${length} characters, too long for GitHub's ${GITHUB_COMMENT_LIMIT}-character comment limit.`;
+  } else if (bytes > MAX_MANIFEST_BYTES) {
+    problem = `Release manifest is ${bytes} bytes before compression, over the ${MAX_MANIFEST_BYTES}-byte limit for publishing it.`;
+  } else {
+    return;
+  }
+  throw new Error(
+    `${problem} Largest parts, in characters of JSON before compression: ${largestManifestParts(pooled, 5)}. ` +
+      'Graduating or releasing fewer packages at once makes it smaller.',
+  );
+}
+
+const UPDATE_FAILED_MARKER = '<!-- releasekit-update-failed -->';
+
+async function reportingManifestFailure<T>(
+  forge: Forge,
+  prNumber: number | undefined,
+  step: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (prNumber !== undefined) {
+      // GitHub's outage pages arrive as the message.
+      const reason = escapeChangelogMentions(escapeCommentOpeners(messageOf(err).replace(/\s+/g, ' ').slice(0, 1000)));
+      const notice = `> ⚠️ **This PR couldn't be updated, so merging it won't publish what is ticked now.** ${reason}`;
+      await forge
+        .upsertMarkerComment(prNumber, UPDATE_FAILED_MARKER, `${UPDATE_FAILED_MARKER}\n\n${notice}`)
+        .catch((postErr) => warn(`Could not post the update failure: ${messageOf(postErr)}`));
+    }
+    throw err;
+  }
+}
+
+async function resolveUpdateFailure(forge: Forge, prNumber: number): Promise<void> {
+  const resolved = `${UPDATE_FAILED_MARKER}\n\n> ✅ An earlier update of this PR failed. It is up to date again.`;
+  try {
+    const comment = await forge.findComment(prNumber, UPDATE_FAILED_MARKER);
+    if (comment && isBotComment(comment) && comment.body !== resolved) {
+      await forge.updateComment(comment.id, resolved);
+    }
+  } catch (err) {
+    warn(`Could not clear the update failure notice: ${messageOf(err)}`);
   }
 }
 
 export function serializeManifest(m: StandingPRManifest, marker = MANIFEST_MARKER): string {
-  const encoded = Buffer.from(JSON.stringify(poolSharedPackageEntries(m))).toString('base64');
+  const encoded = gzipSync(JSON.stringify(poolSharedPackageEntries(m))).toString('base64');
   return [
     marker,
     '<details><summary>Release manifest (do not edit)</summary>',
     '',
-    MANIFEST_BASE64.encode(encoded),
+    MANIFEST_GZIP.encode(encoded),
     '',
     '</details>',
   ].join('\n');
 }
 
 export function parseManifest(commentBody: string): StandingPRManifest {
-  const encoded = MANIFEST_BASE64.decode(commentBody);
+  const gzipped = MANIFEST_GZIP.decode(commentBody);
+  const encoded = gzipped ?? MANIFEST_BASE64.decode(commentBody);
   if (!encoded) {
     throw new Error('Release manifest not found or malformed');
   }
 
   let json: string;
   try {
-    json = Buffer.from(encoded, 'base64').toString('utf-8');
-  } catch {
+    const bytes = Buffer.from(encoded, 'base64');
+    json = (gzipped ? gunzipSync(bytes, { maxOutputLength: MAX_MANIFEST_BYTES }) : bytes).toString('utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error(`Release manifest is too large (limit ${MAX_MANIFEST_BYTES} bytes) — refusing to parse.`);
+    }
     throw new Error('Release manifest encoding is invalid');
   }
 
@@ -1524,7 +1582,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     notesFiles: notesResult.files,
     createdAt: new Date().toISOString(),
     baseSha,
-    // Stands in for the release branch's head, which has the same length, until the push below.
+    // Replaced with the release branch's head after the push below.
     headSha: baseSha,
     firstUpdatedAt,
     overrideLabels: extractOverrideLabels(effectiveLabels, ciConfig),
@@ -1535,7 +1593,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     prereleased: write.prereleaseScope.length > 0 ? [...write.prereleaseScope].sort() : undefined,
     notesRegions: Object.keys(notesRegionStates).length > 0 ? notesRegionStates : undefined,
   };
-  assertManifestCommentFits(manifest);
+  await reportingManifestFailure(forge, existingStandingPr?.number, () => assertManifestFits(manifest));
 
   info(`Committing and pushing '${branch}'...`);
   // With nothing ticked there's nothing to commit, and GitHub won't open a PR with no commits.
@@ -1696,8 +1754,13 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   }
 
   manifest.headSha = releaseBranchSha;
-  await forge.upsertMarkerComment(prNumber, MANIFEST_MARKER, serializeManifest(manifest));
+  await reportingManifestFailure(forge, prNumber, () =>
+    forge.upsertMarkerComment(prNumber, MANIFEST_MARKER, serializeManifest(manifest)),
+  );
   success(`Manifest written to PR #${prNumber}`);
+  if (existing) {
+    await resolveUpdateFailure(forge, prNumber);
+  }
 
   const gate = mergeGate({
     conflicts: overrides.conflicts,

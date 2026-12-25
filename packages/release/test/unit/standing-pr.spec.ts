@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import type { Package } from '@manypkg/get-packages';
 import type { CIConfig } from '@releasekit/config';
 import type { VersionChangelogEntry, VersionPackageChangelog, VersionPackageUpdate } from '@releasekit/core';
@@ -176,8 +178,8 @@ function rawManifestComment(manifest: unknown): string {
 }
 
 function decodeManifestComment(body: string) {
-  const encoded = /<!-- base64 (\S+) -->/.exec(body)?.[1] ?? '';
-  return JSON.parse(Buffer.from(encoded, 'base64').toString('utf-8'));
+  const encoded = /<!-- gzip-base64 (\S+) -->/.exec(body)?.[1] ?? '';
+  return JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf-8'));
 }
 
 const MERGE_HINT = '> Merge this PR to publish. The release will be triggered automatically.';
@@ -237,7 +239,7 @@ describe('serializeManifest / parseManifest', () => {
   it('should round-trip a manifest through serialize/parse', () => {
     const serialized = serializeManifest(baseManifest);
     expect(serialized).toContain('<!-- releasekit-manifest -->');
-    expect(serialized).toMatch(/<!-- base64 [A-Za-z0-9+/=]+ -->/);
+    expect(serialized).toMatch(/<!-- gzip-base64 [A-Za-z0-9+/=]+ -->/);
 
     const parsed = parseManifest(serialized);
     expect(parsed.schemaVersion).toBe(1);
@@ -266,9 +268,15 @@ describe('serializeManifest / parseManifest', () => {
     expect(() => parseManifest('No marker here')).toThrow(/not found or malformed/);
   });
 
-  it('should throw when manifest encoding is invalid', () => {
-    const bad = '<!-- releasekit-manifest -->\n<!-- base64 !!!invalid!!! -->';
+  it.each(['base64', 'gzip-base64'])('should throw when a %s manifest is invalid', (encoding) => {
+    const bad = `<!-- releasekit-manifest -->\n<!-- ${encoding} !!!invalid!!! -->`;
     expect(() => parseManifest(bad)).toThrow(/encoding is invalid|malformed/);
+  });
+
+  it('should refuse a small comment that decompresses past the size limit', () => {
+    const bomb = serializeManifest({ ...baseManifest, releaseNotes: { '@scope/core': 'a'.repeat(2_000_000) } });
+    expect(bomb.length).toBeLessThan(10_000);
+    expect(() => parseManifest(bomb)).toThrow(/too large/);
   });
 
   it('should throw when schemaVersion is incompatible', () => {
@@ -2746,13 +2754,13 @@ describe('runStandingPRUpdate', () => {
       };
     }
 
-    async function update(versionOutput: ReturnType<typeof sharedPackageOutput>) {
+    async function update(versionOutput: ReturnType<typeof sharedPackageOutput>, seed: FakeForgeSeed = {}) {
       const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
       vi.mocked(runVersionStep).mockResolvedValue(
         versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
       );
       vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-      const forge = await mockForge({ standingPR: null });
+      const forge = await mockForge({ standingPR: null, ...seed });
       const run = runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
       return { forge, run };
     }
@@ -2770,15 +2778,68 @@ describe('runStandingPRUpdate', () => {
       expect(parseManifest(comment).versionOutput).toEqual(versionOutput);
     });
 
-    it("should fail before pushing or posting anything when the manifest is over GitHub's comment limit", async () => {
-      const { forge, run } = await update(sharedPackageOutput(20, 40));
+    it('should fit a manifest of about 100k characters of JSON in the comment', async () => {
+      const versionOutput = sharedPackageOutput(20, 34);
+      const { forge, run } = await update(versionOutput);
+      await run;
+
+      const comment = forge.upsertedComments.findLast((c) => c.marker === MANIFEST_MARKER)?.body as string;
+      expect(JSON.stringify(decodeManifestComment(comment)).length).toBeGreaterThan(100_000);
+      expect(comment.length).toBeLessThan(65_536);
+      expect(parseManifest(comment).versionOutput).toEqual(versionOutput);
+    });
+
+    it('should fail before pushing when it would compress to fit but be too large to publish', async () => {
+      const output = sharedPackageOutput(2, 1);
+      for (const entry of output.changelogs.flatMap((cl) => cl.entries)) {
+        entry.description = 'a'.repeat(1_000_000);
+      }
+      const { run } = await update(output);
 
       await expect(run).rejects.toThrow(
-        /^Release manifest comment is \d+ characters, over GitHub's 65536-character comment limit\. Largest parts, in characters of JSON before base64: changelog @scope\/pkg-\d+ \(\d+\)/,
+        /^Release manifest is \d+ bytes before compression, over the 1000000-byte limit/,
       );
       expect(fakeGit.pushed).toEqual([]);
-      expect(forge.createdPullRequests).toEqual([]);
-      expect(forge.upsertedComments.filter((c) => c.marker === MANIFEST_MARKER)).toEqual([]);
+    });
+
+    describe("when it's over GitHub's comment limit", () => {
+      // Hashes, as repetitive text would compress to fit.
+      function oversizedOutput() {
+        const output = sharedPackageOutput(20, 40);
+        for (const entry of output.changelogs.flatMap((cl) => cl.entries)) {
+          entry.description = createHash('sha512').update(entry.id).digest('hex');
+        }
+        return output;
+      }
+
+      it('should fail before pushing or opening a PR', async () => {
+        const { forge, run } = await update(oversizedOutput());
+
+        await expect(run).rejects.toThrow(
+          /^Release manifest comment is \d+ characters, too long for GitHub's 65536-character comment limit\. Largest parts, in characters of JSON before compression: changelog @scope\/pkg-\d+ \(\d+\)/,
+        );
+        expect(fakeGit.pushed).toEqual([]);
+        expect(forge.createdPullRequests).toEqual([]);
+        expect(forge.upsertedComments).toEqual([]);
+      });
+
+      it('should say why on the standing PR, and clear that once an update succeeds', async () => {
+        const failed = await update(oversizedOutput(), { standingPR: openStandingPR(99) });
+        await expect(failed.run).rejects.toThrow(/comment limit/);
+
+        const notice = failed.forge.upsertedComments.at(-1);
+        expect(notice).toMatchObject({ prNumber: 99, marker: '<!-- releasekit-update-failed -->' });
+        expect(notice?.body).toContain("too long for GitHub's 65536-character comment limit");
+        expect(fakeGit.pushed).toEqual([]);
+
+        const next = await update(sharedPackageOutput(2, 1), {
+          standingPR: openStandingPR(99),
+          comments: [{ id: 5, prNumber: 99, body: notice?.body ?? '', user: BOT }],
+        });
+        await next.run;
+
+        expect((await next.forge.findComment(99, '<!-- releasekit-update-failed -->'))?.body).toContain('up to date');
+      });
     });
   });
 
