@@ -38,6 +38,15 @@ describe('createNotesCommand', () => {
       expect(runPipeline).toHaveBeenCalledWith(expect.anything(), {}, false);
     });
 
+    it('should pass on which packages get their own GitHub release', async () => {
+      const githubRelease = { enabled: true, perPackage: true, skipPackages: ['lib'] };
+      vi.mocked(loadConfig).mockReturnValue({ publish: { githubRelease } } as never);
+
+      await createNotesCommand().parse(['node', 'test', 'generate', '-i', 'input.json']);
+
+      expect(runPipeline).toHaveBeenCalledWith(expect.anything(), { githubRelease }, false);
+    });
+
     it('should disable changelog with --no-changelog', async () => {
       vi.mocked(loadConfig).mockReturnValue(undefined as never);
 

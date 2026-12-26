@@ -83,7 +83,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  function setUpRepo(): void {
+  function setUpRepo(skipPackages: string[]): void {
     const remote = join(root, 'remote.git');
     git(root, 'init', '-q', '--bare', '-b', 'main', remote);
     mkdirSync(repo);
@@ -99,7 +99,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
           primaryPackages: ['app'],
         },
         notes: { changelog: { mode: 'both' }, releaseNotes: { contributors: {} } },
-        publish: { npm: { enabled: false } },
+        publish: { npm: { enabled: false }, githubRelease: { skipPackages } },
       }),
     );
     const manifests = {
@@ -143,7 +143,7 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
   }
 
   it("should bundle a dependency's release into its primary's notes and credit its outside author, but not in the changelog", async () => {
-    setUpRepo();
+    setUpRepo(['lib']);
     commit('lib', 'fix(app,lib): plug a leak (#12)');
     commit('app', 'feat(app): add a feature');
     const output = join(root, 'release.json');
@@ -173,5 +173,50 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     expect(changelog).not.toContain('thank you');
     expect(changelog).not.toContain('@outsider');
     expect(git(repo, 'show', 'HEAD:packages/lib/CHANGELOG.md')).toContain('- plug a leak');
+  });
+
+  it("should link a dependency's own releases, from this run and an earlier one", async () => {
+    setUpRepo([]);
+    const release = (...args: string[]) =>
+      createReleaseCommand().parseAsync(['node', 'release', '--skip-verification', '--project-dir', repo, ...args]);
+    commit('lib', 'fix(lib): plug a leak');
+    await release('--target', 'lib');
+    commit('lib', 'fix(lib): plug another leak (#12)');
+    commit('app', 'feat(app): add a feature');
+    await release();
+
+    const tags = git(repo, 'tag', '--list', 'lib@*').split('\n').slice(1);
+    expect(tags).toHaveLength(2);
+    const links = tags.map(
+      (tag) => `[${tag.replace('lib@v', '')}](${REPO_URL}/releases/tag/${encodeURIComponent(tag)})`,
+    );
+    const app = git(repo, 'tag', '--list', 'app@*').split('\n').at(-1);
+    const body = readFileSync(join(bin, `${app}.md`), 'utf-8');
+    expect(body).toContain(`\n\nRelease notes: ${links.join(', ')}`);
+    expect(body).not.toContain('plug a leak');
+    expect(body).toContain('### Contributors\n\n- @outsider');
+    expect(readFileSync(join(bin, `${tags[0]}.md`), 'utf-8')).toContain('plug a leak');
+  });
+
+  it('should bundle a dependency in full when the run creates no GitHub releases', async () => {
+    setUpRepo([]);
+    commit('lib', 'fix(lib): plug a leak');
+    commit('app', 'feat(app): add a feature');
+    const output = join(root, 'release.json');
+
+    await createReleaseCommand().parseAsync([
+      'node',
+      'release',
+      '--skip-github-release',
+      '--skip-verification',
+      '--json',
+      '--output',
+      output,
+      '--project-dir',
+      repo,
+    ]);
+
+    const { data } = JSON.parse(readFileSync(output, 'utf-8'));
+    expect(data.releaseNotes.app).toContain('### lib 1.1.0\n\n#### Fixed\n\n- plug a leak');
   });
 });

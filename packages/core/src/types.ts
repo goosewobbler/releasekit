@@ -61,6 +61,8 @@ export interface VersionBundledPackage {
 export interface VersionBundledRelease {
   packageName: string;
   version: string;
+  /** Absent when the release has no tag here, and in older manifests. */
+  tag?: string;
   entries: VersionChangelogEntry[];
 }
 

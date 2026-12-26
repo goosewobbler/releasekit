@@ -47,10 +47,17 @@ export async function runVersionStep(options: ReleaseOptions, workspace?: Worksp
   return getJsonData() as VersionOutput;
 }
 
-export async function runNotesStep(versionOutput: VersionOutput, options: ReleaseOptions): Promise<NotesStepResult> {
+export async function runNotesStep(
+  versionOutput: VersionOutput,
+  options: ReleaseOptions,
+  { linkReleases = true }: { linkReleases?: boolean } = {},
+): Promise<NotesStepResult> {
   const { versionOutputToChangelogInput, runPipeline, loadConfig } = await import('@releasekit/notes');
 
   const config = loadConfig(options.projectDir, options.config);
+  if (!linkReleases) {
+    config.githubRelease = undefined;
+  }
 
   const input = versionOutputToChangelogInput(versionOutput);
   const result = await runPipeline(input, config, options.dryRun, {

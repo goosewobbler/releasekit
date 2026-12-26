@@ -194,7 +194,7 @@ function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions):
     entries: ctx.entries.map(withLine),
     sections: versionSections(ctx, options.categoryOrder).map(toTemplateSection),
     shared: groupChangelogSections(sharedEntries ?? [], (e) => e).map(toTemplateSection),
-    bundled: (bundled ?? []).map(({ entries, ...pkg }) => ({
+    bundled: (bundled ?? []).map(({ entries, linkedEntries: _linked, ...pkg }) => ({
       ...pkg,
       sections: groupChangelogSections(entries.map(underPackageHeading), (e) => e).map(toTemplateSection),
     })),
@@ -505,7 +505,9 @@ export async function runPipeline(
 
   const sharedEntries = input.sharedEntries ?? [];
   const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
-  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
+  const notesByPackage = new Map(
+    input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg, config.githubRelease)]),
+  );
   const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
   let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
 

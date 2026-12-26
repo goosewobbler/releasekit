@@ -1457,7 +1457,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const count = countableUpdates.length;
 
   const liveNotes = previewNotesEnabled && liveBody ? extractNotesRegions(liveBody, versionOutput) : {};
-  const notesInputHashes = releaseNotesInputHashes(versionOutput, releaseKitConfig.notes);
+  const notesInputHashes = releaseNotesInputHashes(versionOutput, releaseKitConfig);
   const notesPlan = planNotesRegions(
     previewNotesEnabled ? notesRegionKeys(versionOutput) : [],
     liveNotes,
