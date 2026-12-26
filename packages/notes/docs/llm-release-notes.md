@@ -308,7 +308,7 @@ Allowable range: `0`–`5`. Set to `0` to disable. Requires `GITHUB_TOKEN` or `G
 
 ## Writing style (`style`)
 
-The `style` string is the style instruction for `enhance`, alone or combined with `categorize`. To steer the other tasks, use [`prompts.instructions`](#prompt-customisation). Default:
+The `style` string is the style instruction for `enhance`, alone or combined with `categorize`, and for [merged dependency updates](#combining-dependency-updates). To steer the other tasks, use [`prompts.instructions`](#prompt-customisation). Default:
 
 ```
 Write in past tense ("Added feature", not "Add feature"). Be concise and user-focused. Lead with the impact, not the implementation detail.

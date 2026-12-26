@@ -201,6 +201,8 @@ The name as tags spell it also works, e.g. `my-org-internal-utils` for `@my-org/
 
 Tags are still created for skipped packages — this is required so that changelog range detection works correctly on the next release.
 
+A skipped package's changes are listed in full in the notes of the [primaries that bundle it](../../notes/docs/monorepo.md#bundled-release-notes), instead of linked.
+
 ---
 
 ## Configuration Reference
