@@ -9,7 +9,6 @@ import {
   renderBundledBlocks,
   renderChangelogEntryLine,
   resolvePackageNotes,
-  underBundledHeading,
   underPackageHeading,
   unlistedEntries,
   warn,
@@ -197,7 +196,7 @@ function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions):
     shared: groupChangelogSections(sharedEntries ?? [], (e) => e).map(toTemplateSection),
     bundled: (bundled ?? []).map(({ entries, ...pkg }) => ({
       ...pkg,
-      sections: groupChangelogSections(entries.map(underBundledHeading), (e) => e).map(toTemplateSection),
+      sections: groupChangelogSections(entries.map(underPackageHeading), (e) => e).map(toTemplateSection),
     })),
     // Set even when absent: EJS throws on a bare `enhanced` that isn't a key.
     enhanced: prose.summary || prose.releaseNotes ? prose : undefined,

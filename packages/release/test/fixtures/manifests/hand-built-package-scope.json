@@ -280,8 +280,7 @@
             "description": "accept a config without a notes block",
             "originalType": "fix",
             "scope": "config,cli",
-            "packageScope": "cli",
-            "bundledScope": ""
+            "packageScope": ""
           }
         ]
       }

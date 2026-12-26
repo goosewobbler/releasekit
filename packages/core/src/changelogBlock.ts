@@ -7,7 +7,6 @@ export const PROJECT_WIDE_HEADING = 'Project-wide changes';
 export interface ChangelogBlockEntry extends ChangelogEntryLineInput {
   type: string;
   packageScope?: string;
-  bundledScope?: string;
   breaking?: boolean;
 }
 
@@ -199,14 +198,8 @@ export function resolvePackageNotes<T extends BundledEntry>(
   };
 }
 
-type ScopeLabels = { scope?: string; packageScope?: string; bundledScope?: string };
-
-export function underPackageHeading<T extends ScopeLabels>(entry: T): T {
+export function underPackageHeading<T extends { scope?: string; packageScope?: string }>(entry: T): T {
   return { ...entry, scope: (entry.packageScope ?? entry.scope) || undefined };
-}
-
-export function underBundledHeading<T extends ScopeLabels>(entry: T): T {
-  return { ...entry, scope: (entry.bundledScope ?? entry.packageScope ?? entry.scope) || undefined };
 }
 
 export function renderBundledBlocks(
@@ -219,7 +212,7 @@ export function renderBundledBlocks(
     renderChangelogBlock(
       `${p.packageName} ${p.firstVersion ? `${p.firstVersion} → ` : ''}${p.version}`,
       level,
-      p.entries.map(underBundledHeading),
+      p.entries.map(underPackageHeading),
       mode,
       repoUrl,
     ),

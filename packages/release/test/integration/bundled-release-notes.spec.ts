@@ -172,6 +172,6 @@ describe('bundled release notes in a release', { timeout: 30_000 }, () => {
     expect(changelog).toContain('- **app,lib**: plug a leak');
     expect(changelog).not.toContain('thank you');
     expect(changelog).not.toContain('@outsider');
-    expect(git(repo, 'show', 'HEAD:packages/lib/CHANGELOG.md')).toContain('- **app**: plug a leak');
+    expect(git(repo, 'show', 'HEAD:packages/lib/CHANGELOG.md')).toContain('- plug a leak');
   });
 });

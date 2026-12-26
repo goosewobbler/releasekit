@@ -43,7 +43,6 @@ function toChangelogEntry(entry: VersionChangelogEntry): ChangelogEntry {
     prNumber: entry.prNumber,
     scope: entry.scope,
     ...(entry.packageScope === undefined ? {} : { packageScope: entry.packageScope }),
-    ...(entry.bundledScope === undefined ? {} : { bundledScope: entry.bundledScope }),
     originalType: entry.originalType,
     breaking: entry.breaking ?? entry.originalType?.includes('!') ?? false,
     ...(entry.sharedPackage ? { sharedPackage: true } : {}),

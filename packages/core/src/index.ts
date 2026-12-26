@@ -19,7 +19,6 @@ export {
   resolvePackageNotes,
   sharedPackageEntriesOf,
   shownBundledEntries,
-  underBundledHeading,
   underPackageHeading,
   unlistedEntries,
 } from './changelogBlock.js';

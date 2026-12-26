@@ -17,11 +17,6 @@ export interface VersionChangelogEntry {
    * absent in older manifests.
    */
   packageScope?: string;
-  /**
-   * `scope` for the package's section in a primary's notes, without the names of its whole group or of other primaries.
-   * Set only when it differs from `packageScope`.
-   */
-  bundledScope?: string;
   originalType?: string;
   breaking?: boolean;
   /**

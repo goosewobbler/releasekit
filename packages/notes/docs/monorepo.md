@@ -61,7 +61,7 @@ Unscoped packages omit the name:
 
 In `"packages"` or `"both"` mode, a separate changelog is written inside each package directory. The path is determined by the package's location in the workspace.
 
-An entry's scope label leaves out names that repeat the package it's listed under: under `@myorg/utils`, `fix(utils): …` has no label and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name and its directory name count, and so does any scope that [`version.commitScopes`](../../../docs/configuration.md#version) gives it. The root changelog keeps every scope.
+An entry's scope label leaves out names that repeat the package it's listed under: under `@myorg/utils`, `fix(utils): …` has no label and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name and its directory name count, and so does any scope that [`version.commitScopes`](../../../docs/configuration.md#version) gives it. For a primary's group-mate, the names of its whole group and of other primaries are left out too. The root changelog keeps every scope.
 
 Custom file name applies to all packages:
 
@@ -114,7 +114,7 @@ A releasing package in `version.primaryPackages` gets a section in its release n
 
 Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. The LLM `enhance` task rewrites the entries, but `categorize` doesn't regroup them. When the run also writes the package's own release notes, the section uses their wording. A section leaves out entries the primary already lists, as its own or under Project-wide changes, and a version left with no entries isn't bundled. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
 
-Scope labels leave out the package's own name, as in [per-package changelogs](#per-package-changelogs). For a group-mate, they also leave out the rest of its group and other primaries.
+Scope labels are shortened as in [per-package changelogs](#per-package-changelogs).
 
 ---
 

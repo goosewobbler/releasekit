@@ -27,7 +27,6 @@ export interface ChangelogEntry {
   prNumber?: string;
   scope?: string;
   packageScope?: string;
-  bundledScope?: string;
   originalType?: string;
   breaking?: boolean;
   leadIn?: string;

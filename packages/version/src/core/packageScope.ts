@@ -43,7 +43,7 @@ export function scopeTokenResolver(
 
 export type EntryLabeller = (packageName: string, entry: VersionChangelogEntry) => VersionChangelogEntry;
 
-/** Sets `packageScope` and `bundledScope` on an entry whose scope repeats the heading it's listed under. */
+/** Sets `packageScope` on an entry whose scope repeats the heading it's listed under. */
 export function createEntryLabeller(workspace: Pick<Workspace, 'discovered'>, config: Config): EntryLabeller {
   const resolve = scopeTokenResolver(workspace.discovered, config);
   const groups = resolveGroups(config, workspace.discovered);
@@ -55,26 +55,18 @@ export function createEntryLabeller(workspace: Pick<Workspace, 'discovered'>, co
     }
     const group = groups.groupOf(packageName);
     const mates = group && !group.implicit ? group.members.map((p) => p.packageJson.name) : [];
-    // Listed under its primary, where the unit's own names say nothing either.
+    // For a primary's group-mate, the group's other names say nothing either.
     const isMember = !isPrimary(packageName) && mates.some(isPrimary);
     const tokens = entry.scope
       .split(',')
       .map((token) => ({ token: token.trim(), name: resolve(token.trim(), packageName) }));
-    const without = (drop: (name: string) => boolean) =>
-      tokens.filter(({ name }) => name === undefined || !drop(name)).map(({ token }) => token);
-
-    const own = without((name) => name === packageName);
-    const packageScope = own.length < tokens.length ? own.join(',') : undefined;
-    let bundledScope: string | undefined;
-    if (isMember && without((name) => mates.includes(name)).length < tokens.length) {
-      // Left alone, another primary's name would read as if the change were only for that one.
-      bundledScope = without((name) => mates.includes(name) || isPrimary(name)).join(',');
+    const repeats = (name: string) => (isMember ? mates.includes(name) : name === packageName);
+    if (!tokens.some(({ name }) => name !== undefined && repeats(name))) {
+      return entry;
     }
-    return {
-      ...entry,
-      ...(packageScope === undefined ? {} : { packageScope }),
-      ...(bundledScope === undefined || bundledScope === packageScope ? {} : { bundledScope }),
-    };
+    // Left alone, another primary's name would read as if a member's change were only for that one.
+    const kept = tokens.filter(({ name }) => name === undefined || !(repeats(name) || (isMember && isPrimary(name))));
+    return { ...entry, packageScope: kept.map(({ token }) => token).join(',') };
   };
 }
 

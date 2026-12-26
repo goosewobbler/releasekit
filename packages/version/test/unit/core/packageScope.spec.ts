@@ -28,8 +28,6 @@ const config = {
 const labelOf = (packageName: string, scope: string | undefined, over: Partial<Config> = {}) =>
   createEntryLabeller({ discovered }, { ...config, ...over })(packageName, { type: 'fix', description: 'x', scope })
     .packageScope;
-const bundledLabelOf = (packageName: string, scope: string) =>
-  createEntryLabeller({ discovered }, config)(packageName, { type: 'fix', description: 'x', scope }).bundledScope;
 
 describe('createEntryLabeller', () => {
   it.each([
@@ -40,7 +38,8 @@ describe('createEntryLabeller', () => {
     ['a configured scope', '@wdio/tauri-service', 'tauri', ''],
     ['its name beside another', '@wdio/native-utils', 'tauri, native-utils', 'tauri'],
     ['its name beside a scope that names no package', '@wdio/tauri-service', 'tauri,ci', 'ci'],
-    ['its name beside its primary and another', '@wdio/tauri-plugin', 'tauri-plugin,tauri,dioxus', 'tauri,dioxus'],
+    ["a group-mate's primary", '@wdio/tauri-plugin', 'tauri', ''],
+    ["a group-mate's unit and another primary", '@wdio/tauri-plugin', 'tauri-plugin,tauri,dioxus', ''],
     ['a member, under the primary', '@wdio/tauri-service', 'tauri,tauri-plugin', 'tauri-plugin'],
   ])('should drop %s', (_, packageName, scope, expected) => {
     expect(labelOf(packageName, scope)).toBe(expected);
@@ -50,19 +49,9 @@ describe('createEntryLabeller', () => {
     ['no scope', '@wdio/native-utils', undefined],
     ['a scope that names no package', '@wdio/native-utils', 'deps'],
     ["a group-mate's name in a group with no primary", '@wdio/native-utils', 'native-spy'],
-    ["its primary's name", '@wdio/tauri-plugin', 'tauri'],
+    ["only another primary's name", '@wdio/tauri-plugin', 'dioxus'],
   ])('should leave %s alone', (_, packageName, scope) => {
     expect(labelOf(packageName, scope)).toBeUndefined();
-  });
-
-  it.each([
-    ["its primary's name", '@wdio/tauri-plugin', 'tauri', ''],
-    ['its unit and another primary', '@wdio/tauri-plugin', 'tauri,dioxus', ''],
-    ['nothing for only another primary', '@wdio/tauri-plugin', 'dioxus', undefined],
-    ['nothing more than its own name', '@wdio/tauri-plugin', 'tauri-plugin', undefined],
-    ["nothing outside a primary's group", '@wdio/native-utils', 'native-utils,native-spy', undefined],
-  ])("should drop %s under a primary's heading", (_, packageName, scope, expected) => {
-    expect(bundledLabelOf(packageName, scope)).toBe(expected);
   });
 
   it('should drop only the package itself in a sync release, which has no release units', () => {
