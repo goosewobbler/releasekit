@@ -141,7 +141,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .record(z.string(), z.string())
     .default({})
     .describe(
-      'Commit scopes that name a package, such as { "api": "@myorg/api-server" }. A package\'s unscoped name and its directory name already name it. Notes and changelogs leave out a scope that repeats the package it is listed under.',
+      'Maps a commit scope to a package, such as { "api": "@myorg/api-server" } so `feat(api): …` counts toward that package. A package\'s unscoped name and its directory name already match it, so they need no entry. Notes and changelogs don\'t label an entry with a scope that just repeats the name of the package it is listed under.',
     ),
   sharedChangelogFloor: z
     .enum(['union', 'sinceLastRelease'])
