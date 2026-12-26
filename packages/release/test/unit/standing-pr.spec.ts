@@ -3533,8 +3533,9 @@ describe('runStandingPRUpdate', () => {
             packageName: name,
             newVersion,
             filePath: `packages/${name}/package.json`,
-            action: graduates ? 'graduated' : 'bumped',
+            action: current.includes('-') && !newVersion.includes('-') ? 'graduated' : 'bumped',
             channel: newVersion.includes('-') ? 'prerelease' : 'stable',
+            group: Object.keys(groups).find((group) => groups[group]?.includes(name)),
           });
           changelogs.push({
             packageName: name,
@@ -3746,15 +3747,84 @@ describe('runStandingPRUpdate', () => {
       await run();
 
       expect(writeCall().graduate).toBeUndefined();
-      expect(body()).toContain('- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->');
-      expect(body()).not.toContain('<!-- rk-grad:c -->');
+      expect(body()).toContain(
+        '- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->\n  - [ ] graduate to stable → `2.1.0` <!-- rk-grad:c -->',
+      );
+    });
+
+    it.each([
+      ['a label starts a new line', '2.1.0-next.3', '2.2.0-next.0', ['release', 'bump:minor']],
+      ['the PR is on the prerelease channel', '2.1.0-next.3', '2.1.0-next.4', ['release', 'channel:prerelease']],
+      ['the package is still stable', '2.0.0', '2.1.0-next.0', ['release']],
+    ])('should not offer or keep a graduate toggle when %s', async (_, current, newVersion, labels) => {
+      const { writeCall, body } = await setup({
+        versions: { c: current },
+        queued: [{ packageName: 'c', newVersion }],
+        labels,
+        body: [
+          '<!-- releasekit-selection -->',
+          `- [x] \`c\` → ${newVersion} · \`next\` <!-- rk-sel:c -->`,
+          '  - [x] graduate to stable → `2.1.0` <!-- rk-grad:c -->',
+          '<!-- releasekit-selection-end -->',
+        ].join('\n'),
+      });
+
+      await run();
+
+      expect(writeCall().graduate).toBeUndefined();
+      expect(body()).not.toContain('rk-grad:c');
+    });
+
+    it('should graduate a lockstep group through a member that is behind its line, without a hold', async () => {
+      const { forge, writeCall, body } = await setup({
+        versions: { a: '1.0.3', b: '1.1.0-next.3' },
+        groups: { g: ['a', 'b'] },
+        queued: [
+          {
+            packageName: 'a',
+            newVersion: '1.1.0-next.4',
+            entries: [{ type: 'added', description: 'add x' }],
+          },
+          { packageName: 'b', newVersion: '1.1.0-next.4' },
+        ],
+        body: [
+          '<!-- releasekit-selection -->',
+          '- [x] `a` → 1.1.0-next.4 · `next` <!-- rk-sel:a -->',
+          '  - [x] graduate to stable → `1.1.0` <!-- rk-grad:a -->',
+          '<!-- releasekit-selection-end -->',
+        ].join('\n'),
+      });
+
+      await run();
+
+      expect(writeCall().graduate).toEqual(['a', 'b']);
+      expect(body()).toContain('- [x] graduate to stable → `1.1.0` <!-- rk-grad:a -->');
+      expect(body()).toContain('- [x] graduate to stable → `1.1.0` <!-- rk-grad:b -->');
+      expect(forge.commitStatuses.at(-1)?.description).not.toContain("can't graduate");
+    });
+
+    it("should hold the PR when a stable member's feature moves its group to stable with no graduation asked for", async () => {
+      const { forge } = await setup({
+        versions: { a: '1.0.3', b: '1.1.0-next.3' },
+        groups: { g: ['a', 'b'] },
+        queued: [
+          { packageName: 'a', newVersion: '1.1.0', entries: [{ type: 'added', description: 'add x' }] },
+          { packageName: 'b', newVersion: '1.1.0' },
+        ],
+      });
+
+      await run();
+
+      expect(forge.commitStatuses.at(-1)).toMatchObject({
+        state: 'pending',
+        description: expect.stringContaining("`a` can't graduate"),
+      });
     });
 
     it('should graduate a changed prerelease, changes and all, through its nested toggle', async () => {
       const { forge, writeCall } = await setup({
         versions: { c: '2.1.0-next.3' },
         queued: [{ packageName: 'c', newVersion: '2.1.0-next.4' }],
-        standingPr: { channelToggle: true },
         body: [
           '<!-- releasekit-selection -->',
           '- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->',
@@ -4065,21 +4135,20 @@ describe('runStandingPRUpdate', () => {
         expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
       });
 
-      it('should leave the checkbox out when changes are queued without channelToggle', async () => {
+      it('should offer the checkbox under queued changes, unticked', async () => {
         const { body } = await setup({ versions: syncVersions, sync: true, queued: queuedSync });
 
         await run();
 
         expect(body()).toContain('Merging this PR will publish **v1.1.0-next.4**');
-        expect(body()).not.toContain('<!-- rk-grad-sync -->');
+        expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
       });
 
-      it('should offer the checkbox under queued changes with channelToggle, graduating instead of the next prerelease', async () => {
+      it('should graduate queued changes instead of publishing the next prerelease once the checkbox is ticked', async () => {
         const { writeCall, body } = await setup({
           versions: syncVersions,
           sync: true,
           queued: queuedSync,
-          standingPr: { channelToggle: true },
           body: '- [x] graduate to stable → v1.1.0 <!-- rk-grad-sync -->',
         });
 

@@ -29,6 +29,7 @@ function decide(
     queued: true,
     updates: [update('a'), update('b')],
     graduationNames: [],
+    graduatable: new Set(['a', 'b']),
     syncGraduationOffered: false,
     groups: {},
     channelToggle: false,
@@ -42,7 +43,7 @@ function decide(
           rows: ['a', 'b'],
           syncGraduation: false,
           ...body,
-          channel: { prereleased: [], graduated: [], graduationRows: [], ...body?.channel },
+          channel: { prereleased: [], graduated: [], ungraduated: [], graduationRows: [], ...body?.channel },
         },
     prior: { labels: { conflicts: [] }, ...prior },
   });
@@ -206,11 +207,42 @@ describe('decideSelection', () => {
       expect(decision.ticks.prereleased).toEqual(['a']);
     });
 
-    it('should ignore the toggles without channelToggle', () => {
+    it('should ignore only the prerelease toggle without channelToggle', () => {
       const decision = decide({ body: { channel: { prereleased: ['a'], graduated: ['b'] } } });
 
       expect(decision.write.prereleaseScope).toEqual([]);
-      expect(decision.write.graduate).toEqual([]);
+      expect(decision.write.graduate).toEqual(['b']);
+    });
+
+    it.each<[string, string, Parameters<typeof decide>[0], string[]]>([
+      [
+        'only the ticked member of an independent group',
+        'independent',
+        { body: { channel: { graduated: ['b'] } } },
+        ['b'],
+      ],
+      ['the whole of a linked group', 'linked', { body: { channel: { graduated: ['b'] } } }, ['a', 'b']],
+      [
+        'nothing once one member of a linked group is unticked',
+        'linked',
+        { prior: { graduated: ['a', 'b'] }, body: { channel: { graduated: ['b'], ungraduated: ['a'] } } },
+        [],
+      ],
+      [
+        "nothing once one of a package's repeated toggles is unticked",
+        'independent',
+        { prior: { graduated: ['b'] }, body: { channel: { graduated: ['b'], ungraduated: ['b'] } } },
+        [],
+      ],
+    ])('should graduate %s', (_, sync, input, graduated) => {
+      const decision = decide({
+        groups: { g: { sync, packages: ['a', 'b'] } },
+        updates: [update('a', { group: 'g' }), update('b', { group: 'g' })],
+        ...input,
+      });
+
+      expect(decision.write.graduate.sort()).toEqual(graduated);
+      expect(decision.ticks.graduated.sort()).toEqual(graduated);
     });
 
     it("should drop a held-back package's prerelease toggle", () => {

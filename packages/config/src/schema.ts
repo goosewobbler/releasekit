@@ -894,7 +894,7 @@ export const StandingPrConfigSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      "Add a nested checkbox under each ticked row of the standing PR's selection list, to ship a stable package as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag) or graduate a prerelease package to its stable base. It moves only that package and its group. A sync release has no per-package rows, so on a prerelease line it gets one checkbox to graduate everything.",
+      'Add a nested checkbox under each stable row of the standing-PR selection list to ship that package (and its group) as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag). The graduate-to-stable checkbox under a prerelease row is always shown.',
     ),
   summaryTable: z
     .boolean()
