@@ -61,7 +61,7 @@ Unscoped packages omit the name:
 
 In `"packages"` or `"both"` mode, a separate changelog is written inside each package directory. The path is determined by the package's location in the workspace.
 
-A scope label that just repeats the package's own name is dropped from that package's changelog. Under `@myorg/utils`, `fix(utils): …` gets no label, and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name, its directory name and any scope that [`version.commitScopes`](../../../docs/configuration.md#version) maps to it all count as repeating it. For a package that leads a group, the names of the other packages in that group and of other lead packages are dropped too. The root changelog keeps every scope.
+A scope label that just repeats the package's own name is dropped from that package's changelog. Under `@myorg/utils`, `fix(utils): …` gets no label, and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name, its directory name and any scope that [`version.commitScopes`](../../../docs/configuration.md#version) maps to it all count as repeating it. Lead packages are the ones in `version.primaryPackages`. For the other packages in a lead package's group, the names of the whole group and of other lead packages are dropped too. The root changelog keeps every scope.
 
 Custom file name applies to all packages:
 
