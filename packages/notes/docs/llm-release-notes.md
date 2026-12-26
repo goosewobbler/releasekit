@@ -147,26 +147,24 @@ Each category object:
 | `name` | yes | Display name used in section headers |
 | `description` | yes | Hint sent to the LLM to guide grouping |
 | `scopes` | no | Scope values that always map to this category |
-| `combineScopes` | no | Scopes whose entries become one entry (see below) |
 
-### Combining entries by scope
+### Combining dependency updates
 
-A long release can collect many small entries of one kind, such as dependency updates. List their scope in the category's `combineScopes` to merge them into one:
-
-```json
-{
-  "name": "Developer",
-  "description": "Internal changes: CI, tooling, dependencies",
-  "scopes": ["Dependencies", "CI"],
-  "combineScopes": ["Dependencies"]
-}
-```
+A release can collect many small dependency updates. Within each category, these are merged into one entry by default, so six `Updated …` lines become one:
 
 ```markdown
 - **Dependencies**: Updated Electron, Biome, ESLint and Vitest (PRs [#982](…), [#1059](…), [#1187](…))
 ```
 
-The merged entry takes the first one's place and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. The scope is the one the LLM assigns, so list it in `scopes` too. Each merge makes one more LLM call, which follows `style` but not `prompts.instructions`. If it fails, the entry reads "3 changes", with all its refs. Breaking entries, bundled sections and changelogs aren't merged.
+An entry counts as a dependency update when its commit scope is `deps`, `dependencies` or `dependency`, or when its PR comes from Dependabot or Renovate. The PR check needs [`llm.context.pullRequests`](#pr-body-context-contextpullrequests).
+
+The merged entry takes the first one's place and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. Each merge makes one more LLM call, which follows `style` but not `prompts.instructions`. If it fails, the entry reads "Updated 3 dependencies", with all its refs. Breaking entries, bundled sections and changelogs aren't merged.
+
+Set `combineDependencies` to `false` to keep every update on its own line:
+
+```json
+{ "notes": { "releaseNotes": { "llm": { "combineDependencies": false } } } }
+```
 
 ### Category order
 

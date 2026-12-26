@@ -21,7 +21,7 @@ import type { Example, LLMProvider } from '../llm/index.js';
 import { createProvider } from '../llm/index.js';
 import { isRetryableLLMError } from '../llm/retryable.js';
 import { categorizeEntries } from '../llm/tasks/categorize.js';
-import { combineScopedEntries } from '../llm/tasks/combine.js';
+import { combineDependencyEntries, markDependencyEntry } from '../llm/tasks/combine.js';
 import { enhanceEntries } from '../llm/tasks/enhance.js';
 import { enhanceAndCategorize } from '../llm/tasks/enhance-and-categorize.js';
 import { generateReleaseNotes } from '../llm/tasks/release-notes.js';
@@ -314,7 +314,8 @@ async function processWithLLM(
     packageNames,
   };
 
-  let entries = context.entries;
+  const combineDependencies = llmConfig.combineDependencies !== false;
+  let entries = combineDependencies ? context.entries.map(markDependencyEntry) : context.entries;
   const enhanced: EnhancedData = {};
 
   let provider: LLMProvider;
@@ -375,13 +376,8 @@ async function processWithLLM(
     }
   }
 
-  if (enhanced.categories) {
-    enhanced.categories = await combineScopedEntries(
-      provider,
-      enhanced.categories,
-      llmContext.categories,
-      llmConfig.style,
-    );
+  if (combineDependencies && enhanced.categories) {
+    enhanced.categories = await combineDependencyEntries(provider, enhanced.categories, llmConfig.style);
   }
 
   const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);

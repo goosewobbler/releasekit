@@ -1,5 +1,5 @@
 import { removeDescriptionRefs, warn } from '@releasekit/core';
-import type { ChangelogEntry, EnhancedCategory, LLMCategory } from '../../core/types.js';
+import type { ChangelogEntry, EnhancedCategory } from '../../core/types.js';
 import { withCorrectiveRetry } from '../correctiveRetry.js';
 import type { LLMProvider } from '../index.js';
 import { INSTRUCTION_HIERARCHY, renderEntries } from './shared.js';
@@ -54,7 +54,6 @@ function prNumberOf({ prNumber, description }: ChangelogEntry): string | undefin
 async function combine(
   provider: LLMProvider,
   entries: [ChangelogEntry, ...ChangelogEntry[]],
-  scope: string,
   style: string | undefined,
 ): Promise<ChangelogEntry> {
   const unique = (refs: Array<string | undefined>) => [
@@ -65,13 +64,13 @@ async function combine(
   const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
   const description = await describe(provider, entries, refs, style).catch((error: unknown) => {
     warn(
-      `LLM couldn't describe ${entries.length} combined ${scope} entries: ${error instanceof Error ? error.message : String(error)}.`,
+      `LLM couldn't describe ${entries.length} combined dependency entries: ${error instanceof Error ? error.message : String(error)}.`,
     );
-    return `${entries.length} changes`;
+    return `Updated ${entries.length} dependencies`;
   });
   return {
     type: entries[0].type,
-    scope,
+    scope: 'Dependencies',
     description,
     issueIds: refs,
     ...(prNumbers.length > 0 ? { prNumbers } : {}),
@@ -79,32 +78,40 @@ async function combine(
   };
 }
 
-/** Replaces a category's entries that share one of its `combineScopes` with a single entry, where the first one was. */
-export async function combineScopedEntries(
+const DEPENDENCY_SCOPE = /^(deps|dependencies|dependency|deps-dev)$/i;
+const DEPENDENCY_BOT = /^(dependabot|renovate)/i;
+
+/** Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. */
+export function markDependencyEntry(entry: ChangelogEntry): ChangelogEntry {
+  const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
+  return (entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot ? { ...entry, dependency: true } : entry;
+}
+
+/** Replaces a category's dependency entries with a single entry, where the first one was. */
+export async function combineDependencyEntries(
   provider: LLMProvider,
   categories: EnhancedCategory[],
-  configured: LLMCategory[] | undefined,
   style: string | undefined,
 ): Promise<EnhancedCategory[]> {
   const result: EnhancedCategory[] = [];
   for (const category of categories) {
-    let { entries } = category;
-    for (const scope of configured?.find((c) => c.name === category.name)?.combineScopes ?? []) {
-      // Breaking entries move to their own section, so they stay separate.
-      const matches = entries.filter((e) => !e.breaking && e.scope?.toLowerCase() === scope.toLowerCase());
-      const [first, ...rest] = matches;
-      if (!first || rest.length === 0) {
-        continue;
-      }
-      const combined = await combine(provider, [first, ...rest], scope, style);
-      entries = entries.flatMap((e) => {
+    // Breaking entries move to their own section, so they stay separate.
+    const matches = category.entries.filter((e) => e.dependency && !e.breaking);
+    const [first, ...rest] = matches;
+    if (!first || rest.length === 0) {
+      result.push(category);
+      continue;
+    }
+    const combined = await combine(provider, [first, ...rest], style);
+    result.push({
+      ...category,
+      entries: category.entries.flatMap((e) => {
         if (e === first) {
           return [combined];
         }
         return matches.includes(e) ? [] : [e];
-      });
-    }
-    result.push({ ...category, entries });
+      }),
+    });
   }
   return result;
 }

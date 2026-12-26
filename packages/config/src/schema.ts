@@ -498,12 +498,6 @@ export const LLMCategorySchema = z.strictObject({
   name: z.string().describe("Category label shown in release notes (e.g. 'Features')"),
   description: z.string().describe('LLM instruction describing what commits belong in this category'),
   scopes: z.array(z.string()).optional().describe('Conventional commit scopes assigned to this category'),
-  combineScopes: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Scopes whose entries in this category are combined into one entry per scope, with an LLM-written description and every entry's refs. Case-insensitive. Breaking entries stay separate.",
-    ),
 });
 
 export const ScopeRulesSchema = z.strictObject({
@@ -576,6 +570,12 @@ const LLMConfigBaseSchema = z.strictObject({
     ),
   retry: LLMRetryConfigSchema.optional().describe('Retries for LLM requests that fail with a retryable error.'),
   tasks: LLMTasksConfigSchema.optional().describe('LLM tasks to run. Each is off unless set to true.'),
+  combineDependencies: z
+    .boolean()
+    .optional()
+    .describe(
+      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies or dependency, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+    ),
   categories: z
     .array(LLMCategorySchema)
     .default(() => [

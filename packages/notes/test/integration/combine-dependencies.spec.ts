@@ -7,12 +7,32 @@ vi.mock('../../src/llm/index.js', async (importOriginal) => ({
   createProvider: vi.fn(),
 }));
 
+vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/llm/context/prFetcher.js')>();
+  const authors: Record<number, string> = { 11: 'dependabot[bot]', 12: 'renovate[bot]', 13: 'release-bot[bot]' };
+  return {
+    ...actual,
+    resolveGitHubToken: () => 'token',
+    fetchPullRequestContext: async (
+      _owner: string,
+      _repo: string,
+      numbers: number[],
+      _token: string,
+      cache: Map<number, unknown>,
+    ) => {
+      for (const number of numbers) {
+        cache.set(number, { number, title: '', body: '', author: { login: authors[number], type: 'Bot' } });
+      }
+    },
+  };
+});
+
 const entry = (description: string, over: Record<string, unknown> = {}) => ({ type: 'chore', description, ...over });
 const entries = [
-  entry('update Electron', { prNumber: '#3', issueIds: ['#3', '#1'] }),
-  entry('test the parser'),
-  entry('update Biome (#4)'),
-  entry('update Node, dropping 20', { breaking: true }),
+  entry('update Electron', { scope: 'deps', prNumber: '#3', issueIds: ['#3', '#1'] }),
+  entry('test the parser', { scope: 'test' }),
+  entry('update Biome (#4)', { scope: 'deps' }),
+  entry('update Node, dropping 20', { scope: 'deps', breaking: true }),
 ];
 
 const REFS =
@@ -45,7 +65,12 @@ beforeEach(async () => {
   });
 });
 
-async function render(combineScopes: string[] | undefined, tasks = { enhance: true, categorize: true }) {
+async function render(
+  combineDependencies: boolean | undefined,
+  tasks = { enhance: true, categorize: true },
+  inputEntries: unknown[] = entries,
+  pullRequests = false,
+) {
   const input = {
     changelogs: [
       {
@@ -54,7 +79,7 @@ async function render(combineScopes: string[] | undefined, tasks = { enhance: tr
         previousVersion: 'v1.0.0',
         revisionRange: 'v1.0.0..HEAD',
         repoUrl: 'https://github.com/o/r',
-        entries,
+        entries: inputEntries,
       },
     ],
   };
@@ -62,42 +87,40 @@ async function render(combineScopes: string[] | undefined, tasks = { enhance: tr
     provider: 'openai' as const,
     model: 'stub',
     examples: 0,
-    context: { pullRequests: false },
+    context: { pullRequests },
     retry: { maxAttempts: 1 },
     tasks,
-    categories: [{ name: 'Developer', description: 'Internal changes', combineScopes }],
+    combineDependencies,
+    categories: [{ name: 'Developer', description: 'Internal changes' }],
   };
   const result = await processInput(JSON.stringify(input), { changelog: false, releaseNotes: { llm } }, false);
   return result.releaseNotes?.app;
 }
 
-describe('combineScopes', () => {
+describe('combineDependencies', () => {
   it.each([
     ['the combined enhance and categorize task', { enhance: true, categorize: true }],
     ['the categorize task alone', { enhance: false, categorize: true }],
-  ])(
-    'should merge entries with that scope into the first after %s, keeping refs and breaking entries',
-    async (_, tasks) => {
-      combineResponse = () => 'Updated Electron and Biome';
+  ])('should merge dependency entries into the first after %s, keeping refs and breaking entries', async (_, tasks) => {
+    combineResponse = () => 'Updated Electron and Biome';
 
-      const notes = await render(['dependencies'], tasks);
+    const notes = await render(undefined, tasks);
 
-      expect(notes).toContain(
-        '### Breaking\n\n- **Dependencies**: update Node, dropping 20\n\n' +
-          `### Developer\n\n- **dependencies**: Updated Electron and Biome ${REFS}\n- **Testing**: test the parser`,
-      );
-      expect(notes).not.toContain('update Biome');
-      expect(combinePrompts).toHaveLength(1);
-      expect(combinePrompts[0]).not.toContain('dropping 20');
-      expect(combinePrompts[0]).not.toContain('#4');
-    },
-  );
+    expect(notes).toContain(
+      '### Breaking\n\n- **Dependencies**: update Node, dropping 20\n\n' +
+        `### Developer\n\n- **Dependencies**: Updated Electron and Biome ${REFS}\n- **Testing**: test the parser`,
+    );
+    expect(notes).not.toContain('update Biome');
+    expect(combinePrompts).toHaveLength(1);
+    expect(combinePrompts[0]).not.toContain('dropping 20');
+    expect(combinePrompts[0]).not.toContain('#4');
+  });
 
   it('should ask again when the reply is not one clean sentence', async () => {
     const replies = ['Here it is:\n\nUpdated Electron and Biome', 'Updated Electron and Biome in #4', 'Updated both'];
     combineResponse = () => replies.shift() ?? '';
 
-    expect(await render(['Dependencies'])).toContain(`- **Dependencies**: Updated both ${REFS}`);
+    expect(await render(true)).toContain(`- **Dependencies**: Updated both ${REFS}`);
     expect(combinePrompts[0]).toContain('Desktop runtime: update Electron');
   });
 
@@ -112,17 +135,31 @@ describe('combineScopes', () => {
   ])('should fall back to a count with every ref when the call %s', async (_, response) => {
     combineResponse = response;
 
-    expect(await render(['Dependencies'])).toContain(`- **Dependencies**: 2 changes ${REFS}`);
+    expect(await render(true)).toContain(`- **Dependencies**: Updated 2 dependencies ${REFS}`);
   });
 
-  it.each([
-    ['no scope is configured', undefined],
-    ['only one entry has the scope', ['Testing']],
-  ])('should leave entries alone when %s', async (_, combineScopes) => {
-    const notes = await render(combineScopes);
+  it('should treat a Dependabot or Renovate PR as a dependency update whatever its scope', async () => {
+    combineResponse = () => 'Updated two things';
 
-    expect(notes).toContain('update Electron');
-    expect(notes).toContain('update Biome');
+    const notes = await render(
+      undefined,
+      undefined,
+      [
+        entry('update Electron', { prNumber: '#11' }),
+        entry('update Biome', { prNumber: '#12' }),
+        entry('update Node', { prNumber: '#13' }),
+      ],
+      true,
+    );
+
+    expect(notes).toContain('- **Dependencies**: Updated two things');
+    expect(notes).toContain('update Node');
+    expect(combinePrompts).toHaveLength(1);
+  });
+
+  it('should leave entries alone when the option is false or only one entry is a dependency update', async () => {
+    expect(await render(false)).toContain('update Biome');
+    expect(await render(undefined, undefined, [entries[0], entries[1]])).toContain('update Electron');
     expect(combinePrompts).toEqual([]);
   });
 });

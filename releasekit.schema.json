@@ -789,6 +789,10 @@
                       },
                       "description": "LLM tasks to run. Each is off unless set to true."
                     },
+                    "combineDependencies": {
+                      "type": "boolean",
+                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies or dependency, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
+                    },
                     "categories": {
                       "type": "array",
                       "default": [
@@ -827,13 +831,6 @@
                               "type": "string"
                             },
                             "description": "Conventional commit scopes assigned to this category"
-                          },
-                          "combineScopes": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            },
-                            "description": "Scopes whose entries in this category are combined into one entry per scope, with an LLM-written description and every entry's refs. Case-insensitive. Breaking entries stay separate."
                           }
                         },
                         "required": [

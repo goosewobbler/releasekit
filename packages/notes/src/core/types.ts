@@ -31,6 +31,8 @@ export interface ChangelogEntry {
   originalType?: string;
   breaking?: boolean;
   leadIn?: string;
+  /** Set before the LLM tasks run, because categorizing replaces the scope: this entry updates a dependency. */
+  dependency?: boolean;
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
   /** The credited PR author's @username in release notes and their templates. */
@@ -169,7 +171,6 @@ export interface LLMCategory {
   name: string;
   description: string;
   scopes?: string[];
-  combineScopes?: string[];
 }
 
 export interface ScopeRules {
@@ -231,6 +232,8 @@ export interface LLMConfig {
   examples?: number;
   categoryOrder?: string[];
   cache?: boolean;
+  /** Merge each category's dependency updates into one entry. Default true. */
+  combineDependencies?: boolean;
   categories?: LLMCategory[];
   style?: string;
   scopes?: ScopeConfig;
