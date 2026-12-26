@@ -4,6 +4,7 @@ import type { Git } from '@releasekit/git';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as commitParser from '../../../src/changelog/commitParser.js';
 import { recordBundledReleases } from '../../../src/core/bundling.js';
+import { createEntryLabeller } from '../../../src/core/packageScope.js';
 import * as history from '../../../src/record/history.js';
 import type { VersionRecord } from '../../../src/record/recordFile.js';
 import type { Config, CurrentVersion } from '../../../src/types.js';
@@ -89,7 +90,8 @@ function changelog(name: string, from: string, version: string) {
 }
 
 function bundle(list = packages, cfg = config) {
-  return recordBundledReleases(getJsonData(), { root: '/ws', discovered: list, releasable: list }, cfg, record, git);
+  const workspace = { root: '/ws', discovered: list, releasable: list };
+  return recordBundledReleases(getJsonData(), workspace, cfg, record, createEntryLabeller(workspace, cfg), git);
 }
 
 describe('recordBundledReleases', () => {

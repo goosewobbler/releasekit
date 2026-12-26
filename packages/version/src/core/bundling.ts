@@ -19,6 +19,7 @@ import { resolveCommitScope } from '../utils/commitScope.js';
 import { setBundled } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
 import { resolveGroups } from './groupResolution.js';
+import type { EntryLabeller } from './packageScope.js';
 import type { Workspace } from './workspace.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
@@ -69,6 +70,7 @@ export async function recordBundledReleases(
   workspace: Pick<Workspace, 'root' | 'discovered' | 'releasable'>,
   config: Config,
   record: VersionRecord,
+  label: EntryLabeller,
   git: Git = createGitCli(),
 ): Promise<void> {
   const { root: repoRoot, discovered: packages } = workspace;
@@ -172,7 +174,7 @@ export async function recordBundledReleases(
             return [];
           },
         );
-        releases.set(key, { packageName: name, version, entries });
+        releases.set(key, { packageName: name, version, entries: entries.map((entry) => label(name, entry)) });
       }
       const release = releases.get(key);
       if (release && includes(release, versions)) {

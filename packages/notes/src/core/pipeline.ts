@@ -9,6 +9,7 @@ import {
   renderBundledBlocks,
   renderChangelogEntryLine,
   resolvePackageNotes,
+  underPackageHeading,
   unlistedEntries,
   warn,
 } from '@releasekit/core';
@@ -195,7 +196,7 @@ function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions):
     shared: groupChangelogSections(sharedEntries ?? [], (e) => e).map(toTemplateSection),
     bundled: (bundled ?? []).map(({ entries, ...pkg }) => ({
       ...pkg,
-      sections: groupChangelogSections(entries, (e) => e).map(toTemplateSection),
+      sections: groupChangelogSections(entries.map(underPackageHeading), (e) => e).map(toTemplateSection),
     })),
     // Set even when absent: EJS throws on a bare `enhanced` that isn't a key.
     enhanced: prose.summary || prose.releaseNotes ? prose : undefined,
@@ -690,7 +691,7 @@ export async function runPipeline(
       if (mode === 'packages' || mode === 'both') {
         const refs = fmtOpts.refs;
         const monoFiles = await writeMonorepoFiles(
-          changelogContexts.map(withShared),
+          changelogContexts.map(withShared).map((ctx) => ({ ...ctx, entries: ctx.entries.map(underPackageHeading) })),
           config,
           dryRun,
           fileName,

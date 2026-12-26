@@ -26,6 +26,7 @@ import {
 import { log } from '../utils/logging.js';
 import { recordBundledReleases } from './bundling.js';
 import { isGroupMode } from './groupResolution.js';
+import { createEntryLabeller, labelChangelogEntries } from './packageScope.js';
 import type { PrerequisiteScope } from './prerequisiteScope.js';
 import { type ReleaseRequest, selectRelease } from './releaseSelection.js';
 import { planGroupReleases, versionPackages } from './versionPackages.js';
@@ -266,11 +267,15 @@ export class VersionEngine {
         }
       }
       if (isJsonOutputMode()) {
-        // Before saving this run's releases, so each primary's previous release is still its entry. Bundled sections
-        // only enrich notes, so a failure here mustn't stop the release.
-        await recordBundledReleases(getJsonData(), workspace, this.config, record).catch((error: unknown) =>
-          log(`Couldn't record bundled releases: ${error instanceof Error ? error.message : String(error)}`, 'warning'),
-        );
+        // These only enrich notes, so a failure here mustn't stop the release.
+        try {
+          const label = createEntryLabeller(workspace, this.config);
+          labelChangelogEntries(getJsonData(), label);
+          // Before saving this run's releases, so each primary's previous release is still its entry.
+          await recordBundledReleases(getJsonData(), workspace, this.config, record, label);
+        } catch (error) {
+          log(`Couldn't record bundled releases: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+        }
       }
       record.saveReleases(getReleasedVersions(), packages, this.config.dryRun ?? false);
     } catch (error) {

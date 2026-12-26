@@ -12,6 +12,11 @@ export interface VersionChangelogEntry {
    */
   prNumber?: string;
   scope?: string;
+  /**
+   * `scope` without the names that repeat the package's own heading, so possibly empty. Set only when it differs, and
+   * absent in older manifests.
+   */
+  packageScope?: string;
   originalType?: string;
   breaking?: boolean;
   /**

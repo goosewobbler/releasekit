@@ -137,6 +137,12 @@ const VersionConfigBaseSchema = z.strictObject({
     .describe(
       "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them.",
     ),
+  commitScopes: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe(
+      'Maps a commit scope to the package it names, such as { "api": "@myorg/api-server" }. It doesn\'t change which package a commit counts toward. A package\'s unscoped name and its directory name already match it, so they need no entry. Notes and changelogs don\'t label an entry with a scope that just repeats the name of the package it is listed under.',
+    ),
   sharedChangelogFloor: z
     .enum(['union', 'sinceLastRelease'])
     .default('union')

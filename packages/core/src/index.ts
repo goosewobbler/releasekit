@@ -20,6 +20,7 @@ export {
   resolvePackageNotes,
   sharedPackageEntriesOf,
   shownBundledEntries,
+  underPackageHeading,
   unlistedEntries,
 } from './changelogBlock.js';
 export {

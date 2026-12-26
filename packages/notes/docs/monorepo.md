@@ -61,6 +61,8 @@ Unscoped packages omit the name:
 
 In `"packages"` or `"both"` mode, a separate changelog is written inside each package directory. The path is determined by the package's location in the workspace.
 
+A scope label that just repeats the package's own name is dropped from that package's changelog. Under `@myorg/utils`, `fix(utils): …` gets no label, and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name, its directory name and any scope that [`version.commitScopes`](../../../docs/configuration.md#version) maps to it all count as repeating it. Lead packages are the ones in `version.primaryPackages`. For the other packages in a lead package's group, the names of the whole group and of other lead packages are dropped too. The root changelog keeps every scope.
+
 Custom file name applies to all packages:
 
 ```json
@@ -113,6 +115,8 @@ A releasing package in `version.primaryPackages` gets a section in its release n
 A stable release's notes list a package's prereleases under the stable version they became, so `3.0.0-next.1`, `3.0.0-next.2` and `3.0.0` read `### @myorg/utils 3.0.0`. A package still on a prerelease keeps its prerelease version.
 
 Releases come from the history of `releasekit.versions.json`. Of a package's releases from before the record, only its last is there, recorded when the record was seeded, and its section can cover the unrecorded ones before it. Releases are kept by path, so a package that moves starts a new history, and one that reuses a removed package's directory takes on that package's releases. Only async and grouped releases bundle, and a primary's first release bundles nothing. Each section groups the package's entries by type, Breaking first. The LLM `enhance` task rewrites the entries, but `categorize` doesn't regroup them. When the run also writes the package's own release notes, the section uses their wording. A section leaves out entries the primary already lists, as its own or under Project-wide changes, and a version left with no entries isn't bundled. `CHANGELOG.md` stays per package. `githubRelease.skipPackages` still decides whether a bundled package gets its own release.
+
+Scope labels are shortened as in [per-package changelogs](#per-package-changelogs).
 
 ---
 
