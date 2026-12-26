@@ -47,11 +47,13 @@ let combineResponse: () => string;
 let combinePrompts: string[];
 let combineSystems: string[];
 let rewriteDescriptions: boolean;
+let leadInFor: string | undefined;
 
 beforeEach(async () => {
   combinePrompts = [];
   combineSystems = [];
   rewriteDescriptions = false;
+  leadInFor = undefined;
   const { createProvider } = await import('../../src/llm/index.js');
   vi.mocked(createProvider).mockReturnValue({
     name: 'stub',
@@ -68,7 +70,7 @@ beforeEach(async () => {
         description: rewriteDescriptions ? `Rewrote ${index} (#9021)` : description,
         category: 'Developer',
         scope: description?.startsWith('update') ? 'Dependencies' : 'Testing',
-        leadIn: description === 'update Electron' ? 'Desktop runtime' : null,
+        leadIn: description === leadInFor ? 'Desktop runtime' : null,
       }));
       return { content: JSON.stringify({ entries: categorized }) };
     },
@@ -133,7 +135,7 @@ describe('combineDependencies', () => {
     combineResponse = () => replies.shift() ?? '';
 
     expect(await render(true)).toContain(`- **Dependencies**: Updated both ${REFS}`);
-    expect(combinePrompts[0]).toContain('Desktop runtime: update Electron');
+    expect(combinePrompts[0]).toContain('update Electron');
   });
 
   it.each([
@@ -152,6 +154,50 @@ describe('combineDependencies', () => {
     expect(notes).toContain('update Electron');
     expect(notes).toContain('update Biome');
     expect(notes).not.toContain('Updated 2 dependencies');
+  });
+
+  it('should leave out an entry the model gave a lead-in', async () => {
+    combineResponse = () => 'Updated Biome and Node';
+    leadInFor = 'update Electron';
+
+    const notes = await render(undefined, undefined, [
+      entry('update Electron', { scope: 'deps' }),
+      entry('update Biome', { scope: 'deps' }),
+      entry('update Node', { scope: 'deps' }),
+    ]);
+
+    expect(notes).toContain('**Desktop runtime**: update Electron');
+    expect(notes).toContain('Updated Biome and Node');
+    expect(combinePrompts[0]).not.toContain('Electron');
+  });
+
+  it('should leave out a feature that has a dependency scope', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+
+    const notes = await render(undefined, undefined, [
+      ...entries,
+      entry('add dependency graph view', { scope: 'deps', originalType: 'feat' }),
+    ]);
+
+    expect(notes).toContain('add dependency graph view');
+    expect(combinePrompts[0]).not.toContain('graph');
+  });
+
+  it('should merge fixes from Dependabot and Renovate', async () => {
+    combineResponse = () => 'Updated two things';
+
+    const notes = await render(
+      undefined,
+      undefined,
+      [
+        entry('update Electron', { originalType: 'fix', prNumber: '#11' }),
+        entry('update Biome', { originalType: 'fix', prNumber: '#12' }),
+      ],
+      true,
+    );
+
+    expect(notes).toContain('Updated two things');
+    expect(notes).not.toContain('update Biome');
   });
 
   it('should leave a fix out of the merge', async () => {

@@ -33,7 +33,7 @@ async function describe(
   // Without PR bodies, which can overflow a small model's context on a long list, or refs, which it would repeat.
   const plain = entries.map(({ context: _, ...entry }) => ({
     ...entry,
-    description: `${entry.leadIn ? `${entry.leadIn}: ` : ''}${removeDescriptionRefs(entry.description, refs)}`,
+    description: removeDescriptionRefs(entry.description, refs),
   }));
   return withCorrectiveRetry(
     (messages) => provider.complete(messages),
@@ -66,9 +66,9 @@ async function combine(
   const unique = (refs: Array<string | undefined>) => [
     ...new Set(refs.flatMap((ref) => (ref ? [`#${ref.replace(/^#/, '')}`] : []))),
   ];
-  const prNumberOf = ({ prNumber, dependency }: ChangelogEntry) => prNumber ?? dependency?.prNumber;
-  const prNumbers = unique(entries.map(prNumberOf));
-  const refs = unique(entries.flatMap((entry) => [prNumberOf(entry), ...(entry.issueIds ?? [])]));
+  const ownPr = ({ prNumber, dependency }: ChangelogEntry) => prNumber ?? dependency?.prNumber;
+  const prNumbers = unique(entries.map(ownPr));
+  const refs = unique(entries.flatMap((entry) => [ownPr(entry), ...(entry.issueIds ?? [])]));
   const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
   const description = await describe(provider, entries, refs, style, prompts);
   return {
@@ -85,14 +85,19 @@ const DEPENDENCY_SCOPE = /^(deps|dependencies|dependency|deps-dev)$/i;
 const DEPENDENCY_BOT = /^(app\/)?(dependabot|renovate)(\[bot\])?$/i;
 
 /**
- * Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. A fix stays
- * unmarked, because a security patch shouldn't disappear into "Updated lodash and others".
+ * Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. A feature or
+ * performance change isn't one, and nor is a human's fix, because a security patch shouldn't disappear into
+ * "Updated lodash and others". Renovate's default `fix(deps):` commits are fixes by a bot, so they count.
  */
 export function markDependencyEntry(entry: ChangelogEntry): ChangelogEntry {
-  if (entry.type === 'fixed' || entry.type === 'security' || /^fix/i.test(entry.originalType ?? '')) {
+  const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
+  const fix = entry.type === 'fixed' || /^fix/i.test(entry.originalType ?? '');
+  if (entry.type === 'security' || entry.type === 'added' || /^(feat|perf)/i.test(entry.originalType ?? '')) {
     return entry;
   }
-  const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
+  if (fix && !bot) {
+    return entry;
+  }
   if (!((entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot)) {
     return entry;
   }
@@ -109,8 +114,8 @@ export async function combineDependencyEntries(
 ): Promise<EnhancedCategory[]> {
   const result: EnhancedCategory[] = [];
   for (const category of categories) {
-    // Breaking entries move to their own section, so they stay separate.
-    const matches = category.entries.filter((e) => e.dependency && !e.breaking);
+    // Breaking entries move to their own section, and the model gave a lead-in to the ones it found notable.
+    const matches = category.entries.filter((e) => e.dependency && !e.breaking && !e.leadIn);
     const [first, ...rest] = matches;
     if (!first || rest.length === 0) {
       result.push(category);
