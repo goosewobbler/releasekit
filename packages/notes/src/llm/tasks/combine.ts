@@ -74,23 +74,16 @@ const DEPENDENCY_SCOPE = /^(deps|dependencies|dependency|deps-dev)$/i;
 const DEPENDENCY_BOT = /^(app\/)?(dependabot|renovate)(\[bot\])?$/i;
 
 /**
- * Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. A feature,
- * performance change or revert isn't one, and nor is a human's fix, because a security patch shouldn't disappear into
- * "Updated lodash and others". Renovate's default `fix(deps):` commits are fixes by a bot, so they count.
+ * Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. Only routine
+ * commit types count, because a security patch shouldn't disappear into "Updated lodash and others". Renovate's default
+ * type is `fix`, so a bot's fix counts unless it has the `[SECURITY]` that Renovate adds for a vulnerability.
  */
 export function markDependencyEntry(entry: ChangelogEntry): ChangelogEntry {
+  const type = entry.originalType ?? '';
   const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
-  const fix = entry.type === 'fixed' || /^fix/i.test(entry.originalType ?? '');
-  if (['security', 'added', 'removed'].includes(entry.type) || /^(feat|perf)/i.test(entry.originalType ?? '')) {
-    return entry;
-  }
-  if (fix && !bot) {
-    return entry;
-  }
-  if (!((entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot)) {
-    return entry;
-  }
-  return { ...entry, dependency: true };
+  const routine = /^(chore|build|ci)$/i.test(type) || (bot && /^fix$/i.test(type));
+  const dependency = bot || DEPENDENCY_SCOPE.test(entry.scope ?? '');
+  return routine && dependency && !/\[security\]/i.test(entry.description) ? { ...entry, dependency: true } : entry;
 }
 
 /** Replaces a category's dependency entries with a single entry, where the first one was. */

@@ -32,7 +32,12 @@ vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
   };
 });
 
-const entry = (description: string, over: Record<string, unknown> = {}) => ({ type: 'chore', description, ...over });
+const entry = (description: string, over: Record<string, unknown> = {}) => ({
+  type: 'changed',
+  originalType: 'chore',
+  description,
+  ...over,
+});
 const entries = [
   entry('update Electron', { scope: 'deps', prNumber: '#3', issueIds: ['#3', '#1'] }),
   entry('test the parser', { scope: 'test' }),
@@ -167,28 +172,35 @@ describe('combineDependencies', () => {
     expect(combinePrompts[0]).not.toContain('Electron');
   });
 
-  it('should leave out a feature that has a dependency scope', async () => {
+  it.each([
+    ['feat', 'added'],
+    ['fix', 'fixed'],
+    ['revert', 'removed'],
+    ['security', 'changed'],
+  ])('should leave out a %s commit that has a dependency scope', async (originalType, type) => {
     combineResponse = () => 'Updated Electron and Biome';
 
     const notes = await render(undefined, undefined, [
       ...entries,
-      entry('add dependency graph view', { scope: 'deps', originalType: 'feat' }),
+      entry('patch lodash', { type, originalType, scope: 'deps' }),
     ]);
 
-    expect(notes).toContain('add dependency graph view');
-    expect(combinePrompts[0]).not.toContain('graph');
+    expect(notes).toContain('patch lodash');
+    expect(combinePrompts[0]).not.toContain('lodash');
   });
 
-  it('should leave out a revert that has a dependency scope', async () => {
+  it('should leave out a Renovate update marked as a security fix', async () => {
     combineResponse = () => 'Updated Electron and Biome';
 
-    const notes = await render(undefined, undefined, [
-      ...entries,
-      entry('Vite 8', { type: 'removed', scope: 'deps', originalType: 'revert' }),
-    ]);
+    const notes = await render(
+      undefined,
+      undefined,
+      [...entries, entry('update lodash [SECURITY]', { type: 'fixed', originalType: 'fix', prNumber: '#12' })],
+      true,
+    );
 
-    expect(notes).toContain('Vite 8');
-    expect(combinePrompts[0]).not.toContain('Vite');
+    expect(notes).toContain('update lodash [SECURITY]');
+    expect(combinePrompts[0]).not.toContain('lodash');
   });
 
   it('should drop the label when the merged entries have different scopes', async () => {
@@ -217,18 +229,6 @@ describe('combineDependencies', () => {
 
     expect(notes).toContain('Updated two things');
     expect(notes).not.toContain('update Biome');
-  });
-
-  it('should leave a fix out of the merge', async () => {
-    combineResponse = () => 'Updated Electron and Biome';
-
-    const notes = await render(undefined, undefined, [
-      ...entries,
-      entry('patch lodash CVE', { scope: 'deps', originalType: 'fix' }),
-    ]);
-
-    expect(notes).toContain('patch lodash CVE');
-    expect(combinePrompts[0]).not.toContain('lodash');
   });
 
   it('should tell the model one line outranks the style', async () => {
