@@ -534,6 +534,7 @@ export const LLMPromptOverridesSchema = z.strictObject({
     .describe('For the combined task that replaces enhance and categorize when both are on.'),
   summarize: z.string().optional().describe('For the summarize task.'),
   releaseNotes: z.string().optional().describe('For the releaseNotes task.'),
+  combine: z.string().optional().describe("For the merge of a category's dependency updates into one entry."),
 });
 
 export const LLMPromptsConfigSchema = z.strictObject({
@@ -574,7 +575,7 @@ const LLMConfigBaseSchema = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies or dependency, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
     ),
   categories: z
     .array(LLMCategorySchema)

@@ -362,7 +362,7 @@ LLM configuration for release notes.
 | `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
-| `combineDependencies` | boolean | `true` | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of `deps`, `dependencies` or `dependency`, and PRs from Dependabot or Renovate. Breaking entries stay separate. |
+| `combineDependencies` | boolean | `true` | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of `deps`, `dependencies`, `dependency` or `deps-dev`, and PRs from Dependabot or Renovate. Breaking entries stay separate. |
 | `cache` | boolean | `false` | Cache LLM responses on disk (under the OS temp dir), keyed by a hash of the provider, model, prompt, and request options. A re-run or backfill with the same inputs reuses the cached generation instead of re-calling the provider. Off by default. |
 
 #### `notes.releaseNotes.llm.options`
@@ -431,6 +431,7 @@ Extra instructions appended to a task's built-in system prompt. The task's outpu
 | `enhanceAndCategorize` | string | — | For the combined task that replaces enhance and categorize when both are on. |
 | `summarize` | string | — | For the summarize task. |
 | `releaseNotes` | string | — | For the releaseNotes task. |
+| `combine` | string | — | For the merge of a category's dependency updates into one entry. |
 
 #### `notes.releaseNotes.llm.context`
 

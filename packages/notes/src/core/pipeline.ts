@@ -177,7 +177,7 @@ export function createTemplateContext(pkg: PackageChangelog): TemplateContext {
 
 function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions): TemplateVersion {
   const refs = options.refs ?? 'link';
-  const withLine = (entry: ChangelogEntry): TemplateEntry => ({
+  const withLine = ({ dependency: _, ...entry }: ChangelogEntry): TemplateEntry => ({
     ...entry,
     line: renderChangelogEntryLine(entry, refs, ctx.repoUrl),
   });
@@ -377,7 +377,12 @@ async function processWithLLM(
   }
 
   if (combineDependencies && enhanced.categories) {
-    enhanced.categories = await combineDependencyEntries(provider, enhanced.categories, llmConfig.style);
+    enhanced.categories = await combineDependencyEntries(
+      provider,
+      enhanced.categories,
+      llmConfig.style,
+      llmConfig.prompts,
+    );
   }
 
   const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);

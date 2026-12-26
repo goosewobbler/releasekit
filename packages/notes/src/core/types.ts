@@ -32,7 +32,7 @@ export interface ChangelogEntry {
   breaking?: boolean;
   leadIn?: string;
   /** Set before the LLM tasks run, because categorizing replaces the scope: this entry updates a dependency. */
-  dependency?: boolean;
+  dependency?: { prNumber?: string };
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
   /** The credited PR author's @username in release notes and their templates. */
@@ -161,6 +161,7 @@ export interface LLMPromptOverrides {
   enhanceAndCategorize?: string;
   summarize?: string;
   releaseNotes?: string;
+  combine?: string;
 }
 
 export interface LLMPromptsConfig {

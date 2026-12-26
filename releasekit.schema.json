@@ -791,7 +791,7 @@
                     },
                     "combineDependencies": {
                       "type": "boolean",
-                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies or dependency, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
+                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
                     },
                     "categories": {
                       "type": "array",
@@ -922,6 +922,10 @@
                             "releaseNotes": {
                               "type": "string",
                               "description": "For the releaseNotes task."
+                            },
+                            "combine": {
+                              "type": "string",
+                              "description": "For the merge of a category's dependency updates into one entry."
                             }
                           },
                           "description": "Extra instructions appended to a task's built-in system prompt. The task's output format is unchanged."

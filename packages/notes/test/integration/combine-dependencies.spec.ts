@@ -40,9 +40,13 @@ const REFS =
 
 let combineResponse: () => string;
 let combinePrompts: string[];
+let combineSystems: string[];
+let rewriteDescriptions: boolean;
 
 beforeEach(async () => {
   combinePrompts = [];
+  combineSystems = [];
+  rewriteDescriptions = false;
   const { createProvider } = await import('../../src/llm/index.js');
   vi.mocked(createProvider).mockReturnValue({
     name: 'stub',
@@ -51,11 +55,12 @@ beforeEach(async () => {
       const content = user?.content ?? '';
       if (system?.content.startsWith('You are combining')) {
         combinePrompts.push(content);
+        combineSystems.push(system.content);
         return { content: combineResponse() };
       }
       const categorized = [...content.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
         index: Number(index),
-        description,
+        description: rewriteDescriptions ? `Rewrote ${index}` : description,
         category: 'Developer',
         scope: description?.startsWith('update') ? 'Dependencies' : 'Testing',
         leadIn: description === 'update Electron' ? 'Desktop runtime' : null,
@@ -70,6 +75,7 @@ async function render(
   tasks = { enhance: true, categorize: true },
   inputEntries: unknown[] = entries,
   pullRequests = false,
+  instructions?: Record<string, string>,
 ) {
   const input = {
     changelogs: [
@@ -91,6 +97,7 @@ async function render(
     retry: { maxAttempts: 1 },
     tasks,
     combineDependencies,
+    prompts: instructions ? { instructions } : undefined,
     categories: [{ name: 'Developer', description: 'Internal changes' }],
   };
   const result = await processInput(JSON.stringify(input), { changelog: false, releaseNotes: { llm } }, false);
@@ -155,6 +162,28 @@ describe('combineDependencies', () => {
     expect(notes).toContain('- **Dependencies**: Updated two things');
     expect(notes).toContain('update Node');
     expect(combinePrompts).toHaveLength(1);
+  });
+
+  it('should keep the PR of a non-conventional commit whose description the model rewrites', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+    rewriteDescriptions = true;
+
+    const notes = await render(undefined, undefined, [
+      entry('Bump electron (#3)', { scope: 'deps' }),
+      entry('Bump biome (#4)', { scope: 'deps-dev' }),
+    ]);
+
+    expect(notes).toContain(
+      'Updated Electron and Biome (PRs [#3](https://github.com/o/r/pull/3), [#4](https://github.com/o/r/pull/4))',
+    );
+  });
+
+  it('should add the combine instructions to the merge prompt', async () => {
+    combineResponse = () => 'Aktualisiert';
+
+    await render(undefined, undefined, entries, false, { combine: 'Write in German.' });
+
+    expect(combineSystems[0]).toContain('Additional instructions:\nWrite in German.');
   });
 
   it('should leave entries alone when the option is false or only one entry is a dependency update', async () => {

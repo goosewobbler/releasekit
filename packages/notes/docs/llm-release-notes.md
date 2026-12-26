@@ -156,9 +156,9 @@ A release can collect many small dependency updates. Within each category, these
 - **Dependencies**: Updated Electron, Biome, ESLint and Vitest (PRs [#982](…), [#1059](…), [#1187](…))
 ```
 
-An entry counts as a dependency update when its commit scope is `deps`, `dependencies` or `dependency`, or when its PR comes from Dependabot or Renovate. The PR check needs [`llm.context.pullRequests`](#pr-body-context-contextpullrequests).
+An entry counts as a dependency update when its commit scope is `deps`, `dependencies`, `dependency` or `deps-dev`, or when its PR comes from Dependabot or Renovate. The PR check needs [`llm.context.pullRequests`](#pr-body-context-contextpullrequests).
 
-The merged entry takes the first one's place and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. Each merge makes one more LLM call, which follows `style` but not `prompts.instructions`. If it fails, the entry reads "Updated 3 dependencies", with all its refs. Breaking entries, bundled sections and changelogs aren't merged.
+The merged entry takes the first one's place and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. Each merge makes one more LLM call, which follows `style` and the `combine` key of `prompts.instructions`. If it fails, the entry reads "Updated 3 dependencies", with all its refs. Breaking entries, bundled sections and changelogs aren't merged. It works on the categories the `categorize` task produces, so it does nothing with `enhance` alone, and a custom template that loops over `entries` instead of `sections` still lists every update.
 
 Set `combineDependencies` to `false` to keep every update on its own line:
 
@@ -377,7 +377,8 @@ Override the built-in prompt instructions for any task using `prompts.instructio
         "enhanceAndCategorize": "Prefer 'New' over 'Changed' for additive changes.",
         "categorize": "When enhance is disabled, this key applies to the standalone categorize call.",
         "summarize": "Write a single sentence, not a paragraph.",
-        "releaseNotes": "Start with a one-sentence executive summary, then group changes by theme."
+        "releaseNotes": "Start with a one-sentence executive summary, then group changes by theme.",
+        "combine": "Write in German."
       }
     }
   }

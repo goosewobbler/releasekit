@@ -1,11 +1,14 @@
 import { removeDescriptionRefs, warn } from '@releasekit/core';
-import type { ChangelogEntry, EnhancedCategory } from '../../core/types.js';
+import type { ChangelogEntry, EnhancedCategory, LLMPromptsConfig } from '../../core/types.js';
 import { withCorrectiveRetry } from '../correctiveRetry.js';
 import type { LLMProvider } from '../index.js';
+import { resolveSystemPrompt } from '../prompts.js';
 import { INSTRUCTION_HIERARCHY, renderEntries } from './shared.js';
 
-function buildSystemPrompt(style: string | undefined): string {
-  return `You are combining several changelog entries for a software project into one.
+function buildSystemPrompt(style: string | undefined, prompts: LLMPromptsConfig | undefined): string {
+  return resolveSystemPrompt(
+    'combine',
+    `You are combining several changelog entries for a software project into one.
 Write one sentence that covers all of them. Name each thing that changed once, even when several entries mention it.
 
 ${INSTRUCTION_HIERARCHY}
@@ -15,7 +18,9 @@ Rules:
 - Don't mention anything that isn't in the entries
 - ${style || 'Use past tense ("Updated X" not "Update X")'}
 
-Output only the sentence, nothing else.`;
+Output only the sentence, nothing else.`,
+    prompts,
+  );
 }
 
 async function describe(
@@ -23,6 +28,7 @@ async function describe(
   entries: ChangelogEntry[],
   refs: string[],
   style: string | undefined,
+  prompts: LLMPromptsConfig | undefined,
 ): Promise<string> {
   // Without PR bodies, which can overflow a small model's context on a long list, or refs, which it would repeat.
   const plain = entries.map(({ context: _, ...entry }) => ({
@@ -40,21 +46,22 @@ async function describe(
     },
     (_, error) => [{ role: 'user', content: `${error}. Output only the sentence.` }],
     [
-      { role: 'system', content: buildSystemPrompt(style) },
+      { role: 'system', content: buildSystemPrompt(style, prompts) },
       { role: 'user', content: `Entries:\n${renderEntries(plain)}` },
     ],
   );
 }
 
 /** A commit that isn't conventional, such as Dependabot's default `Bump x (#9)`, keeps its PR in the description. */
-function prNumberOf({ prNumber, description }: ChangelogEntry): string | undefined {
-  return prNumber ?? /\(#(\d+)\)\.?$/.exec(description)?.[1];
+function prNumberOf({ prNumber, description, dependency }: ChangelogEntry): string | undefined {
+  return prNumber ?? dependency?.prNumber ?? /\(#(\d+)\)\.?$/.exec(description)?.[1];
 }
 
 async function combine(
   provider: LLMProvider,
   entries: [ChangelogEntry, ...ChangelogEntry[]],
   style: string | undefined,
+  prompts: LLMPromptsConfig | undefined,
 ): Promise<ChangelogEntry> {
   const unique = (refs: Array<string | undefined>) => [
     ...new Set(refs.flatMap((ref) => (ref ? [`#${ref.replace(/^#/, '')}`] : []))),
@@ -62,7 +69,7 @@ async function combine(
   const prNumbers = unique(entries.map(prNumberOf));
   const refs = unique(entries.flatMap((entry) => [prNumberOf(entry), ...(entry.issueIds ?? [])]));
   const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
-  const description = await describe(provider, entries, refs, style).catch((error: unknown) => {
+  const description = await describe(provider, entries, refs, style, prompts).catch((error: unknown) => {
     warn(
       `LLM couldn't describe ${entries.length} combined dependency entries: ${error instanceof Error ? error.message : String(error)}.`,
     );
@@ -70,7 +77,7 @@ async function combine(
   });
   return {
     type: entries[0].type,
-    scope: 'Dependencies',
+    scope: entries[0].scope,
     description,
     issueIds: refs,
     ...(prNumbers.length > 0 ? { prNumbers } : {}),
@@ -84,7 +91,11 @@ const DEPENDENCY_BOT = /^(dependabot|renovate)/i;
 /** Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. */
 export function markDependencyEntry(entry: ChangelogEntry): ChangelogEntry {
   const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
-  return (entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot ? { ...entry, dependency: true } : entry;
+  if (!((entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot)) {
+    return entry;
+  }
+  // Kept now because enhancing can rewrite the description a non-conventional commit's PR number is read from.
+  return { ...entry, dependency: { prNumber: prNumberOf(entry) } };
 }
 
 /** Replaces a category's dependency entries with a single entry, where the first one was. */
@@ -92,6 +103,7 @@ export async function combineDependencyEntries(
   provider: LLMProvider,
   categories: EnhancedCategory[],
   style: string | undefined,
+  prompts: LLMPromptsConfig | undefined,
 ): Promise<EnhancedCategory[]> {
   const result: EnhancedCategory[] = [];
   for (const category of categories) {
@@ -102,7 +114,7 @@ export async function combineDependencyEntries(
       result.push(category);
       continue;
     }
-    const combined = await combine(provider, [first, ...rest], style);
+    const combined = await combine(provider, [first, ...rest], style, prompts);
     result.push({
       ...category,
       entries: category.entries.flatMap((e) => {
