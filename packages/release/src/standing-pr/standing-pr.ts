@@ -45,6 +45,7 @@ import { getHeadCommitMessage, matchesSkipPattern, requireGitHubContext } from '
 import { findMergedPRsForCommit, forgeFor } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
 import { deriveLabelDefinitions, syncLabels } from '../label-definitions.js';
+import { type LabelIntent, readLabelIntent } from '../label-intent.js';
 import { DEFAULT_LABELS, graduatedPackageFromLabel, isGraduatePackageLabel } from '../label-utils.js';
 import { markFeederPreviewsStale } from '../preview/stale.js';
 import { authorizePublish, findTrustedManifest } from '../publish-authorization.js';
@@ -786,7 +787,7 @@ export async function fetchStandingPRSnapshot(
 /** The standing PR's labels are the canonical bump/scope/channel overrides; feeder PR labels are advisory. */
 interface StandingPrOverrides {
   /** A `pre*` form when prerelease is also requested. */
-  bump?: 'major' | 'minor' | 'patch' | 'premajor' | 'preminor' | 'prepatch';
+  bump?: LabelIntent['bump'];
   target?: string;
   stable?: boolean;
   prerelease?: boolean;
@@ -860,44 +861,18 @@ function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Re
 }
 
 function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig | undefined): StandingPrOverrides {
-  if (!prLabels || prLabels.length === 0) {
-    // Fresh object, not a shared constant: callers may mutate `conflicts`.
-    return { conflicts: [] };
-  }
-  const labels = ciConfig?.labels ?? DEFAULT_LABELS;
-  const scopeLabels = ciConfig?.scopeLabels ?? {};
+  const intent = readLabelIntent(prLabels, ciConfig, { standingPr: true });
+  const { names: labels, prerelease: hasPrerelease } = intent;
   const conflicts: string[] = [];
-
-  let bump: 'major' | 'minor' | 'patch' | undefined;
-  const bumpsPresent = [
-    prLabels.includes(labels.major) ? labels.major : undefined,
-    prLabels.includes(labels.minor) ? labels.minor : undefined,
-    prLabels.includes(labels.patch) ? labels.patch : undefined,
-  ].filter(Boolean) as string[];
-  if (bumpsPresent.length > 1) {
-    conflicts.push(`Conflicting bump labels on standing PR (${bumpsPresent.join(', ')}) — remove all but one`);
-  } else if (prLabels.includes(labels.major)) {
-    bump = 'major';
-  } else if (prLabels.includes(labels.minor)) {
-    bump = 'minor';
-  } else if (prLabels.includes(labels.patch)) {
-    bump = 'patch';
+  if (intent.conflicts.bump) {
+    const present = intent.bumps.map((bump) => labels[bump]).join(', ');
+    conflicts.push(`Conflicting bump labels on standing PR (${present}) — remove all but one`);
   }
-
-  const hasGraduate = prLabels.includes(labels.graduate);
-  const hasPrerelease = prLabels.includes(labels.prerelease);
-  let stable: boolean | undefined;
-  let prerelease: boolean | undefined;
-  if (hasGraduate && hasPrerelease) {
+  if (intent.conflicts.channel) {
     conflicts.push(`Conflicting release-type labels on standing PR (${labels.graduate} and ${labels.prerelease})`);
-  } else {
-    if (hasGraduate) {
-      stable = true;
-    }
-    if (hasPrerelease) {
-      prerelease = true;
-    }
   }
+  const stable = (intent.graduate && !intent.conflicts.channel) || undefined;
+  const prerelease = (hasPrerelease && !intent.conflicts.channel) || undefined;
 
   // The whole-batch graduate already graduates everything, so a per-package subset would only narrow it.
   const graduateLabels = stable ? [] : prLabels.filter((l) => isGraduatePackageLabel(l, labels));
@@ -912,26 +887,12 @@ function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig 
     );
   }
 
-  let target: string | undefined;
-  for (const [labelName, pattern] of Object.entries(scopeLabels)) {
-    if (prLabels.includes(labelName)) {
-      target = pattern;
-      break;
-    }
-  }
-
-  // Mirrors composeBumpFromLabels, inlined because this path layers its own conflict detection. Graduation is
-  // bump-less, so no stale magnitude leaks into { bump, stable }. Deliberate divergence: prerelease alone stays
-  // commit-driven (no forced 'prerelease' bump) so commits still pick the magnitude.
-  const lineBump = bump && prerelease ? (`pre${bump}` as const) : bump;
-  const composedBump = stable ? undefined : lineBump;
-
   // No effect without a target: the engine derives prerequisites from the targeted set.
   const withPrerequisites = prLabels.includes(labels.withPrerequisites) || undefined;
 
   return {
-    bump: composedBump,
-    target,
+    bump: intent.bump,
+    target: intent.scopes[0]?.target,
     stable,
     prerelease,
     withPrerequisites,
@@ -942,7 +903,7 @@ function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig 
 
 interface BuildOptionsExtras {
   sync?: boolean;
-  bump?: 'major' | 'minor' | 'patch' | 'premajor' | 'preminor' | 'prepatch';
+  bump?: LabelIntent['bump'];
   target?: string;
   stable?: boolean;
   prerelease?: boolean;
