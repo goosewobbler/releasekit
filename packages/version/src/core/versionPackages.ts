@@ -530,7 +530,19 @@ async function planGroup(
 
   const groupCurrent = group.sync === 'independent' ? undefined : await record.groupCurrent(members, config);
   const currentOf = (pkg: Package) => record.current(pkg, config, groupCurrent);
-  const plans = await Promise.all(members.map((pkg) => planPackage(ctx, pkg, currentOf(pkg))));
+  const lockstepPrerelease =
+    group.sync !== 'independent' && members.some((pkg) => isPrerelease(currentOf(pkg).version));
+  const plans = await Promise.all(
+    members.map((pkg) => {
+      const current = currentOf(pkg);
+      // Graduating skips stable packages, but one behind its group's prerelease still releases its changes with it.
+      const behind = lockstepPrerelease && !isPrerelease(current.version);
+      const memberCtx = behind
+        ? { ...ctx, config: { ...config, stableOnly: undefined, graduateScope: undefined } }
+        : ctx;
+      return planPackage(memberCtx, pkg, current);
+    }),
+  );
   return { plans, computation: computeGroup(group, plans, config), currentOf };
 }
 

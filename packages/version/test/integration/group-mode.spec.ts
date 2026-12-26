@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runVersionJson } from '../utils/cli.js';
+import { runVersionEngine, runVersionJson } from '../utils/cli.js';
 import { createConventionalCommit, rangeAfter } from '../utils/git.js';
 import { createPackageJson } from '../utils/package.js';
 import { cleanupTempDir } from '../utils/tempFixture.js';
@@ -81,6 +81,17 @@ describe('group mode', () => {
       docs: ['docs/v1.0.0', rangeAfter(tempDir, 'docs/v1.0.0')],
     });
   });
+
+  it.each([[['a']], [['a', 'b']]])(
+    'should release a stable member with the linked group it graduates, asked for %j',
+    (graduate) => {
+      createRepo({ a: '1.0.3', b: '1.1.0-next.3' }, { groups: { lib: { packages: ['a', 'b'], sync: 'linked' } } });
+      change('a', 'fix');
+      change('b', 'fix');
+
+      expect(newVersions(runVersionEngine(tempDir, { graduate }))).toEqual({ a: '1.1.0', b: '1.1.0' });
+    },
+  );
 
   it('should release only the targeted group', () => {
     createRepo(
