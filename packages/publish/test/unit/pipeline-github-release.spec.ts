@@ -148,6 +148,7 @@ function warningsNaming(tag: string): string[] {
 
 describe('GitHub release bodies in the publish pipeline', () => {
   beforeEach(() => {
+    vi.stubEnv('GITHUB_REPOSITORY', undefined);
     vi.clearAllMocks();
     notesFiles.clear();
     vi.mocked(execCommand).mockImplementation(recordNotesFile);
