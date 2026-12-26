@@ -489,7 +489,7 @@ releasekit gate --json
 
 ## `releasekit backfill`
 
-Regenerate release notes for **already-released** versions of one or more packages by reconstructing each version's notes from git history. Each version is rendered through the notes pipeline and written to per-version files (`notes.releaseNotes.file.dir`), to the matching GitHub release bodies (`--update-releases`), or both. Dry-run by default — pass `--apply` to write. Needs at least one output: `notes.releaseNotes.file.dir` set, `--update-releases`, or both.
+Regenerate release notes for **already-released** versions of one or more packages by reconstructing each version's notes from git history. Each version is rendered through the notes pipeline and written to per-version files (`notes.releaseNotes.file.dir`), to the matching GitHub release bodies (`--update-releases`), or both; at least one must be set. Dry-run by default — pass `--apply` to write.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -519,7 +519,7 @@ releasekit backfill --all --apply
 releasekit backfill --package @scope/pkg --update-releases --only-missing --apply
 ```
 
-`--all` discovers every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages, scoped by `version.packages` — using the version stage's own discovery, and backfills each; packages with no matching tags are skipped. It is mutually exclusive with `--package`. Tags are resolved per package (package-specific) or from the shared global series (sync/single).
+`--all` discovers every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages, scoped by `version.packages` — using the version stage's own discovery, and backfills each; packages with no matching tags are skipped. It is mutually exclusive with `--package`. Tags are resolved per package (package-specific) or from the shared global series (sync/single), and each version is dated from its tag's commit.
 
 With shared tags and `sync: true`, `--all` backfills what a live sync release writes: one set of notes per tag for the whole repository, named after `version.mainPackage` (or `monorepo` without one). With shared tags, `sync: false` and more than one package, it exits with an error, since those packages' releases collide on the same tags.
 
@@ -527,4 +527,4 @@ With `sync: true`, a single package's notes come from every commit in its direct
 
 `--update-releases` edits existing releases only (it never creates them) and skips any tag without a release. Backfilled bodies carry a `<!-- releasekit-notes -->` marker. By default a run updates bodies that are empty or carry the marker, and skips any other body as hand-edited unless `--force` is passed. `--only-missing` instead updates only bodies without the marker, so re-runs fill only new gaps.
 
-> **Experimental (#293).** Backfills a single package or, with `--all`, every package a release would version — npm/JS workspaces, pure-Cargo crates, and pubspec-only Dart/Flutter packages. Works with both package-specific tags (`pkg@v1.2.0`, `version.packageSpecificTags: true`) and the global sync/single tag series (`v1.2.0`), and dates each version from its tag's commit date. The [GitHub Action](./action.md) runs it with `mode: backfill`. LLM range caching is a planned follow-up.
+> **Experimental.** The [GitHub Action](./action.md) runs it with `mode: backfill`. LLM range caching is a planned follow-up.

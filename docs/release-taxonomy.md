@@ -10,7 +10,7 @@ tools' release config hard to reason about.
 | Question | *"Which packages are coupled?"* | *"What else must ship for this to be coherent?"* | *"What do I want to release right now?"* |
 | Source | **Declared** in `version.groups` | **Computed** from the dependency graph at release time | **Chosen** per release (labels / checkboxes / CLI) |
 | Lifetime | Durable invariant | Re-derived every run | Ephemeral, one release |
-| Coupling | Always, as the group's mode defines | Only when a dependency actually changed | None — orthogonal to coupling |
+| Coupling | Always, per the group's mode | Only when a dependency actually changed | None — orthogonal to coupling |
 | Bump | Per the group mode (shared or own) | Its **own** commit-driven bump | n/a (picks *which*, not *how much*) |
 
 The rest of this page defines each notion, shows how to combine them, and walks two real consumer
@@ -19,9 +19,8 @@ for the flags see the [CLI reference](./cli.md).
 
 ## Explicit groups — declared coupling
 
-A **group** is a coordination invariant you declare once, which every release respects whatever it
-targets. Three modes (full semantics in
-[`version.groups`](./configuration.md#versiongroups)):
+A **group** is a rule you declare once and every release follows, whatever it targets. It has three
+modes (full semantics in [`version.groups`](./configuration.md#versiongroups)):
 
 - **`fixed`** — any change in any member releases **all** members at one shared version. The global
   `version.sync: true` is this over one all-packages group, counting commits anywhere in the repo.
@@ -49,8 +48,8 @@ dragging its (unchanged) world along:
 - Standing-PR label: [`release:with-prerequisites`](./configuration.md#cilabels) on the standing PR.
 
 Both need a target: a release of every changed package already includes its changed dependencies. The
-graph has npm `dependencies` and `peerDependencies`, and Cargo `path` dependencies of crates without a
-`package.json`. Dart dependencies aren't in it yet
+graph covers npm `dependencies` and `peerDependencies`, and Cargo `path` dependencies of crates without
+a `package.json`, but not Dart dependencies yet
 ([#547](https://github.com/goosewobbler/releasekit/issues/547)).
 
 The override (a forced `bump:*` / channel) stays scoped to the **explicit** targets; each derived
@@ -63,11 +62,11 @@ change.
 **Selection** answers "which packages this release," independent of how they're coupled or bumped.
 It never invents coupling; it just narrows the set:
 
-- **Scope labels** — `scope:<name>` on the standing PR, or on a merged PR that releases directly (direct
-  mode, or `release:immediate`), mapped to package patterns by
-  [`ci.scopeLabels`](./configuration.md#ci). "Release the `auth` packages."
-- **CLI targets** — `--target a,b` on `version`, `release` and `standing-pr update`, or on `release`
-  `--scope <name>` to resolve a configured scope.
+- **Scope labels** — `scope:<name>`, mapped to package patterns by
+  [`ci.scopeLabels`](./configuration.md#ci): "release the `auth` packages." It goes on the standing PR,
+  or on a PR that releases directly when it merges.
+- **CLI targets** — `--target a,b` on `version`, `release` and `standing-pr update`. `release` also takes
+  `--scope <name>`, which resolves a configured scope.
 - **Standing-PR checkboxes** — the **Packages to release** task-list in the standing-PR body. Every
   changed package is ticked by default; untick one to hold it back from the next release. The choice
   is read back from the body (`<!-- rk-sel:… -->` markers, never the prose) and survives the PR
@@ -117,8 +116,7 @@ is the baseline: **selection + prerequisites, no groups.**
 mixed npm + cargo, `version.sync: false`. Its `@zubridge/tauri` (npm) and `tauri-plugin-zubridge`
 (cargo) packages are coupled by a shared wire protocol: a protocol change must ship in both at once,
 even though they live on **different version lines** (npm vs crate). That is exactly an
-**`independent` group** — atomic, but no shared version. It replaces a `scope:tauri` label
-mapped to both packages, which someone had to remember to apply.
+**`independent` group** — atomic, but no shared version.
 
 ## Setup checklist
 
@@ -139,9 +137,6 @@ ad-hoc holds:
      }
    }
    ```
-
-   If a `scope:*` label holds a family together today, declare the group and keep the label only as a
-   shortcut. Targeting either member then brings in the other when it has changes too.
 
 2. **Declare selection labels** for the subsets you release on demand, in `ci.scopeLabels`:
 

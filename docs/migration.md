@@ -355,10 +355,10 @@ With `sync: false`:
   the primary's previous release. See
   [Monorepo Support](../packages/notes/docs/monorepo.md#bundled-release-notes).
 - A package with a GitHub release of its own is linked there, with only its breaking changes repeated. To list its
-  changes in full, add it to `publish.githubRelease.skipPackages`, which also stops its own release.
-- Templates get `bundled` on each version, and a root changelog's document gets the run's project-wide entries as
-  `shared`. The bundled templates render both. A linked package has `releases`, and its `sections` holds only breaking
-  changes, so a custom template that lists bundled packages must render `releases` too.
+  changes in full, add it to `publish.githubRelease.skipPackages`, which also stops its own GitHub release.
+- Templates get `bundled` on each version, and a root changelog's document gets `shared`. The bundled templates render
+  both. A custom template that lists bundled packages must also render `releases`, which links the packages that have
+  releases of their own.
 - With the LLM `enhance` task on, bundled sections are rewritten too, which can add LLM calls.
 
 ### Standing PRs don't write release-notes files
@@ -374,11 +374,11 @@ adds only the toggle that ships a stable package as a prerelease. If you copied 
 [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) from an older version, check that it runs
 `standing-pr update --reconcile` after the standing-PR publish, or the rows won't appear right after a release.
 
-### Release drafts and pinned publish jobs
+### Release drafts and mixed versions
 
 - Re-run `releasekit release --draft` for a draft opened before the upgrade, or `--from-draft` may refuse it.
-- Upgrade every job that runs ReleaseKit together. An older version can't publish a standing PR or draft that this one
-  wrote.
+- Upgrade every job that runs ReleaseKit together. An older version can't publish a standing PR or draft
+  that a newer one wrote.
 
 ### The standing-PR workflow writes only on `main`
 

@@ -47,8 +47,6 @@ releasekit init
 
 `init` sets up one root changelog for a single package, or a changelog per package for a monorepo. The config for a single package:
 
-> Comments (`//` and `/* … */`) and trailing commas are supported. Name the file `releasekit.config.jsonc` if you want your editor to accept comments without warnings — both filenames are auto-discovered.
-
 ```json
 {
   "$schema": "https://goosewobbler.github.io/releasekit/schema.json",
@@ -62,6 +60,8 @@ releasekit init
 ```
 
 Packages publish publicly unless `publish.npm.access` is `"restricted"`. The `$schema` line enables autocompletion and validation in editors that support JSON Schema.
+
+> Comments (`//` and `/* … */`) and trailing commas are supported. Name the file `releasekit.config.jsonc` if you want your editor to accept comments without warnings — both filenames are auto-discovered.
 
 ---
 
@@ -93,7 +93,7 @@ This will:
 1. Bump the version in each `package.json`, `Cargo.toml` and `pubspec.yaml`, and in `releasekit.versions.json`
 2. Generate / update `CHANGELOG.md`
 3. Create a git commit and tag
-4. Publish to npm, crates.io and pub.dev, whichever the packages use
+4. Publish to npm, crates.io or pub.dev, depending on the package
 5. Push to remote
 6. Create a GitHub Release (draft by default)
 
