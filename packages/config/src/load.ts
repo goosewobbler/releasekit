@@ -105,14 +105,17 @@ export function configuredRefsMode(
   return (notes?.changelog || undefined)?.refs ?? 'link';
 }
 
-/** `undefined` when a release creates no GitHub releases. */
+/** `undefined` when a release creates no GitHub releases, or creates them without ReleaseKit's notes. */
 export function configuredGitHubRelease({
   publish,
   release,
 }: Pick<ReleaseKitConfig, 'publish' | 'release'>): GitHubReleaseConfig | undefined {
   const githubRelease = publish?.githubRelease ?? GitHubReleaseConfigSchema.parse({});
   const publishes = release?.steps?.includes('publish') ?? true;
-  return githubRelease.enabled && publishes && release?.ci?.githubRelease !== false ? githubRelease : undefined;
+  const hasNotes = githubRelease.body !== 'none' && githubRelease.body !== 'generated';
+  return githubRelease.enabled && hasNotes && publishes && release?.ci?.githubRelease !== false
+    ? githubRelease
+    : undefined;
 }
 
 export function loadNotesConfig(options?: LoadOptions): NotesConfig | undefined {

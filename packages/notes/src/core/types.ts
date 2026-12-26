@@ -189,7 +189,7 @@ export interface ScopeConfig {
 export interface Config {
   changelog?: false | ChangelogConfig;
   releaseNotes?: false | ReleaseNotesConfig;
-  /** The release's `publish.githubRelease`, absent when it creates no GitHub releases. */
+  /** The release's `publish.githubRelease`, absent when its GitHub releases can't be linked for a package's notes. */
   githubRelease?: PackageReleaseSettings;
   monorepo?: MonorepoConfig;
 }

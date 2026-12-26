@@ -623,6 +623,8 @@ describe('configuredGitHubRelease', () => {
 
   it.each([
     ['GitHub releases are disabled', { publish: { githubRelease: { enabled: false } } }],
+    ['GitHub releases have no body', { publish: { githubRelease: { body: 'none' } } }],
+    ['GitHub writes the release bodies', { publish: { githubRelease: { body: 'generated' } } }],
     ['the release has no publish step', { release: { steps: ['notes'] } }],
     ['CI turns GitHub releases off', { release: { ci: { githubRelease: false } } }],
   ])('should return undefined when %s', (_reason, config) => {

@@ -129,9 +129,10 @@ To give it no release and bundle its entries in full, list it in [`publish.githu
 - a version has no tag of its own that starts with the package's name
 - it's the package's first recorded release, which can cover unrecorded ones
 - the repository isn't on GitHub
-- the run creates no GitHub releases
+- GitHub releases are turned off, in the config or with `--skip-publish` or `--skip-github-release`
+- `publish.githubRelease.body` is `none` or `generated`, so the release doesn't have ReleaseKit's notes
 
-The current config and the version's tag decide, so a version that never got a GitHub release links to its tag page.
+The current config and the version's tag decide, so a version that never got a GitHub release links to its tag page. A run with `--skip-git` or `git.push: false` still links, and those links open once the tags are pushed.
 
 When a commit's scope names a primary, or a package in its group, the other primaries' notes leave the entry out. For example, if `cli` and `api` are both primaries that depend on `utils`, a `fix(cli): …` commit that changes `utils` is listed in `cli`'s notes but not in `api`'s. An entry stays in every primary's notes when it has no scope, or when its scope names only shared packages, only primaries that don't bundle the package, or something ReleaseKit can't place. A group-mate's entries always stay in its own primary's notes. Map short scopes to packages with [`version.commitScopes`](../../../docs/configuration.md#version).
 
