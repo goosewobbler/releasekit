@@ -801,8 +801,14 @@ describe('runRelease', () => {
         new publish.PipelineError(collision.message, 'git-commit', output, collision),
       );
       merge({ number: 123, labels: ['bump:minor'] });
+      mockForgeFor.mockClear();
+      const lookup = vi.spyOn(forge, 'listPullRequestsForCommit');
 
       await expect(runRelease(noTarget)).rejects.toThrow('This version was already released');
+
+      // The gate and the failure report share one trigger.
+      expect(mockForgeFor).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
 
       const report = forge.comments.find((c) => c.prNumber === 123 && c.body.startsWith(FAILURE_MARKER))?.body;
       expect(report).toContain('Raise the version in `releasekit.versions.json`');

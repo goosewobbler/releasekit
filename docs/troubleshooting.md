@@ -124,9 +124,25 @@ Paths are resolved relative to the project root (the directory containing `relea
 
 **Symptom:** The publish logs `Transient publish error for <pkg>@<version> (attempt N/3), retrying in <ms>ms` and then either succeeds or, after the attempts are exhausted, fails the stage with the original registry error.
 
-**Cause:** A short-lived registry or network blip — HTTP 5xx, `ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, or a `429` rate-limit response — interrupted the publish.
+**Cause:** A short-lived registry or network blip — HTTP 5xx, `ETIMEDOUT`, `ECONNRESET`, or `EAI_AGAIN` — interrupted the publish.
 
 **Fix:** No action required when it recovers. releasekit auto-retries transient errors per package up to **2 times** (3 attempts total) with exponential backoff before failing. The attempt count is recorded in the per-package publish result. Permanent errors (auth, missing scope/package, validation) are **not** retried and still fail fast. If the retries are exhausted, the final error shown is the real registry error — check the registry status page, then re-run the release. Re-running is safe: a version that already landed is detected and skipped rather than re-published. If the failure left a release partially published, see [Recovering from a failed publish](#recovering-from-a-failed-publish).
+
+---
+
+### Publish waits on a rate limit
+
+**Symptom:** The publish logs `crates.io rate-limited the publish of <pkg>@<version>. Waiting 1m before retrying.` and pauses.
+
+**Cause:** The registry answered `429`. This is most common on crates.io when a release has many crates, above all new ones.
+
+**Fix:** None needed if it recovers. releasekit waits as long as the registry asks, or else 1 minute, doubling each time. After 30 minutes of waiting in total, the run fails with the registry's error. Re-running it later is safe: versions that already landed are skipped.
+
+If a release needs longer, raise [`publish.maxRateLimitWait`](./configuration.md#publish) and check that the job's `timeout-minutes` allows for it. During a long wait:
+
+- **GitHub App token:** it expires after an hour, so a longer run can't push its tags with one.
+- **Standing-PR mode:** keep the whole publish under 2 hours. After that, a standing-PR update stops waiting for it and can bump its versions again.
+- **Direct release:** don't merge to the release branch, or the run's final push is rejected.
 
 ---
 
@@ -363,6 +379,16 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 **Symptom:** Commits land on `main` but the standing PR is never created or updated.
 
 **Fix:** See the troubleshooting table in [ci-setup.md — Standing Release PR: Troubleshooting](../packages/release/docs/ci-setup.md#troubleshooting). The table covers the four most common causes in order of likelihood.
+
+---
+
+### Graduation rows don't appear after a release
+
+**Symptom:** A prerelease shipped from the standing PR, but no standing PR offers to graduate it until another commit lands on `main`.
+
+**Cause:** The workflow has no post-publish reconcile step, or runs it only after releases that bypass the standing PR. The release's own push to `main` is a release commit, which `standing-pr update` skips.
+
+**Fix:** Run `standing-pr update --reconcile` (or `refresh-after-release`) after the standing-PR publish too, as the [example's `reconcile` job](../examples/ci/standing-pr/standing-pr.yml) does. See [Graduation rows](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
 
 ---
 

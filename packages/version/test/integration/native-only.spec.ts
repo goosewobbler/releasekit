@@ -2,6 +2,7 @@
  * Runs the built CLI against temp git repos with no package.json, configured with the Rust and Dart quickstarts.
  * Requires `pnpm build` in @releasekit/version first.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -30,6 +31,10 @@ function quickstartConfig(doc: string, heading: string): string {
 function relativeFiles(files: string[] = []) {
   const root = realpathSync(tempDir);
   return files.map((file) => relative(root, resolve(root, file)));
+}
+
+function addWorktree() {
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', '.claude/worktrees/x'], { cwd: tempDir });
 }
 
 beforeEach(() => {
@@ -73,6 +78,19 @@ describe('Rust-only repo', () => {
     ]);
     expect(output.updates[0].isRoot).toBeUndefined();
     expect(output.tags).toEqual(['v1.0.1']);
+  });
+
+  it('should leave out the copy of a crate in a linked worktree inside the repo', () => {
+    write('Cargo.toml', '[package]\nname = "solo"\nversion = "1.0.0"\nedition = "2021"\n');
+    initGitRepo(tempDir);
+    createConventionalCommit(tempDir, 'fix', 'fix bug');
+    addWorktree();
+
+    const output = runVersionJson(tempDir);
+
+    expect(output.updates.map((u) => [u.packageName, u.newVersion, relativeFiles(u.files)])).toEqual([
+      ['solo', '1.0.1', ['Cargo.toml']],
+    ]);
   });
 
   it.each([
@@ -121,9 +139,54 @@ describe('Rust-only repo', () => {
   });
 });
 
+describe('Repository URL', () => {
+  const crate = '[package]\nname = "solo"\nversion = "1.0.0"\n';
+
+  function repoUrls(): Array<string | null> {
+    write('releasekit.config.json', JSON.stringify({ version: { cargo: { enabled: true }, pub: { enabled: true } } }));
+    initGitRepo(tempDir);
+    execFileSync('git', ['remote', 'add', 'origin', 'https://x-access-token:secret@github.com/org/remote.git'], {
+      cwd: tempDir,
+    });
+    createConventionalCommit(tempDir, 'fix', 'fix bug');
+    return runVersionJson(tempDir).changelogs.map((c) => c.repoUrl);
+  }
+
+  it("should come from a crate's Cargo.toml", () => {
+    write('Cargo.toml', `${crate}repository = "https://github.com/org/crate"\n`);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/crate']);
+  });
+
+  it('should come from the workspace manifest a crate inherits it from', () => {
+    write(
+      'Cargo.toml',
+      '[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nrepository = "https://github.com/org/ws"\n',
+    );
+    write('crates/solo/Cargo.toml', `${crate}repository.workspace = true\n`);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/ws']);
+  });
+
+  it("should come from a Dart package's pubspec.yaml", () => {
+    write('pubspec.yaml', 'name: solo_dart\nversion: 1.2.0\nrepository: https://github.com/org/dart\n');
+
+    expect(repoUrls()).toEqual(['https://github.com/org/dart']);
+  });
+
+  it('should fall back to the origin remote, without its credentials', () => {
+    write('Cargo.toml', crate);
+
+    expect(repoUrls()).toEqual(['https://github.com/org/remote']);
+  });
+});
+
 describe('Dart-only repo', () => {
-  it('should version a single Dart package at the root', () => {
+  beforeEach(() => {
     write('releasekit.config.json', quickstartConfig('dart.md', 'Quickstart — Dart-only repo'));
+  });
+
+  it('should version a single Dart package at the root', () => {
     write('pubspec.yaml', 'name: solo_dart\nversion: 1.2.0\nenvironment:\n  sdk: ^3.0.0\n');
     write('lib/solo_dart.dart', '// solo\n');
     initGitRepo(tempDir);
@@ -136,5 +199,18 @@ describe('Dart-only repo', () => {
     ]);
     expect(output.updates[0].isRoot).toBeUndefined();
     expect(output.tags).toEqual(['v1.3.0']);
+  });
+
+  it('should leave out the copy of a Dart package in a linked worktree inside the repo', () => {
+    write('pubspec.yaml', 'name: solo_dart\nversion: 1.2.0\nenvironment:\n  sdk: ^3.0.0\n');
+    initGitRepo(tempDir);
+    createConventionalCommit(tempDir, 'feat', 'add feature');
+    addWorktree();
+
+    const output = runVersionJson(tempDir);
+
+    expect(output.updates.map((u) => [u.packageName, u.newVersion, relativeFiles(u.files)])).toEqual([
+      ['solo_dart', '1.3.0', ['pubspec.yaml']],
+    ]);
   });
 });

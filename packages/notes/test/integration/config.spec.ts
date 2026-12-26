@@ -18,10 +18,10 @@ describe('loadConfig()', () => {
     delete process.env.TEST_API_KEY;
   });
 
-  it('should return empty config when no config file exists', () => {
+  it('should return only the GitHub release defaults when no config file exists', () => {
     withTempDir((dir) => {
       const config = loadConfig(dir);
-      expect(config).toEqual({});
+      expect(config).toEqual({ githubRelease: expect.objectContaining({ perPackage: true, skipPackages: [] }) });
     });
   });
 

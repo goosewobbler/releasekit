@@ -9,6 +9,7 @@ import {
   renderBundledBlocks,
   renderChangelogEntryLine,
   resolvePackageNotes,
+  underPackageHeading,
   unlistedEntries,
   warn,
 } from '@releasekit/core';
@@ -21,6 +22,7 @@ import type { Example, LLMProvider } from '../llm/index.js';
 import { createProvider } from '../llm/index.js';
 import { isRetryableLLMError } from '../llm/retryable.js';
 import { categorizeEntries } from '../llm/tasks/categorize.js';
+import { combineDependencyEntries, markDependencyEntry } from '../llm/tasks/combine.js';
 import { enhanceEntries } from '../llm/tasks/enhance.js';
 import { enhanceAndCategorize } from '../llm/tasks/enhance-and-categorize.js';
 import { generateReleaseNotes } from '../llm/tasks/release-notes.js';
@@ -176,7 +178,7 @@ export function createTemplateContext(pkg: PackageChangelog): TemplateContext {
 
 function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions): TemplateVersion {
   const refs = options.refs ?? 'link';
-  const withLine = (entry: ChangelogEntry): TemplateEntry => ({
+  const withLine = ({ dependency: _, ...entry }: ChangelogEntry): TemplateEntry => ({
     ...entry,
     line: renderChangelogEntryLine(entry, refs, ctx.repoUrl),
   });
@@ -193,9 +195,9 @@ function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions):
     entries: ctx.entries.map(withLine),
     sections: versionSections(ctx, options.categoryOrder).map(toTemplateSection),
     shared: groupChangelogSections(sharedEntries ?? [], (e) => e).map(toTemplateSection),
-    bundled: (bundled ?? []).map(({ entries, ...pkg }) => ({
+    bundled: (bundled ?? []).map(({ entries, linkedEntries: _linked, ...pkg }) => ({
       ...pkg,
-      sections: groupChangelogSections(entries, (e) => e).map(toTemplateSection),
+      sections: groupChangelogSections(entries.map(underPackageHeading), (e) => e).map(toTemplateSection),
     })),
     // Set even when absent: EJS throws on a bare `enhanced` that isn't a key.
     enhanced: prose.summary || prose.releaseNotes ? prose : undefined,
@@ -313,7 +315,8 @@ async function processWithLLM(
     packageNames,
   };
 
-  let entries = context.entries;
+  const combineDependencies = llmConfig.combineDependencies !== false;
+  let entries = combineDependencies ? context.entries.map(markDependencyEntry) : context.entries;
   const enhanced: EnhancedData = {};
 
   let provider: LLMProvider;
@@ -372,6 +375,10 @@ async function processWithLLM(
         taskFailed('categorize', error);
       }
     }
+  }
+
+  if (combineDependencies && enhanced.categories) {
+    enhanced.categories = await combineDependencyEntries(provider, enhanced.categories, llmConfig.style);
   }
 
   const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);
@@ -504,7 +511,9 @@ export async function runPipeline(
 
   const sharedEntries = input.sharedEntries ?? [];
   const run = { changelogs: input.packages, sharedEntries, bundledReleases: input.bundledReleases };
-  const notesByPackage = new Map(input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg)]));
+  const notesByPackage = new Map(
+    input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg, config.githubRelease)]),
+  );
   const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
   let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
 
@@ -632,9 +641,14 @@ export async function runPipeline(
     }
     // A primary bumped only for its bundled packages: they are its notes, not its placeholder.
     const entries = ctx.entries.filter((e) => e.description !== `Update version to ${ctx.version}`);
-    const bundled = ctx.bundled.map((pkg) => ({
+    // Crediting contributors copies the entries, and the wording is keyed by the originals.
+    const originals = bundledOf(ctx);
+    const bundled = ctx.bundled.map((pkg, p) => ({
       ...pkg,
-      entries: pkg.entries.map((e) => enhancedBundled.get(e) ?? e),
+      entries: pkg.entries.map((e, i) => {
+        const original = originals[p]?.entries[i];
+        return { ...e, ...(original && enhancedBundled.get(original)) };
+      }),
     }));
     return { ...ctx, entries, bundled };
   });
@@ -685,7 +699,7 @@ export async function runPipeline(
       if (mode === 'packages' || mode === 'both') {
         const refs = fmtOpts.refs;
         const monoFiles = await writeMonorepoFiles(
-          changelogContexts.map(withShared),
+          changelogContexts.map(withShared).map((ctx) => ({ ...ctx, entries: ctx.entries.map(underPackageHeading) })),
           config,
           dryRun,
           fileName,

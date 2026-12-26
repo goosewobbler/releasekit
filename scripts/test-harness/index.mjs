@@ -1,9 +1,10 @@
-import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { parseInputs } from '../run-action.mjs';
 import { getRemoteRefs, verifyTags, verifyVersionCommit } from './mock-git.mjs';
-import { parseInputs, runActionLocal } from './run-action-local.mjs';
+import { runActionLocal } from './run-action-local.mjs';
 import {
   cleanupTestProject,
   createBackfillTestProject,
@@ -101,19 +102,14 @@ try {
     const testProject = createBackfillTestProject();
     projectDir = testProject.projectDir;
 
-    const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-    const cliPath = path.resolve(scriptDir, '..', '..', 'packages', 'release', 'dist', 'cli.js');
-    if (!fs.existsSync(cliPath)) {
-      throw new Error(`CLI not found at: ${cliPath}. Run "pnpm build" first.`);
-    }
-
-    const runBackfill = (extraArgs) => {
-      console.log(`\n--- Running: backfill ${extraArgs.join(' ')} ---`);
-      const result = spawnSync('node', [cliPath, 'backfill', ...extraArgs], {
-        cwd: projectDir,
-        encoding: 'utf-8',
-        env: process.env,
+    const runBackfill = (inputs) => {
+      const result = runActionLocal({
+        INPUT_MODE: 'backfill',
+        INPUT_PROJECT_DIR: projectDir,
+        INPUT_CONFIG: 'releasekit.config.json',
+        ...inputs,
       });
+      console.log(`\n--- Ran: ${result.args.join(' ')} ---`);
       if (result.stdout) {
         console.log(result.stdout);
       }
@@ -123,19 +119,19 @@ try {
       return result;
     };
 
-    const assert = (cond, msg) => {
-      if (!cond) {
-        throw new Error(`Backfill assertion failed: ${msg}`);
-      }
-    };
+    const notesDir = path.join(projectDir, 'release-notes');
+    const heldResult = runBackfill({ INPUT_ALL: 'true', INPUT_APPLY: 'true', INPUT_DRY_RUN: 'True' });
+    assert.equal(heldResult.status, 0, 'a dry-run backfill should succeed');
+    assert(!heldResult.args.includes('--apply'), 'a dry run should drop --apply');
+    assert(!fs.existsSync(notesDir), 'a dry run should write no release notes');
+    console.log('✓ dry-run drops --apply');
 
-    const applyResult = runBackfill(['--all', '--apply', '-c', 'releasekit.config.json']);
+    const applyResult = runBackfill({ INPUT_ALL: 'true', INPUT_APPLY: 'true', INPUT_DRY_RUN: 'false' });
     if (applyResult.status !== 0) {
       throw new Error(`backfill --all failed with exit code ${applyResult.status}`);
     }
 
     console.log('\n--- Verifying backfilled release-notes files ---');
-    const notesDir = path.join(projectDir, 'release-notes');
     const today = new Date().toISOString().slice(0, 10);
     for (const exp of testProject.expected) {
       const filePath = path.join(notesDir, exp.file);
@@ -152,16 +148,11 @@ try {
       console.log(`✓ ${exp.file}: dated ${exp.date}, scoped correctly`);
     }
 
-    const dryResult = runBackfill([
-      '--package',
-      '@test/alpha',
-      '--path',
-      'packages/alpha',
-      '--from',
-      '1.1.0',
-      '-c',
-      'releasekit.config.json',
-    ]);
+    const dryResult = runBackfill({
+      INPUT_PACKAGE: '@test/alpha',
+      INPUT_PATH: 'packages/alpha',
+      INPUT_FROM: '1.1.0',
+    });
     if (dryResult.status !== 0) {
       throw new Error(`backfill --package failed with exit code ${dryResult.status}`);
     }
@@ -185,7 +176,7 @@ try {
       INPUT_MODE: mode,
       INPUT_PROJECT_DIR: testProject.projectDir,
       INPUT_CONFIG: 'releasekit.config.json',
-      INPUT_DRY_RUN: 'true',
+      INPUT_DRY_RUN: 'True',
       INPUT_SKIP_PUBLISH: 'true',
       INPUT_SKIP_GITHUB_RELEASE: 'true',
       INPUT_SKIP_VERIFICATION: 'true',
@@ -201,7 +192,7 @@ try {
     }
 
     if (mode === 'preview') {
-      envVars.INPUT_PREVIEW_DRY_RUN = 'true';
+      envVars.INPUT_PREVIEW_DRY_RUN = 'True';
     }
 
     const parsed = parseInputs(envVars);
@@ -212,6 +203,15 @@ try {
     }
     console.log('✓ INPUT_MODE correctly parsed from env vars');
 
+    assert.throws(
+      () => parseInputs({ ...envVars, INPUT_MODE: 'standing-pr-publish' }),
+      /dry-run is not supported/,
+      'a mode without a dry run should reject one',
+    );
+    console.log('✓ dry-run rejected for a mode without one');
+
+    const gitStatus = () => execFileSync('git', ['status', '--porcelain'], { cwd: projectDir, encoding: 'utf-8' });
+    const statusBefore = gitStatus();
     const result = runActionLocal(envVars);
 
     console.log('\n--- Action Output ---');
@@ -228,6 +228,10 @@ try {
     if (result.status !== 0) {
       throw new Error(`${mode} failed with exit code ${result.status}`);
     }
+
+    assert(result.args.includes('--dry-run'), `INPUT_DRY_RUN=${envVars.INPUT_DRY_RUN} should pass --dry-run`);
+    assert.equal(gitStatus(), statusBefore, 'a dry run should change no files');
+    console.log(`✓ INPUT_DRY_RUN=${envVars.INPUT_DRY_RUN} ran as a dry run`);
 
     if (mode === 'release') {
       console.log('\n--- Verifying Release ---');

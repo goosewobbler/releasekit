@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   buildBackfillArgs,
   buildGateArgs,
@@ -12,6 +14,7 @@ import {
   buildReleaseSummary,
   buildStandingPRPublishArgs,
   buildStandingPRUpdateArgs,
+  MODES,
   parseInputs,
   parseReleaseOutput,
   resolveReleaseTags,
@@ -34,6 +37,34 @@ describe('action runner', () => {
       expect(() => parseInputs({ INPUT_MODE: mode, INPUT_DRY_RUN: 'true' })).toThrow(
         `dry-run is not supported for mode "${mode}"`,
       );
+    },
+  );
+
+  it('should reject dry-run in runAction too, for a caller that skips parseInputs', async () => {
+    await expect(runAction({ mode: 'standing-pr-publish', dryRun: 'true' })).rejects.toThrow(
+      'dry-run is not supported for mode "standing-pr-publish"',
+    );
+  });
+
+  it.each(Object.keys(MODES))(
+    'should resolve the same push access for %s in action.yml as in the mode table',
+    (mode) => {
+      const action = parse(fs.readFileSync(path.join(import.meta.dirname, '../../action.yml'), 'utf-8'));
+      const step = action.runs.steps.find((s: { id?: string }) => s.id === 'access');
+      const pushes = (dryRun: string, apply: string) => {
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'releasekit-action-access-'));
+        tempDirs.push(tempDir);
+        const output = path.join(tempDir, 'output');
+        execFileSync('bash', ['-e', '-c', step.run], {
+          env: { ...process.env, GITHUB_OUTPUT: output, INPUT_MODE: mode, INPUT_DRY_RUN: dryRun, INPUT_APPLY: apply },
+        });
+        return fs.readFileSync(output, 'utf-8').trim() === 'pushes=true';
+      };
+
+      const expected = MODES[mode]?.pushes;
+      expect(pushes('false', 'true')).toBe(expected !== false);
+      expect(pushes('false', 'false')).toBe(expected === true);
+      expect(pushes('true', 'true')).toBe(false);
     },
   );
 

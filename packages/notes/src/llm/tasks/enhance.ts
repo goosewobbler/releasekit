@@ -17,7 +17,8 @@ Rules:
 - Be concise (1-2 sentences max)
 - Focus on user impact, not implementation details
 - Don't use technical jargon unless necessary
-- Preserve the scope if mentioned (e.g., "core:", "api:")
+- Don't write the entry's scope or breaking flag; both are shown next to it
+- Write one paragraph, with no line breaks or lists
 ${styleText}
 
 Output only the rewritten description, nothing else.`;
@@ -25,6 +26,32 @@ Output only the rewritten description, nothing else.`;
 
 function buildUserPrompt(entry: ChangelogEntry): string {
   return renderEntry(entry, 0);
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The entry is one bullet whose label and section already show the scope and breaking flag, which models echo anyway. */
+function toEntryText(content: string, { scope, breaking }: ChangelogEntry): string {
+  const names = breaking ? ['breaking(?: change)?'] : [];
+  if (scope) {
+    names.push(
+      scope
+        .split(',')
+        .map((token) => escapeRegExp(token.trim()))
+        .join(',\\s*'),
+    );
+  }
+  const text = content
+    .split('\n')
+    .map((line) => line.trim().replace(/^[-*]\s+/, ''))
+    .filter(Boolean)
+    .join(' ');
+  if (names.length === 0) {
+    return text;
+  }
+  const flag = '(?: ?\\(breaking(?: change)?\\)|!)?';
+  const label = `(?:${names.join('|')})${flag}`;
+  return text.replace(new RegExp(`^(?:(?:\\*\\*${label}(?::\\*\\*|\\*\\*${flag}:)|${label}:)(?:\\s+|$))+`, 'i'), '');
 }
 
 export async function enhanceEntry(
@@ -40,7 +67,7 @@ export async function enhanceEntry(
   ];
 
   const result = await provider.complete(messages);
-  return result.content.trim();
+  return toEntryText(result.content, entry) || entry.description;
 }
 
 export async function enhanceEntries(

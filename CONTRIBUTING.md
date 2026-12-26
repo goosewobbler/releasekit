@@ -99,6 +99,7 @@ PR titles are validated by the `pr-title.yml` CI workflow. Since PRs are squash-
 - Tests are written with [Vitest](https://vitest.dev/)
 - Run the main suite: `pnpm test` (see [Beyond `pnpm test`](#beyond-pnpm-test) for the rest)
 - Run a single package: `pnpm --filter @releasekit/version test`
+- Only its unit or integration tests: `pnpm --filter @releasekit/version test:unit` or `test:integration`
 - Coverage: `pnpm --filter @releasekit/version test:coverage`
 
 All new features and bug fixes should include tests. Test through the path a user hits, such as a CLI command or a

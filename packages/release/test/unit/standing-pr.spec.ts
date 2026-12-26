@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import type { Package } from '@manypkg/get-packages';
 import type { CIConfig } from '@releasekit/config';
 import type { VersionChangelogEntry, VersionPackageChangelog, VersionPackageUpdate } from '@releasekit/core';
@@ -176,8 +178,8 @@ function rawManifestComment(manifest: unknown): string {
 }
 
 function decodeManifestComment(body: string) {
-  const encoded = /<!-- base64 (\S+) -->/.exec(body)?.[1] ?? '';
-  return JSON.parse(Buffer.from(encoded, 'base64').toString('utf-8'));
+  const encoded = /<!-- gzip-base64 (\S+) -->/.exec(body)?.[1] ?? '';
+  return JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf-8'));
 }
 
 const MERGE_HINT = '> Merge this PR to publish. The release will be triggered automatically.';
@@ -237,7 +239,7 @@ describe('serializeManifest / parseManifest', () => {
   it('should round-trip a manifest through serialize/parse', () => {
     const serialized = serializeManifest(baseManifest);
     expect(serialized).toContain('<!-- releasekit-manifest -->');
-    expect(serialized).toMatch(/<!-- base64 [A-Za-z0-9+/=]+ -->/);
+    expect(serialized).toMatch(/<!-- gzip-base64 [A-Za-z0-9+/=]+ -->/);
 
     const parsed = parseManifest(serialized);
     expect(parsed.schemaVersion).toBe(1);
@@ -266,9 +268,15 @@ describe('serializeManifest / parseManifest', () => {
     expect(() => parseManifest('No marker here')).toThrow(/not found or malformed/);
   });
 
-  it('should throw when manifest encoding is invalid', () => {
-    const bad = '<!-- releasekit-manifest -->\n<!-- base64 !!!invalid!!! -->';
+  it.each(['base64', 'gzip-base64'])('should throw when a %s manifest is invalid', (encoding) => {
+    const bad = `<!-- releasekit-manifest -->\n<!-- ${encoding} !!!invalid!!! -->`;
     expect(() => parseManifest(bad)).toThrow(/encoding is invalid|malformed/);
+  });
+
+  it('should refuse a small comment that decompresses past the size limit', () => {
+    const bomb = serializeManifest({ ...baseManifest, releaseNotes: { '@scope/core': 'a'.repeat(2_000_000) } });
+    expect(bomb.length).toBeLessThan(10_000);
+    expect(() => parseManifest(bomb)).toThrow(/too large/);
   });
 
   it('should throw when schemaVersion is incompatible', () => {
@@ -2270,7 +2278,7 @@ describe('runStandingPRUpdate', () => {
 
   it('should de-duplicate a shared change across packages once in the combined footer', async () => {
     const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    const shared = { type: 'fix', description: 'Patch the shared serializer' };
+    const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'Patch the shared serializer' };
     const versionOutput = {
       ...createMockVersionOutput([
         { packageName: '@scope/a', newVersion: '1.1.0' },
@@ -2622,18 +2630,42 @@ describe('runStandingPRUpdate', () => {
     expect(footer).not.toContain('Fix B bug');
   });
 
-  it("should truncate the PR body when a held-back row's changelog would exceed GitHub's limit", async () => {
+  it.each([
+    {
+      cause: 'a package with no record entry',
+      previousVersion: null,
+      revisionRange: 'HEAD',
+      action: 'first-release' as const,
+      hint: ' No entry in `releasekit.versions.json`, so the changelog spans the entire git history: `@scope/core`. Add one to scope it.',
+    },
+    {
+      cause: 'a graduation',
+      previousVersion: '0.9.0',
+      revisionRange: 'abc123..HEAD',
+      action: 'graduated' as const,
+      hint: " A graduating package's changelog covers its whole prerelease cycle.",
+    },
+    {
+      cause: 'a long release',
+      previousVersion: '0.9.0',
+      revisionRange: 'abc123..HEAD',
+      action: 'bumped' as const,
+      hint: '',
+    },
+  ])("should truncate a held-back changelog over GitHub's limit, and explain $cause", async (row) => {
     const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
-    // A no-baseline-tag package's full-history changelog: thousands of entries blow past 65,536 chars.
-    const hugeEntries = Array.from({ length: 4000 }, (_, i) => ({
-      type: 'added',
-      description: `feature number ${i} with some descriptive text to pad the changelog body length`,
-    }));
+    const entries = (length: number) =>
+      Array.from({ length }, (_, i) => ({
+        type: 'added',
+        description: `feature number ${i} with some descriptive text to pad the changelog body length`,
+      }));
+    const dryBase = createMockVersionOutput([
+      { packageName: '@scope/a', newVersion: '1.1.0' },
+      { packageName: '@scope/core', newVersion: '1.0.0' },
+    ]);
     const dryOutput = {
-      ...createMockVersionOutput([
-        { packageName: '@scope/a', newVersion: '1.1.0' },
-        { packageName: '@scope/core', newVersion: '1.0.0' },
-      ]),
+      ...dryBase,
+      updates: dryBase.updates.map((u) => (u.packageName === '@scope/core' ? { ...u, action: row.action } : u)),
       strategy: 'async' as const,
       changelogs: [
         {
@@ -2647,10 +2679,10 @@ describe('runStandingPRUpdate', () => {
         {
           packageName: '@scope/core',
           version: '1.0.0',
-          previousVersion: null,
-          revisionRange: 'HEAD',
+          previousVersion: row.previousVersion,
+          revisionRange: row.revisionRange,
           repoUrl: null,
-          entries: hugeEntries,
+          entries: entries(4000),
         },
       ],
     };
@@ -2685,6 +2717,7 @@ describe('runStandingPRUpdate', () => {
     // the 64,001–65,535 safety margin still fails the test.
     expect(body.length).toBeLessThanOrEqual(STANDING_PR_BODY_CAP);
     expect(body).toContain('Changelog truncated');
+    expect(body).toContain(`complete changelog is in its \`CHANGELOG.md\`.${row.hint}\n`);
     // The selection region above the changelog is preserved so the PR is still usable.
     expect(body).toContain('- [ ] `@scope/core` → 1.0.0');
   });
@@ -2721,13 +2754,13 @@ describe('runStandingPRUpdate', () => {
       };
     }
 
-    async function update(versionOutput: ReturnType<typeof sharedPackageOutput>) {
+    async function update(versionOutput: ReturnType<typeof sharedPackageOutput>, seed: FakeForgeSeed = {}) {
       const { runVersionStep, runNotesStep } = await import('../../src/steps.js');
       vi.mocked(runVersionStep).mockResolvedValue(
         versionOutput as unknown as Awaited<ReturnType<typeof runVersionStep>>,
       );
       vi.mocked(runNotesStep).mockResolvedValue({ packageNotes: {}, releaseNotes: {}, files: [] });
-      const forge = await mockForge({ standingPR: null });
+      const forge = await mockForge({ standingPR: null, ...seed });
       const run = runStandingPRUpdate({ projectDir: '/test', verbose: false, quiet: false, json: false });
       return { forge, run };
     }
@@ -2745,15 +2778,68 @@ describe('runStandingPRUpdate', () => {
       expect(parseManifest(comment).versionOutput).toEqual(versionOutput);
     });
 
-    it("should fail before pushing or posting anything when the manifest is over GitHub's comment limit", async () => {
-      const { forge, run } = await update(sharedPackageOutput(20, 40));
+    it('should fit a manifest of about 100k characters of JSON in the comment', async () => {
+      const versionOutput = sharedPackageOutput(20, 34);
+      const { forge, run } = await update(versionOutput);
+      await run;
+
+      const comment = forge.upsertedComments.findLast((c) => c.marker === MANIFEST_MARKER)?.body as string;
+      expect(JSON.stringify(decodeManifestComment(comment)).length).toBeGreaterThan(100_000);
+      expect(comment.length).toBeLessThan(65_536);
+      expect(parseManifest(comment).versionOutput).toEqual(versionOutput);
+    });
+
+    it('should fail before pushing when it would compress to fit but be too large to publish', async () => {
+      const output = sharedPackageOutput(2, 1);
+      for (const entry of output.changelogs.flatMap((cl) => cl.entries)) {
+        entry.description = 'a'.repeat(1_000_000);
+      }
+      const { run } = await update(output);
 
       await expect(run).rejects.toThrow(
-        /^Release manifest comment is \d+ characters, over GitHub's 65536-character comment limit\. Largest parts, in characters of JSON before base64: changelog @scope\/pkg-\d+ \(\d+\)/,
+        /^Release manifest is \d+ bytes before compression, over the 1000000-byte limit/,
       );
       expect(fakeGit.pushed).toEqual([]);
-      expect(forge.createdPullRequests).toEqual([]);
-      expect(forge.upsertedComments.filter((c) => c.marker === MANIFEST_MARKER)).toEqual([]);
+    });
+
+    describe("when it's over GitHub's comment limit", () => {
+      // Hashes, as repetitive text would compress to fit.
+      function oversizedOutput() {
+        const output = sharedPackageOutput(20, 40);
+        for (const entry of output.changelogs.flatMap((cl) => cl.entries)) {
+          entry.description = createHash('sha512').update(entry.id).digest('hex');
+        }
+        return output;
+      }
+
+      it('should fail before pushing or opening a PR', async () => {
+        const { forge, run } = await update(oversizedOutput());
+
+        await expect(run).rejects.toThrow(
+          /^Release manifest comment is \d+ characters, too long for GitHub's 65536-character comment limit\. Largest parts, in characters of JSON before compression: changelog @scope\/pkg-\d+ \(\d+\)/,
+        );
+        expect(fakeGit.pushed).toEqual([]);
+        expect(forge.createdPullRequests).toEqual([]);
+        expect(forge.upsertedComments).toEqual([]);
+      });
+
+      it('should say why on the standing PR, and clear that once an update succeeds', async () => {
+        const failed = await update(oversizedOutput(), { standingPR: openStandingPR(99) });
+        await expect(failed.run).rejects.toThrow(/comment limit/);
+
+        const notice = failed.forge.upsertedComments.at(-1);
+        expect(notice).toMatchObject({ prNumber: 99, marker: '<!-- releasekit-update-failed -->' });
+        expect(notice?.body).toContain("too long for GitHub's 65536-character comment limit");
+        expect(fakeGit.pushed).toEqual([]);
+
+        const next = await update(sharedPackageOutput(2, 1), {
+          standingPR: openStandingPR(99),
+          comments: [{ id: 5, prNumber: 99, body: notice?.body ?? '', user: BOT }],
+        });
+        await next.run;
+
+        expect((await next.forge.findComment(99, '<!-- releasekit-update-failed -->'))?.body).toContain('up to date');
+      });
     });
   });
 
@@ -3417,6 +3503,7 @@ describe('runStandingPRUpdate', () => {
       packageName: string;
       newVersion: string;
       entries?: VersionChangelogEntry[];
+      repoUrl?: string;
     }
 
     // Each run honours exclude, stable and graduate like the engine: a graduating prerelease lands on its stable base,
@@ -3446,15 +3533,16 @@ describe('runStandingPRUpdate', () => {
             packageName: name,
             newVersion,
             filePath: `packages/${name}/package.json`,
-            action: graduates ? 'graduated' : 'bumped',
+            action: current.includes('-') && !newVersion.includes('-') ? 'graduated' : 'bumped',
             channel: newVersion.includes('-') ? 'prerelease' : 'stable',
+            group: Object.keys(groups).find((group) => groups[group]?.includes(name)),
           });
           changelogs.push({
             packageName: name,
             version: newVersion,
             previousVersion: null,
             revisionRange: 'HEAD',
-            repoUrl: null,
+            repoUrl: change?.repoUrl ?? null,
             entries: change?.entries ?? [{ type: 'added', description: `prerelease work in ${name}` }],
           });
         }
@@ -3617,8 +3705,9 @@ describe('runStandingPRUpdate', () => {
       const result = await run({ reconcile: true });
 
       expect(result.action).toBe('created');
-      expect(forge.createdPullRequests[0]?.title).toBe('chore: release preparation');
-      expect(fakeGit.committed.at(-1)).toMatchObject({ message: 'chore: release preparation', allowEmpty: true });
+      const title = 'chore: release (2 prereleases ready to graduate)';
+      expect(forge.createdPullRequests[0]?.title).toBe(title);
+      expect(fakeGit.committed.at(-1)).toMatchObject({ message: title, allowEmpty: true });
       expect(body()).toContain('Tick a package to graduate it to stable');
       expect(body()).toContain('- [ ] `c` graduate to stable → 2.1.0 <!-- rk-grad:c -->');
       expect(body()).toContain('- [ ] `d` graduate to stable → 0.4.0 <!-- rk-grad:d -->');
@@ -3658,15 +3747,84 @@ describe('runStandingPRUpdate', () => {
       await run();
 
       expect(writeCall().graduate).toBeUndefined();
-      expect(body()).toContain('- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->');
-      expect(body()).not.toContain('<!-- rk-grad:c -->');
+      expect(body()).toContain(
+        '- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->\n  - [ ] graduate to stable → `2.1.0` <!-- rk-grad:c -->',
+      );
+    });
+
+    it.each([
+      ['a label starts a new line', '2.1.0-next.3', '2.2.0-next.0', ['release', 'bump:minor']],
+      ['the PR is on the prerelease channel', '2.1.0-next.3', '2.1.0-next.4', ['release', 'channel:prerelease']],
+      ['the package is still stable', '2.0.0', '2.1.0-next.0', ['release']],
+    ])('should not offer or keep a graduate toggle when %s', async (_, current, newVersion, labels) => {
+      const { writeCall, body } = await setup({
+        versions: { c: current },
+        queued: [{ packageName: 'c', newVersion }],
+        labels,
+        body: [
+          '<!-- releasekit-selection -->',
+          `- [x] \`c\` → ${newVersion} · \`next\` <!-- rk-sel:c -->`,
+          '  - [x] graduate to stable → `2.1.0` <!-- rk-grad:c -->',
+          '<!-- releasekit-selection-end -->',
+        ].join('\n'),
+      });
+
+      await run();
+
+      expect(writeCall().graduate).toBeUndefined();
+      expect(body()).not.toContain('rk-grad:c');
+    });
+
+    it('should graduate a lockstep group through a member that is behind its line, without a hold', async () => {
+      const { forge, writeCall, body } = await setup({
+        versions: { a: '1.0.3', b: '1.1.0-next.3' },
+        groups: { g: ['a', 'b'] },
+        queued: [
+          {
+            packageName: 'a',
+            newVersion: '1.1.0-next.4',
+            entries: [{ type: 'added', description: 'add x' }],
+          },
+          { packageName: 'b', newVersion: '1.1.0-next.4' },
+        ],
+        body: [
+          '<!-- releasekit-selection -->',
+          '- [x] `a` → 1.1.0-next.4 · `next` <!-- rk-sel:a -->',
+          '  - [x] graduate to stable → `1.1.0` <!-- rk-grad:a -->',
+          '<!-- releasekit-selection-end -->',
+        ].join('\n'),
+      });
+
+      await run();
+
+      expect(writeCall().graduate).toEqual(['a', 'b']);
+      expect(body()).toContain('- [x] graduate to stable → `1.1.0` <!-- rk-grad:a -->');
+      expect(body()).toContain('- [x] graduate to stable → `1.1.0` <!-- rk-grad:b -->');
+      expect(forge.commitStatuses.at(-1)?.description).not.toContain("can't graduate");
+    });
+
+    it("should hold the PR when a stable member's feature moves its group to stable with no graduation asked for", async () => {
+      const { forge } = await setup({
+        versions: { a: '1.0.3', b: '1.1.0-next.3' },
+        groups: { g: ['a', 'b'] },
+        queued: [
+          { packageName: 'a', newVersion: '1.1.0', entries: [{ type: 'added', description: 'add x' }] },
+          { packageName: 'b', newVersion: '1.1.0' },
+        ],
+      });
+
+      await run();
+
+      expect(forge.commitStatuses.at(-1)).toMatchObject({
+        state: 'pending',
+        description: expect.stringContaining("`a` can't graduate"),
+      });
     });
 
     it('should graduate a changed prerelease, changes and all, through its nested toggle', async () => {
       const { forge, writeCall } = await setup({
         versions: { c: '2.1.0-next.3' },
         queued: [{ packageName: 'c', newVersion: '2.1.0-next.4' }],
-        standingPr: { channelToggle: true },
         body: [
           '<!-- releasekit-selection -->',
           '- [x] `c` → 2.1.0-next.4 · `next` <!-- rk-sel:c -->',
@@ -3938,6 +4096,7 @@ describe('runStandingPRUpdate', () => {
 
         expect(result.action).toBe('created');
         expect(writeCall().stable).toBeUndefined();
+        expect(forge.createdPullRequests[0]?.title).toBe('chore: release (v1.1.0 ready to graduate)');
         expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
         expect(body()).not.toContain('Merging this PR will publish');
         expect(forge.commitStatuses.at(-1)?.state).toBe('pending');
@@ -3976,21 +4135,20 @@ describe('runStandingPRUpdate', () => {
         expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
       });
 
-      it('should leave the checkbox out when changes are queued without channelToggle', async () => {
+      it('should offer the checkbox under queued changes, unticked', async () => {
         const { body } = await setup({ versions: syncVersions, sync: true, queued: queuedSync });
 
         await run();
 
         expect(body()).toContain('Merging this PR will publish **v1.1.0-next.4**');
-        expect(body()).not.toContain('<!-- rk-grad-sync -->');
+        expect(body()).toContain('- [ ] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
       });
 
-      it('should offer the checkbox under queued changes with channelToggle, graduating instead of the next prerelease', async () => {
+      it('should graduate queued changes instead of publishing the next prerelease once the checkbox is ticked', async () => {
         const { writeCall, body } = await setup({
           versions: syncVersions,
           sync: true,
           queued: queuedSync,
-          standingPr: { channelToggle: true },
           body: '- [x] graduate to stable → v1.1.0 <!-- rk-grad-sync -->',
         });
 
@@ -3999,6 +4157,31 @@ describe('runStandingPRUpdate', () => {
         expect(writeCall().stable).toBe(true);
         expect(body()).toContain('Merging this PR will publish **v1.1.0**');
         expect(body()).toContain('- [x] graduate to stable → v1.1.0 <!-- rk-grad-sync -->');
+      });
+
+      it.each([
+        ['mention the graduation in a truncated changelog once it is ticked', 'x', true],
+        ['not mention a graduation that is only offered', ' ', false],
+      ])('should %s', async (_, tick, blamed) => {
+        // Refs render as links, so the body goes over its limit while the manifest stays under its own.
+        const entries = Array.from({ length: 400 }, (_, i) => ({
+          type: 'added',
+          description: `add ${i}`,
+          issueIds: ['#1', '#2', '#3', '#4', '#5'],
+        }));
+        const { body } = await setup({
+          versions: syncVersions,
+          sync: true,
+          queued: [{ packageName: 'a', newVersion: '1.1.0-next.4', entries, repoUrl: 'https://github.com/owner/repo' }],
+          standingPr: { channelToggle: true },
+          body: `- [${tick}] graduate to stable → v1.1.0 <!-- rk-grad-sync -->`,
+        });
+
+        await run();
+
+        expect(body()).toContain('Changelog truncated');
+        expect(body()).toContain('so the changelog spans the entire git history. Add one to scope it.');
+        expect(body().includes('A graduating package')).toBe(blamed);
       });
 
       it('should hold the status when the queued changes need more than the line’s bump', async () => {

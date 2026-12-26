@@ -27,7 +27,9 @@ A tick or untick takes effect only when the next `standing-pr update` run rebuil
 - A package on a prerelease line with nothing queued gets an `rk-grad` row of its own, with or without the toggles below. A `graduate:<pkg>` or `release:graduate` label ticks it while the label is on. See [Graduation rows](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
 - In the flat and granular lists, a member of a `fixed` or `linked` group can't be held back on its own; its untick is ignored and the row re-ticks.
 - With [`version.primaryPackages`](./configuration.md#version) in the default `streamlined` mode ([`ci.standingPr.selection`](./configuration.md#cistandingpr)), only primaries (and packages outside every unit) have checkboxes; unticking a primary holds back its unit, except members it shares with another selected primary.
-- The nested `rk-pre` / `rk-grad` toggles appear only with `ci.standingPr.channelToggle: true`. A toggle moves the package's whole group, a held-back row's toggle is ignored, and a package set to both prerelease and graduate (say, `rk-pre` plus a `graduate:` label) goes prerelease.
+- A package on a prerelease line with queued changes gets a nested `rk-grad` toggle under its row, unless a release label starts a new line or puts the PR on the prerelease channel. It graduates the package and its `fixed` or `linked` group.
+- With `ci.standingPr.channelToggle: true`, a stable row gets a nested `rk-pre` toggle, which moves the package's whole group.
+- A held-back row's toggle is ignored. A package set to both prerelease and graduate (say, `rk-pre` plus a `graduate:` label) goes prerelease.
 
 ### Editable release notes
 
@@ -44,6 +46,8 @@ Edits can still be lost or bypassed:
 ### The manifest
 
 The manifest comment carries the machine state for the merge: the computed versions, the base SHA the plan was built against, the release-branch commit it describes, the labels in force, the selection and channel choices, and hashes that tell untouched notes from edited ones. At publish it's checked against the merged source, so it can't publish anything that isn't in the merged code (see **Manifest integrity** under [Label semantics in standing-pr mode](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode)). Once anyone but the bot edits it, it's void: `standing-pr update` ignores and rewrites it, and publish refuses it.
+
+If an update can't write the manifest, it fails and comments the reason on the PR. Don't merge the PR while that comment is unresolved: the merge won't publish what you expect. The next successful update marks the comment resolved.
 
 Don't edit it. To regenerate it, re-run the Standing Release PR workflow, or wait for the next push or scheduled run. Don't run `standing-pr update` from a local checkout to do it: the command discards uncommitted changes, commits any untracked files along with the version bumps, and force-pushes the release branch with your credentials — and outside the workflow it can leave the branch and the manifest out of step.
 

@@ -258,6 +258,10 @@ function renderVersion(prop: SchemaProperty): void {
 function renderPublish(prop: SchemaProperty): void {
   emit('## `publish`', '');
   emit(ensurePeriod(prop.description), '');
+  const { maxRateLimitWait } = prop.properties ?? {};
+  if (maxRateLimitWait) {
+    emit(propsTable({ maxRateLimitWait }));
+  }
   emitBlank();
 
   const git = prop.properties?.git;

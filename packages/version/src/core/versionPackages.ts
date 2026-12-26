@@ -21,7 +21,7 @@ import {
   recordCommitsWithChanges,
   uncountedMerges,
 } from '../changelog/commitParser.js';
-import { inHistory } from '../git/tagsAndBranches.js';
+import { inHistory, originUrl } from '../git/tagsAndBranches.js';
 import { updatePackageVersion } from '../package/packageManagement.js';
 import type { VersionRecord } from '../record/recordFile.js';
 import { VERSION_RECORD_FILE, versionRecordPath } from '../record/versionRecord.js';
@@ -44,6 +44,7 @@ import {
 } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
 import { checkManifestToBump, hasManifestToBump, updateNativeManifests } from '../utils/manifestUpdates.js';
+import { readRepoUrl, remoteRepoUrl } from '../utils/repoUrl.js';
 import { resolveVersionAction } from '../utils/versionAction.js';
 import {
   expandTargetsForAtomicGroups,
@@ -88,6 +89,7 @@ interface RunContext {
   ignorePaths: boolean;
   releasableDirs: string[];
   newestRelease: () => Promise<string>;
+  remoteRepoUrl: string | null;
   shared?: SharedEntryScopes;
 }
 
@@ -177,7 +179,9 @@ async function createContext(
   const repoRoot = workspace.root;
   const formattedPrefix = formatVersionPrefix(config.versionPrefix);
   const shared = label === 'sync' ? undefined : sharedEntryScopes(config, workspace.discovered, repoRoot);
+  const remoteUrl = await originUrl(repoRoot);
   return {
+    remoteRepoUrl: (remoteUrl && remoteRepoUrl(remoteUrl)) || null,
     config,
     record,
     repoRoot,
@@ -362,29 +366,6 @@ function bumpManifests(ctx: RunContext, pkg: Package, version: string): void {
   });
 }
 
-function readRepoUrl(pkgDir: string): string | null {
-  try {
-    const pkgJsonPath = path.join(pkgDir, 'package.json');
-    if (!fs.existsSync(pkgJsonPath)) {
-      return null;
-    }
-    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
-    let url: string | undefined = typeof pkgJson.repository === 'string' ? pkgJson.repository : pkgJson.repository?.url;
-    if (!url) {
-      return null;
-    }
-    if (url.startsWith('git+')) {
-      url = url.slice(4);
-    }
-    if (url.endsWith('.git')) {
-      url = url.slice(0, -4);
-    }
-    return url;
-  } catch {
-    return null;
-  }
-}
-
 interface PackageEntries {
   entries: ChangelogEntry[];
   revisionRange: string;
@@ -467,6 +448,7 @@ function tagFor(ctx: RunContext, name: string, packageSpecificTags: boolean): (v
 }
 
 function recordRelease(
+  ctx: RunContext,
   plan: PackagePlan,
   version: string,
   tagOf: (version: string) => string,
@@ -485,7 +467,7 @@ function recordRelease(
     version,
     previousVersion,
     revisionRange,
-    repoUrl: readRepoUrl(plan.pkg.dir),
+    repoUrl: readRepoUrl(plan.pkg.dir) ?? ctx.remoteRepoUrl,
     entries,
     tag,
     ...(sharedPackageEntries ? { sharedPackageEntries } : {}),
@@ -514,7 +496,7 @@ async function preparePackage(ctx: RunContext, pkg: Package): Promise<(() => Rel
   const entries = await collectEntries(ctx, plan, version, false, tagOf);
   return () => {
     bumpManifests(ctx, pkg, version);
-    const tag = recordRelease(plan, version, tagOf, entries);
+    const tag = recordRelease(ctx, plan, version, tagOf, entries);
     log(
       config.dryRun
         ? `[DRY RUN] Would release ${name} at ${version} (tag: ${tag})`
@@ -548,7 +530,19 @@ async function planGroup(
 
   const groupCurrent = group.sync === 'independent' ? undefined : await record.groupCurrent(members, config);
   const currentOf = (pkg: Package) => record.current(pkg, config, groupCurrent);
-  const plans = await Promise.all(members.map((pkg) => planPackage(ctx, pkg, currentOf(pkg))));
+  const lockstepPrerelease =
+    group.sync !== 'independent' && members.some((pkg) => isPrerelease(currentOf(pkg).version));
+  const plans = await Promise.all(
+    members.map((pkg) => {
+      const current = currentOf(pkg);
+      // Graduating skips stable packages, but one behind its group's prerelease still releases its changes with it.
+      const behind = lockstepPrerelease && !isPrerelease(current.version);
+      const memberCtx = behind
+        ? { ...ctx, config: { ...config, stableOnly: undefined, graduateScope: undefined } }
+        : ctx;
+      return planPackage(memberCtx, pkg, current);
+    }),
+  );
   return { plans, computation: computeGroup(group, plans, config), currentOf };
 }
 
@@ -653,7 +647,7 @@ async function prepareGroup(
 
       bumpManifests(ctx, plan.pkg, version);
       setPackageUpdateGroup(name, group.name);
-      const tag = recordRelease(plan, version, tagOfs[i], entries[i]);
+      const tag = recordRelease(ctx, plan, version, tagOfs[i], entries[i]);
       released.push({ name, version });
       log(
         config.dryRun
@@ -818,7 +812,7 @@ async function releaseSyncGroup(
   log(`Updated ${updatedPackages.length} package(s) to version ${nextVersion}`, 'success');
 
   const workspaceNames = updatedPackages.filter((n) => n !== 'root');
-  const repoUrl = readRepoUrl(mainPkgPath) ?? (versionSourcePath ? readRepoUrl(versionSourcePath) : null);
+  const repoUrl = readRepoUrl(mainPkgPath) ?? readRepoUrl(versionSourcePath) ?? ctx.remoteRepoUrl;
 
   // One entry per workspace package in per-package tag mode, so notes can write each package's
   // CHANGELOG.md and publish can match tags to the right release notes.

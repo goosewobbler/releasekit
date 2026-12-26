@@ -36,29 +36,32 @@ export function renderIssueRefs(
   issueIds: string[],
   mode: ChangelogRefsMode,
   repoUrl: string | null,
-  prNumber?: string,
+  prNumber?: string | readonly string[],
 ): string {
   if (mode === 'strip') {
     return '';
   }
   const ids = issueIds ?? [];
-  // prNumber is normally already in issueIds; fold it in defensively so no path can silently drop it.
-  const allIds =
-    prNumber && !ids.some((id) => Number(id.replace(/^#/, '')) === Number(prNumber.replace(/^#/, '')))
-      ? [prNumber, ...ids]
-      : ids;
+  const numberOf = (ref: string) => Number(ref.replace(/^#/, ''));
+  const prs = [prNumber ?? []].flat().filter((pr) => pr !== '');
+  // A PR is normally already in issueIds; fold it in defensively so no path can silently drop it.
+  const allIds = [...prs.filter((pr) => !ids.some((id) => numberOf(id) === numberOf(pr))), ...ids];
   if (allIds.length === 0) {
     return '';
   }
 
   const ownerRepo = mode === 'link' && repoUrl ? parseGitHubOwnerRepo(repoUrl) : null;
 
-  if (ownerRepo && prNumber) {
+  if (ownerRepo && prs.length > 0) {
     const { owner, repo } = ownerRepo;
-    const pr = prNumber.replace(/^#/, '');
     // `PR #503`, not a bare `#503`: GitHub expands a bare PR link into an inline card that duplicates the entry.
-    const prPart = `PR [#${pr}](https://github.com/${owner}/${repo}/pull/${pr})`;
-    const closes = allIds.map((raw) => raw.replace(/^#/, '')).filter((num) => Number(num) !== Number(pr));
+    const prPart = `${prs.length > 1 ? 'PRs' : 'PR'} ${prs
+      .map((raw) => raw.replace(/^#/, ''))
+      .map((pr) => `[#${pr}](https://github.com/${owner}/${repo}/pull/${pr})`)
+      .join(', ')}`;
+    const closes = allIds
+      .map((raw) => raw.replace(/^#/, ''))
+      .filter((num) => !prs.some((pr) => numberOf(pr) === Number(num)));
     if (closes.length === 0) {
       return `(${prPart})`;
     }
@@ -88,6 +91,21 @@ const CODE_SPAN_OR_MENTION = /`[^`]*`|(?<![0-9A-Za-z_@\\/])@[A-Za-z0-9][A-Za-z0-
 /** Unescaped, GitHub turns these into mentions that ping or subscribe a real user, org or team. */
 export function escapeChangelogMentions(text: string): string {
   return text.replace(CODE_SPAN_OR_MENTION, (match) => (match.startsWith('`') ? match : `\\${match}`));
+}
+
+// A mention takes in a package's version, dist-tag or `/*`. A lone backtick would pair with one added around it, and
+// backticks added inside a URL would become part of it.
+const CODE_SPAN_URL_LONE_BACKTICK_OR_MENTION =
+  /\\[\\`]|(?<!`)``(?!`)(?:[^`]|`(?!`))+``(?!`)|`[^`]*`|https?:\/\/[^\s()<>`]+|(`)|(?<![0-9A-Za-z_@\\/])\\?(@[A-Za-z0-9][A-Za-z0-9-]*(?:\/(?:\*|[A-Za-z0-9._-]*[A-Za-z0-9-]))?(?:@[0-9A-Za-z_.+^~-]*[0-9A-Za-z])?)/g;
+
+/** Code, not a backslash: GitHub lists an escaped `\@name` as a contributor to the release. */
+function codeChangelogMentions(line: string): string {
+  return line.replace(CODE_SPAN_URL_LONE_BACKTICK_OR_MENTION, (match, lone?: string, mention?: string) => {
+    if (mention) {
+      return `\`${mention}\``;
+    }
+    return lone ? '\\`' : match;
+  });
 }
 
 // A parenthesised `(#123)` or a bare `#123` at a word boundary, but not one already escaped (`\#`), a markdown link
@@ -150,6 +168,8 @@ export interface ChangelogEntryLineInput {
   leadIn?: string;
   issueIds?: string[];
   prNumber?: string;
+  /** In place of `prNumber`, on an entry that combines several. */
+  prNumbers?: string[];
   /** Trusted Markdown between the description and refs, used for contributor thanks in release notes. */
   descriptionSuffix?: string;
 }
@@ -163,12 +183,12 @@ export function renderChangelogEntryLine(
 ): string {
   const description = neutralizeDescriptionRefs(
     entry.description,
-    [...(entry.issueIds ?? []), entry.prNumber],
+    [...(entry.issueIds ?? []), ...(entry.prNumbers ?? [entry.prNumber])],
     mode,
     repoUrl,
   );
   const label = entry.leadIn || entry.scope;
-  const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumber);
+  const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumbers ?? entry.prNumber);
   const descriptionLine = `- ${label ? `**${label}**: ` : ''}${description}`;
   const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
   const credited = entry.descriptionSuffix;
@@ -177,7 +197,7 @@ export function renderChangelogEntryLine(
   const line = credited
     ? `${descriptionLine.replaceAll(SUFFIX_SLOT, '').replace(/(?<!\.)\.$/, '')}${SUFFIX_SLOT}${ending.replaceAll(SUFFIX_SLOT, '')}`
     : `${descriptionLine}${ending}`;
-  const escaped = escapeChangelogMentions(line);
+  const escaped = codeChangelogMentions(line);
   // Last, over the whole line with the suffix in: a backtick in the label can pair with one in the description, and
   // removing a ref or a suffix edge can join the halves of a split opener.
   return escapeCommentOpeners(credited ? escaped.replace(SUFFIX_SLOT, () => credited) : escaped);

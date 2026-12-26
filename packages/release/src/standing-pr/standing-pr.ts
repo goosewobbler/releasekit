@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import {
   type CIConfig,
   configuredRefsMode,
@@ -10,7 +11,17 @@ import type {
   VersionPackageUpdate,
   WorkspaceDependencyGraph,
 } from '@releasekit/core';
-import { deriveReleaseChannel, info, markerData, stableBase, success, warn } from '@releasekit/core';
+import {
+  deriveReleaseChannel,
+  escapeChangelogMentions,
+  escapeCommentOpeners,
+  info,
+  markerData,
+  shouldMatchPackageTargets,
+  stableBase,
+  success,
+  warn,
+} from '@releasekit/core';
 import {
   VersionChangelogEntrySchema,
   VersionOutputSchema,
@@ -35,7 +46,13 @@ import { getHeadCommitMessage, matchesSkipPattern, requireGitHubContext } from '
 import { findMergedPRsForCommit, forgeFor } from '../github.js';
 import { readGitHubEvent } from '../github-event.js';
 import { deriveLabelDefinitions, syncLabels } from '../label-definitions.js';
-import { DEFAULT_LABELS, graduatedPackageFromLabel, isGraduatePackageLabel } from '../label-utils.js';
+import { type LabelIntent, readLabelIntent } from '../label-intent.js';
+import {
+  DEFAULT_LABELS,
+  graduatedPackageFromLabel,
+  graduatePackageLabel,
+  isGraduatePackageLabel,
+} from '../label-utils.js';
 import { markFeederPreviewsStale } from '../preview/stale.js';
 import { authorizePublish, findTrustedManifest } from '../publish-authorization.js';
 import { type NotesStepResult, runNotesStep, runPublishStep, runVersionStep } from '../steps.js';
@@ -94,14 +111,13 @@ const DENIED_NOTICES: Record<DeniedChange | 'label', { marker: string; notice: (
 const MANIFEST_SCHEMA_MIN_VERSION = 1;
 
 // Raw payload only; decoding and validation stay in parseManifest for its specific error messages.
-const MANIFEST_BASE64 = markerData<string>({
-  open: '<!-- base64',
-  serialize: (encoded) => encoded,
-  deserialize: (payload) => payload || null,
-});
+const manifestPayload = (open: string) =>
+  markerData<string>({ open, serialize: (encoded) => encoded, deserialize: (payload) => payload || null });
+const MANIFEST_GZIP = manifestPayload('<!-- gzip-base64');
+// Written before manifests were compressed, so still in open PRs.
+const MANIFEST_BASE64 = manifestPayload('<!-- base64');
 
-// A legitimate manifest is a few KB even for a large monorepo; reject anything far larger before parsing so a
-// bloated (or hostile) payload can't drive an unbounded JSON.parse.
+// Limits how far an edited manifest comment can decompress. Real manifests are a few hundred KB at most.
 const MAX_MANIFEST_BYTES = 1_000_000;
 
 // A write-access actor can edit the comment's base64, so the fields a merge will publish (packages, versions, tags)
@@ -348,10 +364,34 @@ function truncateAtLineBoundary(text: string, maxChars: number): string {
   return lastNewline > 0 ? slice.slice(0, lastNewline) : slice;
 }
 
-const TRUNCATION_NOTICE =
-  "> **Changelog truncated** — the full changelog exceeded GitHub's PR-body limit and was shortened here. " +
-  "Each package's complete changelog is in its `CHANGELOG.md`. This usually means a package has no entry in " +
-  '`releasekit.versions.json`, so its changelog spans the entire git history — add one to scope it.';
+function truncationNotice(
+  changelogs: VersionOutput['changelogs'],
+  updates: VersionPackageUpdate[],
+  graduating: boolean,
+): string {
+  const sentences = [
+    "> **Changelog truncated** — the full changelog exceeded GitHub's PR-body limit and was shortened here. " +
+      "Each package's complete changelog is in its `CHANGELOG.md`.",
+  ];
+  // With no record entry there is no previous version, and the range is the whole history.
+  const unrecorded = changelogs.filter(
+    (cl) => cl.previousVersion === null && cl.revisionRange === 'HEAD' && cl.entries.length > 0,
+  );
+  if (unrecorded.length > 0) {
+    // A sync release's changelog may carry a display name, which can't be added to the record.
+    const names = unrecorded
+      .filter((cl) => updates.some((u) => u.packageName === cl.packageName))
+      .map((cl) => `\`${cl.packageName}\``);
+    sentences.push(
+      'No entry in `releasekit.versions.json`, so the changelog spans the entire git history' +
+        `${names.length > 0 ? `: ${names.join(', ')}` : ''}. Add one to scope it.`,
+    );
+  }
+  if (graduating) {
+    sentences.push("A graduating package's changelog covers its whole prerelease cycle.");
+  }
+  return sentences.join(' ');
+}
 
 // Last resort when even a fully trimmed changelog leaves the body over the cap. Dropping the notes region keeps the
 // PR updatable (a 422 would wedge every future update); publish regenerates the notes from source anyway.
@@ -367,13 +407,22 @@ interface RenderPrBodyOptions {
   /** A sync release's own graduation checkbox, in place of the selection region's rows. */
   syncGraduation?: string;
   footer: string;
+  truncationNotice: string;
   summaryLine?: string;
   summaryTable?: string;
 }
 
 function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions): string {
-  const { supersedeWarning, notesRegion, renderSelectionBlock, syncGraduation, footer, summaryLine, summaryTable } =
-    options;
+  const {
+    supersedeWarning,
+    notesRegion,
+    renderSelectionBlock,
+    syncGraduation,
+    footer,
+    summaryLine,
+    summaryTable,
+    truncationNotice,
+  } = options;
 
   // Parameterised so the cap fallback can re-render with progressively trimmed changelogs and notes.
   const build = (
@@ -461,7 +510,7 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
         }
       }
       const bareSelection = renderSelectionBlock(false);
-      const body = build(bareSelection, '', TRUNCATION_NOTICE, notesSection);
+      const body = build(bareSelection, '', truncationNotice, notesSection);
       if (body.length <= STANDING_PR_BODY_CAP) {
         return body;
       }
@@ -473,13 +522,13 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
     if (footer) {
       // 8 = 4 (\n\n around the footer) + 2 (\n\n before the notice) + 2 safety margin.
       const room =
-        STANDING_PR_BODY_CAP - build(undefined, '', undefined, notesSection).length - TRUNCATION_NOTICE.length - 8;
+        STANDING_PR_BODY_CAP - build(undefined, '', undefined, notesSection).length - truncationNotice.length - 8;
       if (room <= 0) {
         return build(undefined, '', undefined, notesSection);
       }
       return build(
         undefined,
-        `${truncateAtLineBoundary(footer, room)}\n\n${TRUNCATION_NOTICE}`,
+        `${truncateAtLineBoundary(footer, room)}\n\n${truncationNotice}`,
         undefined,
         notesSection,
       );
@@ -500,6 +549,8 @@ function renderPrBody(versionOutput: VersionOutput, options: RenderPrBodyOptions
 }
 
 const GITHUB_COMMENT_LIMIT = 65_536;
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 interface PooledManifest {
   versionOutput: { changelogs: Record<string, unknown>[] } & Record<string, unknown>;
@@ -574,38 +625,85 @@ function largestManifestParts(pooled: PooledManifest, count: number): string {
     .join(', ');
 }
 
-function assertManifestCommentFits(m: StandingPRManifest): void {
+export function assertManifestFits(m: StandingPRManifest): void {
+  const pooled = poolSharedPackageEntries(m);
   const { length } = serializeManifest(m);
+  const bytes = Buffer.byteLength(JSON.stringify(pooled));
+  let problem: string;
   if (length > GITHUB_COMMENT_LIMIT) {
-    throw new Error(
-      `Release manifest comment is ${length} characters, over GitHub's ${GITHUB_COMMENT_LIMIT}-character ` +
-        `comment limit. Largest parts, in characters of JSON before base64: ${largestManifestParts(poolSharedPackageEntries(m), 5)}`,
-    );
+    problem = `Release manifest comment is ${length} characters, too long for GitHub's ${GITHUB_COMMENT_LIMIT}-character comment limit.`;
+  } else if (bytes > MAX_MANIFEST_BYTES) {
+    problem = `Release manifest is ${bytes} bytes before compression, over the ${MAX_MANIFEST_BYTES}-byte limit for publishing it.`;
+  } else {
+    return;
+  }
+  throw new Error(
+    `${problem} Largest parts, in characters of JSON before compression: ${largestManifestParts(pooled, 5)}. ` +
+      'Graduating or releasing fewer packages at once makes it smaller.',
+  );
+}
+
+const UPDATE_FAILED_MARKER = '<!-- releasekit-update-failed -->';
+
+async function reportingManifestFailure<T>(
+  forge: Forge,
+  prNumber: number | undefined,
+  step: () => T | Promise<T>,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (prNumber !== undefined) {
+      // GitHub's outage pages arrive as the message.
+      const reason = escapeChangelogMentions(escapeCommentOpeners(messageOf(err).replace(/\s+/g, ' ').slice(0, 1000)));
+      const notice = `> ⚠️ **This PR couldn't be updated, so merging it won't publish what is ticked now.** ${reason}`;
+      await forge
+        .upsertMarkerComment(prNumber, UPDATE_FAILED_MARKER, `${UPDATE_FAILED_MARKER}\n\n${notice}`)
+        .catch((postErr) => warn(`Could not post the update failure: ${messageOf(postErr)}`));
+    }
+    throw err;
+  }
+}
+
+async function resolveUpdateFailure(forge: Forge, prNumber: number): Promise<void> {
+  const resolved = `${UPDATE_FAILED_MARKER}\n\n> ✅ An earlier update of this PR failed. It is up to date again.`;
+  try {
+    const comment = await forge.findComment(prNumber, UPDATE_FAILED_MARKER);
+    if (comment && isBotComment(comment) && comment.body !== resolved) {
+      await forge.updateComment(comment.id, resolved);
+    }
+  } catch (err) {
+    warn(`Could not clear the update failure notice: ${messageOf(err)}`);
   }
 }
 
 export function serializeManifest(m: StandingPRManifest, marker = MANIFEST_MARKER): string {
-  const encoded = Buffer.from(JSON.stringify(poolSharedPackageEntries(m))).toString('base64');
+  const encoded = gzipSync(JSON.stringify(poolSharedPackageEntries(m))).toString('base64');
   return [
     marker,
     '<details><summary>Release manifest (do not edit)</summary>',
     '',
-    MANIFEST_BASE64.encode(encoded),
+    MANIFEST_GZIP.encode(encoded),
     '',
     '</details>',
   ].join('\n');
 }
 
 export function parseManifest(commentBody: string): StandingPRManifest {
-  const encoded = MANIFEST_BASE64.decode(commentBody);
+  const gzipped = MANIFEST_GZIP.decode(commentBody);
+  const encoded = gzipped ?? MANIFEST_BASE64.decode(commentBody);
   if (!encoded) {
     throw new Error('Release manifest not found or malformed');
   }
 
   let json: string;
   try {
-    json = Buffer.from(encoded, 'base64').toString('utf-8');
-  } catch {
+    const bytes = Buffer.from(encoded, 'base64');
+    json = (gzipped ? gunzipSync(bytes, { maxOutputLength: MAX_MANIFEST_BYTES }) : bytes).toString('utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error(`Release manifest is too large (limit ${MAX_MANIFEST_BYTES} bytes) — refusing to parse.`);
+    }
     throw new Error('Release manifest encoding is invalid');
   }
 
@@ -695,7 +793,7 @@ export async function fetchStandingPRSnapshot(
 /** The standing PR's labels are the canonical bump/scope/channel overrides; feeder PR labels are advisory. */
 interface StandingPrOverrides {
   /** A `pre*` form when prerelease is also requested. */
-  bump?: 'major' | 'minor' | 'patch' | 'premajor' | 'preminor' | 'prepatch';
+  bump?: LabelIntent['bump'];
   target?: string;
   stable?: boolean;
   prerelease?: boolean;
@@ -745,7 +843,11 @@ function prereleasePackageNames(versionOutput: VersionOutput): string[] {
  * Widened for group atomicity: a fixed/linked member that adopted the group version from a different baseline
  * reads `'bumped'` but still graduated with its group.
  */
-function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Record<string, string> = {}): string[] {
+function graduatedPackageNames(
+  versionOutput: VersionOutput,
+  currentVersions: Record<string, string>,
+  groups: Parameters<typeof lockstepGroupOf>[1],
+): string[] {
   const updates = publishableUpdates(versionOutput);
   // Without a recorded release the engine says 'first-release', so a move from the current prerelease to its base counts.
   const graduates = (u: VersionPackageUpdate): boolean => {
@@ -758,10 +860,11 @@ function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Re
         stableBase(current) === u.newVersion)
     );
   };
-  const graduatedGroups = new Set(updates.filter((u) => graduates(u) && u.group).map((u) => u.group as string));
+  const graduatedGroups = new Set(updates.filter(graduates).map((u) => lockstepGroupOf(u.packageName, groups)));
   const names = new Set<string>();
   for (const u of updates) {
-    if (graduates(u) || (u.group && graduatedGroups.has(u.group))) {
+    const group = lockstepGroupOf(u.packageName, groups);
+    if (graduates(u) || (group !== undefined && graduatedGroups.has(group))) {
       names.add(u.packageName);
     }
   }
@@ -769,44 +872,18 @@ function graduatedPackageNames(versionOutput: VersionOutput, currentVersions: Re
 }
 
 function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig | undefined): StandingPrOverrides {
-  if (!prLabels || prLabels.length === 0) {
-    // Fresh object, not a shared constant: callers may mutate `conflicts`.
-    return { conflicts: [] };
-  }
-  const labels = ciConfig?.labels ?? DEFAULT_LABELS;
-  const scopeLabels = ciConfig?.scopeLabels ?? {};
+  const intent = readLabelIntent(prLabels, ciConfig, { standingPr: true });
+  const { names: labels, prerelease: hasPrerelease } = intent;
   const conflicts: string[] = [];
-
-  let bump: 'major' | 'minor' | 'patch' | undefined;
-  const bumpsPresent = [
-    prLabels.includes(labels.major) ? labels.major : undefined,
-    prLabels.includes(labels.minor) ? labels.minor : undefined,
-    prLabels.includes(labels.patch) ? labels.patch : undefined,
-  ].filter(Boolean) as string[];
-  if (bumpsPresent.length > 1) {
-    conflicts.push(`Conflicting bump labels on standing PR (${bumpsPresent.join(', ')}) — remove all but one`);
-  } else if (prLabels.includes(labels.major)) {
-    bump = 'major';
-  } else if (prLabels.includes(labels.minor)) {
-    bump = 'minor';
-  } else if (prLabels.includes(labels.patch)) {
-    bump = 'patch';
+  if (intent.conflicts.bump) {
+    const present = intent.bumps.map((bump) => labels[bump]).join(', ');
+    conflicts.push(`Conflicting bump labels on standing PR (${present}) — remove all but one`);
   }
-
-  const hasGraduate = prLabels.includes(labels.graduate);
-  const hasPrerelease = prLabels.includes(labels.prerelease);
-  let stable: boolean | undefined;
-  let prerelease: boolean | undefined;
-  if (hasGraduate && hasPrerelease) {
+  if (intent.conflicts.channel) {
     conflicts.push(`Conflicting release-type labels on standing PR (${labels.graduate} and ${labels.prerelease})`);
-  } else {
-    if (hasGraduate) {
-      stable = true;
-    }
-    if (hasPrerelease) {
-      prerelease = true;
-    }
   }
+  const stable = (intent.graduate && !intent.conflicts.channel) || undefined;
+  const prerelease = (hasPrerelease && !intent.conflicts.channel) || undefined;
 
   // The whole-batch graduate already graduates everything, so a per-package subset would only narrow it.
   const graduateLabels = stable ? [] : prLabels.filter((l) => isGraduatePackageLabel(l, labels));
@@ -821,26 +898,12 @@ function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig 
     );
   }
 
-  let target: string | undefined;
-  for (const [labelName, pattern] of Object.entries(scopeLabels)) {
-    if (prLabels.includes(labelName)) {
-      target = pattern;
-      break;
-    }
-  }
-
-  // Mirrors composeBumpFromLabels, inlined because this path layers its own conflict detection. Graduation is
-  // bump-less, so no stale magnitude leaks into { bump, stable }. Deliberate divergence: prerelease alone stays
-  // commit-driven (no forced 'prerelease' bump) so commits still pick the magnitude.
-  const lineBump = bump && prerelease ? (`pre${bump}` as const) : bump;
-  const composedBump = stable ? undefined : lineBump;
-
   // No effect without a target: the engine derives prerequisites from the targeted set.
   const withPrerequisites = prLabels.includes(labels.withPrerequisites) || undefined;
 
   return {
-    bump: composedBump,
-    target,
+    bump: intent.bump,
+    target: intent.scopes[0]?.target,
     stable,
     prerelease,
     withPrerequisites,
@@ -851,7 +914,7 @@ function resolveStandingPrLabelOverrides(prLabels: string[], ciConfig: CIConfig 
 
 interface BuildOptionsExtras {
   sync?: boolean;
-  bump?: 'major' | 'minor' | 'patch' | 'premajor' | 'preminor' | 'prepatch';
+  bump?: LabelIntent['bump'];
   target?: string;
   stable?: boolean;
   prerelease?: boolean;
@@ -1236,9 +1299,27 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
         const group = lockstepGroupOf(name, groups);
         return !queuedNames.has(name) && (group === undefined || !changedLockstepGroups.has(group));
       });
+  const inSameLockstep = (a: string, b: string): boolean => {
+    const group = lockstepGroupOf(a, groups);
+    return a === b || (group !== undefined && lockstepGroupOf(b, groups) === group);
+  };
+  /** The current version of the prerelease line an update belongs to, which a sync release or lockstep group shares. */
+  const lineVersion = ({ packageName, newVersion }: VersionPackageUpdate): string | undefined =>
+    prereleaseLine
+      .filter((name) => sync || inSameLockstep(name, packageName))
+      .map((name) => workspaceVersions[name])
+      .find((version) => version && stableBase(version) === stableBase(newVersion));
+  // Graduating ships the current line's base, so an update that a label moves to a new line can't.
+  const graduatable = new Set(
+    buildExtras.prerelease
+      ? []
+      : publishableUpdates(versionOutputDry)
+          .filter((u) => updateChannel(u) === 'prerelease' && lineVersion(u))
+          .map((u) => u.packageName),
+  );
   // A sync release can't hold its queued changes back, so below minPackages it offers nothing.
   const syncGraduationPossible =
-    sync && prereleaseLine.length > 0 && !belowMinPackages && (!queued || channelToggleEnabled);
+    sync && prereleaseLine.length > 0 && !belowMinPackages && (!queued || graduatable.size > 0);
 
   // Graduates every unchanged prerelease, so each graduation row can show its stable version and changelog.
   let versionOutputRows = versionOutputDry;
@@ -1253,7 +1334,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   }
   // The prerelease may be a package the release doesn't version (skipped or out of scope), leaving nothing to graduate.
   const syncGraduationOffered =
-    syncGraduationPossible && graduatedPackageNames(versionOutputRows, workspaceVersions).length > 0;
+    syncGraduationPossible && graduatedPackageNames(versionOutputRows, workspaceVersions, groups).length > 0;
   const candidateSet = new Set(candidates);
   const graduationUpdates = sync
     ? []
@@ -1313,6 +1394,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     queued,
     updates: dryUpdates,
     graduationNames,
+    graduatable,
     syncGraduationOffered,
     groups,
     primaryConfig,
@@ -1375,7 +1457,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   const count = countableUpdates.length;
 
   const liveNotes = previewNotesEnabled && liveBody ? extractNotesRegions(liveBody, versionOutput) : {};
-  const notesInputHashes = releaseNotesInputHashes(versionOutput, releaseKitConfig.notes);
+  const notesInputHashes = releaseNotesInputHashes(versionOutput, releaseKitConfig);
   const notesPlan = planNotesRegions(
     previewNotesEnabled ? notesRegionKeys(versionOutput) : [],
     liveNotes,
@@ -1416,13 +1498,19 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   /* biome-ignore lint/suspicious/noTemplateCurlyInString: template string uses config variable */
   const defaultTitle = isSync ? 'chore: release ${tag}' : 'chore: release ${count} package(s)';
   const titleTemplate = standingPrConfig?.title ?? defaultTitle;
-  const renderedTitle =
-    count > 0
-      ? titleTemplate
-          .replace(/\$\{count\}/g, String(count))
-          .replace(/\$\{version\}/g, firstUpdate?.newVersion ?? '')
-          .replace(/\$\{tag\}/g, syncVersionDisplay(versionOutput))
-      : FALLBACK_TITLE;
+  let renderedTitle = FALLBACK_TITLE;
+  if (count > 0) {
+    renderedTitle = titleTemplate
+      .replace(/\$\{count\}/g, String(count))
+      .replace(/\$\{version\}/g, firstUpdate?.newVersion ?? '')
+      .replace(/\$\{tag\}/g, syncVersionDisplay(versionOutput));
+  } else if (queueEmpty) {
+    const rows = graduationUpdates.length;
+    const offered = syncGraduationOffered
+      ? syncVersionDisplay(versionOutputRows)
+      : `${rows} prerelease${rows === 1 ? '' : 's'}`;
+    renderedTitle = `chore: release (${offered} ready to graduate)`;
+  }
 
   const title = safeStandingPrTitle(renderedTitle, skipPatterns);
   let notesRegion: string | undefined;
@@ -1444,25 +1532,39 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     firstUpdatedAt = existingManifest.firstUpdatedAt ?? existingManifest.createdAt;
   }
 
-  const graduatedPackages = graduatedPackageNames(versionOutput, workspaceVersions);
+  const graduatedPackages = graduatedPackageNames(versionOutput, workspaceVersions, groups);
   const rowGraduated =
     sync && ticks.syncGraduation && !queued
       ? graduatedPackages
       : graduatedPackages.filter((name) => ticks.graduationRows.has(name));
 
+  const graduationRequested = (packageName: string): boolean =>
+    !!buildExtras.stable ||
+    (write.graduate.length > 0 &&
+      Object.keys(workspaceVersions).some(
+        (name) => inSameLockstep(name, packageName) && shouldMatchPackageTargets(name, write.graduate),
+      ));
+
   const queuedEntries = new Map(versionOutputDry.changelogs.map((cl) => [cl.packageName, cl.entries]));
   // A sync release records its changes once, in its shared changelog, and graduates as one.
   const graduationChecks = sync
-    ? graduatedPackages.slice(0, 1).map((name) => ({
-        subject: 'The release',
-        entries: versionOutputDry.changelogs.flatMap((cl) => cl.entries),
-        current: workspaceVersions[name],
-      }))
-    : graduatedPackages.map((name) => ({
-        subject: `\`${name}\``,
-        entries: queuedEntries.get(name),
-        current: workspaceVersions[name],
-      }));
+    ? publishableUpdates(versionOutput)
+        .filter((u) => graduatedPackages.includes(u.packageName))
+        .slice(0, 1)
+        .map((u) => ({
+          subject: 'The release',
+          entries: versionOutputDry.changelogs.flatMap((cl) => cl.entries),
+          current: lineVersion(u) ?? workspaceVersions[u.packageName],
+        }))
+    : publishableUpdates(versionOutput)
+        .filter((u) => graduatedPackages.includes(u.packageName))
+        .map((u) => ({
+          subject: `\`${u.packageName}\``,
+          entries: queuedEntries.get(u.packageName),
+          // When a stable member's changes take its group off the prerelease line unasked, checking against its own
+          // version holds the PR.
+          current: (graduationRequested(u.packageName) && lineVersion(u)) || workspaceVersions[u.packageName],
+        }));
   const graduationHolds: string[] = [];
   for (const { subject, entries, current } of graduationChecks) {
     const needed =
@@ -1485,7 +1587,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     notesFiles: notesResult.files,
     createdAt: new Date().toISOString(),
     baseSha,
-    // Stands in for the release branch's head, which has the same length, until the push below.
+    // Replaced with the release branch's head after the push below.
     headSha: baseSha,
     firstUpdatedAt,
     overrideLabels: extractOverrideLabels(effectiveLabels, ciConfig),
@@ -1496,7 +1598,7 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     prereleased: write.prereleaseScope.length > 0 ? [...write.prereleaseScope].sort() : undefined,
     notesRegions: Object.keys(notesRegionStates).length > 0 ? notesRegionStates : undefined,
   };
-  assertManifestCommentFits(manifest);
+  await reportingManifestFailure(forge, existingStandingPr?.number, () => assertManifestFits(manifest));
 
   info(`Committing and pushing '${branch}'...`);
   // With nothing ticked there's nothing to commit, and GitHub won't open a PR with no commits.
@@ -1555,13 +1657,13 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
     const warningSuffix = warnings.length > 0 ? `\n\n${warnings.map((w) => `> ⚠️ ${w.reason}`).join('\n')}` : '';
     const rowChangelog = makeRowChangelogRenderer(versionOutputRows.changelogs, changelogRefsMode);
-    const channelToggle: ChannelToggleConfig | undefined = channelToggleEnabled
-      ? {
-          prereleased: new Set(ticks.prereleased),
-          graduated: new Set(ticks.graduated),
-          prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
-        }
-      : undefined;
+    const channelToggle: ChannelToggleConfig = {
+      graduatable,
+      graduated: new Set(ticks.graduated),
+      graduateLabel: (name) => graduatePackageLabel(name, ciConfig?.labels),
+      prereleased: channelToggleEnabled ? new Set(ticks.prereleased) : undefined,
+      prereleaseIdentifier: releaseKitConfig.version?.prereleaseIdentifier ?? 'next',
+    };
     const graduation: GraduationRowsConfig = { updates: graduationUpdates, ticked: ticks.graduationRows };
     renderSelectionBlock = (withChangelogs) =>
       renderSelectionRegion(
@@ -1596,12 +1698,21 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
     }
   }
 
+  // A sync release's body has no changelog per row, only the footer.
+  const shownOutput = sync ? versionOutput : versionOutputRows;
+  const shownUpdates = sync ? publishableUpdates(versionOutput) : [...dryUpdates, ...graduationUpdates];
+  const notice = truncationNotice(
+    shownOutput.changelogs,
+    shownUpdates,
+    graduatedPackageNames(shownOutput, workspaceVersions, groups).length > 0,
+  );
   const body = renderPrBody(versionOutput, {
     supersedeWarning,
     notesRegion,
     renderSelectionBlock,
     syncGraduation,
     footer,
+    truncationNotice: notice,
     summaryLine,
     summaryTable,
   });
@@ -1629,8 +1740,8 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
 
   try {
     // A label must exist before a maintainer can apply it, so seed `graduate:<package>` for each prerelease package.
-    const graduatable = [...new Set([...prereleasePackageNames(versionOutput), ...graduationNames])];
-    await syncLabels(forge, deriveLabelDefinitions(ciConfig, graduatable));
+    const labelled = [...new Set([...prereleasePackageNames(versionOutput), ...graduationNames])];
+    await syncLabels(forge, deriveLabelDefinitions(ciConfig, labelled));
   } catch (err) {
     warn(`Could not ensure ReleaseKit labels exist: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1648,8 +1759,13 @@ async function updateStandingPR(options: StandingPROptions, banner: ProgressBann
   }
 
   manifest.headSha = releaseBranchSha;
-  await forge.upsertMarkerComment(prNumber, MANIFEST_MARKER, serializeManifest(manifest));
+  await reportingManifestFailure(forge, prNumber, () =>
+    forge.upsertMarkerComment(prNumber, MANIFEST_MARKER, serializeManifest(manifest)),
+  );
   success(`Manifest written to PR #${prNumber}`);
+  if (existing) {
+    await resolveUpdateFailure(forge, prNumber);
+  }
 
   const gate = mergeGate({
     conflicts: overrides.conflicts,

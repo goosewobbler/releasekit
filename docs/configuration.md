@@ -65,6 +65,7 @@ Versioning configuration.
 | `packages` | `string[]` | `[]` | Packages to include in versioning. Empty includes every discovered package. `./` matches only a package at the repository root. |
 | `sharedPackages` | `string[]` | — | Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog, release notes and release body, covering those since that package’s previous release. A root changelog lists them once per run, alongside commits that touch no package. Default: none. |
 | `primaryPackages` | `string[]` | `[]` | Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them. |
+| `commitScopes` | object | — | Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn't change which package a commit counts toward. A package's unscoped name and directory name need no entry. |
 | `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package's own notes list the shared-package entries since its previous release. "union" (default): repo-level commits accrue from the union of the releasing packages' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. "sinceLastRelease": floor the block at the newest release in the version record, so global commits already shown by the most recent release don't recur (recommended for per-package-tag monorepos). A package with no entry takes that floor in either mode. |
 | `mainPackage` | string | — | The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog. |
 | `skip` | `string[]` | — | Packages to exclude from versioning (glob patterns or exact names). Private packages ("private": true) are skipped automatically — see includePrivate — so they do not need to be listed here. |
@@ -157,6 +158,9 @@ Dart/Flutter pub configuration.
 
 Publishing configuration.
 
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `maxRateLimitWait` | integer | `1800000` | Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits. |
 
 ### `publish.git`
 
@@ -359,6 +363,7 @@ LLM configuration for release notes.
 | `baseURL` | string | — | Custom API base URL. Required for the openai-compatible provider. |
 | `apiKey` | string | — | API key. When unset, releasekit uses the key saved by releasekit-notes auth, then the provider's environment variable (e.g. OPENAI_API_KEY); prefer either to an inline key. |
 | `concurrency` | integer | — | Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5. |
+| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true. |
 | `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
@@ -504,7 +509,7 @@ Configuration for the standing release PR feature (ci.releaseStrategy: 'standing
 | `minPackages` | integer | — | Minimum number of packages with releasable changes required to create or maintain the standing PR. Below this threshold the PR is closed and no new PR is opened. |
 | `selection` | `"streamlined"` \| `"granular"` | `"streamlined"` | How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, coupled members shown read-only in a collapsed pane, and a held-back primary cascades to its unit. granular: every package keeps its own checkbox, nested under its primary, with no cascade. No effect when version.primaryPackages is empty. |
 | `combinedChangelogFooter` | boolean | `true` | Append the de-duplicated combined-changelog footer to the standing PR: every change listed once, flat across packages and grouped by change type (Added/Changed/Fixed), breaking changes first. Set false to rely on the per-row changelogs; project-wide (shared) changes still show in their own block. Sync releases, which have no per-row changelogs, always show the footer. |
-| `channelToggle` | boolean | `false` | Add a per-row channel toggle to the standing-PR selection list: a nested checkbox under each releasable row to ship a stable package as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag) or graduate a prerelease package to its stable base — shifting just that package (and its group) without narrowing the release. Off by default so repos that do not need it keep the tight one-line-per-package list. A held-back (unticked) row hides its channel toggle. A sync release, which ships as one unit, instead gets a single graduate-to-stable checkbox under its queued changes when it is on a prerelease line. |
+| `channelToggle` | boolean | `false` | Add a nested checkbox under each stable row of the standing-PR selection list to ship that package (and its group) as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag). The graduate-to-stable checkbox under a prerelease row is always shown. |
 | `summaryTable` | boolean | `false` | Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. A scannable from → to overview (the Dependabot mental model) that complements the interactive checkbox list — which GitHub only renders as a list, never in a table cell. Off by default. |
 
 #### `ci.standingPr.authorization`

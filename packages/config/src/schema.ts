@@ -137,6 +137,12 @@ const VersionConfigBaseSchema = z.strictObject({
     .describe(
       "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them.",
     ),
+  commitScopes: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe(
+      'Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn\'t change which package a commit counts toward. A package\'s unscoped name and directory name need no entry.',
+    ),
   sharedChangelogFloor: z
     .enum(['union', 'sinceLastRelease'])
     .default('union')
@@ -365,6 +371,14 @@ export const VerifyConfigSchema = z.strictObject({
 });
 
 export const PublishConfigSchema = z.strictObject({
+  maxRateLimitWait: z
+    .number()
+    .int()
+    .nonnegative()
+    .default(1_800_000)
+    .describe(
+      'Most time in ms a publish run spends waiting on registry rate limits (429), over all its packages. 0 never waits.',
+    ),
   git: PublishGitConfigSchema.optional().describe('Git publishing options'),
   npm: NpmConfigSchema.default({
     enabled: true,
@@ -570,6 +584,12 @@ const LLMConfigBaseSchema = z.strictObject({
     ),
   retry: LLMRetryConfigSchema.optional().describe('Retries for LLM requests that fail with a retryable error.'),
   tasks: LLMTasksConfigSchema.optional().describe('LLM tasks to run. Each is off unless set to true.'),
+  combineDependencies: z
+    .boolean()
+    .optional()
+    .describe(
+      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+    ),
   categories: z
     .array(LLMCategorySchema)
     .default(() => [
@@ -871,7 +891,7 @@ export const StandingPrConfigSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'Add a per-row channel toggle to the standing-PR selection list: a nested checkbox under each releasable row to ship a stable package as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag) or graduate a prerelease package to its stable base — shifting just that package (and its group) without narrowing the release. Off by default so repos that do not need it keep the tight one-line-per-package list. A held-back (unticked) row hides its channel toggle. A sync release, which ships as one unit, instead gets a single graduate-to-stable checkbox under its queued changes when it is on a prerelease line.',
+      'Add a nested checkbox under each stable row of the standing-PR selection list to ship that package (and its group) as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag). The graduate-to-stable checkbox under a prerelease row is always shown.',
     ),
   summaryTable: z
     .boolean()

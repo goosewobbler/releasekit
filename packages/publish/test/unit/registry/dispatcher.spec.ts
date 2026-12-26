@@ -196,6 +196,28 @@ describe('runPublishStage dispatcher', () => {
     expect(ctx.output.npm[0]).toMatchObject({ success: true, attempts: 2 });
   });
 
+  it('should share the cap on waiting for rate limits between the packages of a run', async () => {
+    vi.useFakeTimers();
+    const limited = new Set<string>();
+    const publish = vi.fn(async (t: { packageName: string }) => {
+      if (!limited.has(t.packageName)) {
+        limited.add(t.packageName);
+        throw execError('failed to get a 200 OK response, got 429');
+      }
+    });
+    const ctx = createContext();
+    ctx.config.maxRateLimitWait = 90_000;
+
+    const start = Date.now();
+    const promise = runPublishStage(makeRegistry({ discover: async () => [target('a'), target('b')], publish }), ctx);
+    await vi.runAllTimersAsync();
+    await promise;
+
+    // 60s for the first package, then the 30s left for the second.
+    expect(Date.now() - start).toBe(90_000);
+    expect(ctx.output.npm.map((r) => r.attempts)).toEqual([2, 2]);
+  });
+
   it('should fail fast on a permanent failure, throwing the configured error code', async () => {
     const publish = vi.fn(async () => {
       throw execError('npm ERR! code ENEEDAUTH\nnpm ERR! 401 Unauthorized');

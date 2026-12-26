@@ -1,6 +1,13 @@
 import * as fs from 'node:fs';
 import * as readline from 'node:readline';
-import { copyUnsetEnv, LLMConfigSchema, loadConfig, runsLlmTasks, saveAuth } from '@releasekit/config';
+import {
+  configuredGitHubRelease,
+  copyUnsetEnv,
+  LLMConfigSchema,
+  loadConfig,
+  runsLlmTasks,
+  saveAuth,
+} from '@releasekit/config';
 import { EXIT_CODES, error, info, setLogLevel, setQuietMode, success, warn } from '@releasekit/core';
 import { Command } from 'commander';
 import { runPipeline } from './core/pipeline.js';
@@ -45,6 +52,9 @@ export function createNotesCommand(): Command {
         const config: import('./core/types.js').Config = loadedConfig?.notes ?? {};
         if (loadedConfig?.monorepo && !config.monorepo) {
           config.monorepo = loadedConfig.monorepo;
+        }
+        if (loadedConfig) {
+          config.githubRelease = configuredGitHubRelease(loadedConfig);
         }
 
         if (options.changelog === false) {
