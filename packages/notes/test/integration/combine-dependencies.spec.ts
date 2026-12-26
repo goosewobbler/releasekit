@@ -75,6 +75,9 @@ beforeEach(async () => {
         combineSystems.push(system.content);
         return { content: combineResponse() };
       }
+      if (system?.content.startsWith('You are writing release notes')) {
+        return { content: 'LLM prose' };
+      }
       if (system?.content.startsWith('You are improving')) {
         return { content: `Reworded: ${content.split('\n')[1]}` };
       }
@@ -287,6 +290,7 @@ describe('dependency updates in bundled sections', () => {
     { own, lib, plugin = [] }: { own: unknown[]; lib: unknown[]; plugin?: unknown[] },
     llm: Record<string, unknown> = {},
     config: Record<string, unknown> = {},
+    notesConfig: Record<string, unknown> = {},
   ) {
     const input = {
       changelogs: [
@@ -310,6 +314,7 @@ describe('dependency updates in bundled sections', () => {
     };
     const releaseNotes = {
       contributors: {},
+      ...notesConfig,
       llm: {
         provider: 'openai' as const,
         model: 'stub',
@@ -379,6 +384,23 @@ describe('dependency updates in bundled sections', () => {
     expect(notes).toMatch(
       /### lib 2\.0\.0\n\n#### Dependencies & version bumps\n\n- \*\*deps\*\*: Reworded: update Vite/,
     );
+  });
+
+  it('should stay in their section when prose replaces the entries', async () => {
+    const notes = await renderBundled(
+      { own: [entries[0]], lib: [libUpdate] },
+      { tasks: { categorize: true, releaseNotes: true } },
+    );
+
+    expect(notes).toMatch(/^LLM prose\n\n### lib 2\.0\.0\n\n.*\n\n- \*\*deps\*\*: update Vite/);
+  });
+
+  it("should keep a primary's configured links when its only entry is the placeholder", async () => {
+    const notes = await renderBundled({ own: [PLACEHOLDER], lib: [libFix] }, undefined, undefined, {
+      links: { items: [{ label: 'Migration guide', url: 'https://example.com/migrate' }] },
+    });
+
+    expect(notes).toContain('### Links\n\n- [Migration guide](https://example.com/migrate)');
   });
 
   it('should keep the section of a package linked to its own release', async () => {

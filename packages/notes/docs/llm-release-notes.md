@@ -160,7 +160,7 @@ An entry counts as a dependency update when its commit type is `chore`, `build` 
 
 The merged entry takes the first one's place, is labelled with a scope only if all the updates share it, and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. Each merge makes one more LLM call, which follows `style`. If it fails, the category's updates stay on their own lines. Breaking entries and changelogs aren't merged. It works on the categories the `categorize` task produces, so it does nothing with `enhance` alone, and a custom template that loops over `entries` instead of `sections` still lists every update.
 
-Dependency updates in a primary's [bundled sections](./monorepo.md#bundled-release-notes) move to its own entries first, so they're merged too, and a section left empty is dropped. Breaking updates stay in their section, and so do those recognised only by their Dependabot or Renovate author.
+Dependency updates in a primary's [bundled sections](./monorepo.md#bundled-release-notes) move to its own entries first, so they're merged too, and a section left empty is dropped. Breaking updates stay in their section, and so do those recognised only by their Dependabot or Renovate author. With the `releaseNotes` task on, none of them move, because its prose replaces the primary's own entries.
 
 Set `combineDependencies` to `false` to keep every update on its own line:
 

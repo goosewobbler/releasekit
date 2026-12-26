@@ -552,8 +552,12 @@ export async function runPipeline(
     const projectWide = notesByPackage.get(ctx.packageName)?.projectWide ?? [];
     return projectWide.length > 0 ? { ...ctx, sharedEntries: projectWide } : ctx;
   };
+  // Prose replaces the primary's own entries, so an update moved there wouldn't be listed at all.
   const foldDependencies = Boolean(
-    llmTasksEnabled && llmConfig?.tasks?.categorize && llmConfig.combineDependencies !== false,
+    llmTasksEnabled &&
+      llmConfig?.tasks?.categorize &&
+      !llmConfig.tasks.releaseNotes &&
+      llmConfig.combineDependencies !== false,
   );
   releaseNotesContexts = releaseNotesContexts
     .map(withShared)
