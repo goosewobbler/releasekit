@@ -83,9 +83,7 @@ Four tasks are available. Any combination can be enabled simultaneously.
 | `summarize` | Generates a 2–3 sentence release summary | `enhanced.summary` in template context |
 | `releaseNotes` | Writes full prose markdown release notes | GitHub release body, and `enhanced.releaseNotes` in template context |
 
-**Recommended starting point:** Enable `enhance` and `categorize` together. This is the most impactful combination - rewriting and grouping both happen in a single LLM call, and it also unlocks `leadIn` phrases in the built-in renderer. Add `summarize` or `releaseNotes` when you want prose output for GitHub releases.
-
-> **Efficiency tip:** When both `enhance` and `categorize` are enabled, the pipeline makes a **single combined LLM call** (`enhanceAndCategorize`) instead of two sequential calls. It sends entries in batches of 30 and also produces `leadIn` phrases, which neither task gives alone.
+**Recommended starting point:** Enable `enhance` and `categorize` together. They then share [one LLM call](#combined-enhance--categorize) per batch of 30 entries, which also produces `leadIn` phrases. Add `summarize` or `releaseNotes` when you want prose output for GitHub releases.
 
 ---
 
@@ -104,7 +102,7 @@ Each entry is its own request. `concurrency` (default: `5`) sets how many run at
 
 It also rewrites [bundled release notes](./monorepo.md#bundled-release-notes), which stay grouped by type even with `categorize` on.
 
-> **Note:** Running `enhance` alone rewrites descriptions only. Scope assignments come from `categorize`, and `leadIn` phrases need both - see [Combined enhance + categorize](#combined-enhance--categorize).
+> **Note:** `enhance` alone rewrites descriptions only. Scopes come from `categorize`.
 
 ---
 
@@ -211,7 +209,7 @@ When both `enhance: true` and `categorize: true` are set, the pipeline runs a si
 - Assigned `scope` (or `null`)
 - `leadIn` phrase (or `null`)
 
-This is more efficient than two sequential calls and produces richer output. Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call:
+Use the `enhanceAndCategorize` key in `prompts.instructions` to customise this combined call:
 
 ```json
 {
@@ -308,7 +306,7 @@ Allowable range: `0`–`5`. Set to `0` to disable. Requires `GITHUB_TOKEN` or `G
 
 ## Writing style (`style`)
 
-The `style` string is the style instruction for `enhance`, alone or combined with `categorize`, and for [merged dependency updates](#combining-dependency-updates). To steer the other tasks, use [`prompts.instructions`](#prompt-customisation). Default:
+`style` sets the writing style for `enhance`, alone or combined with `categorize`, and for [merged dependency updates](#combining-dependency-updates). To steer the other tasks, use [`prompts.instructions`](#prompt-customisation). Default:
 
 ```
 Write in past tense ("Added feature", not "Add feature"). Be concise and user-focused. Lead with the impact, not the implementation detail.
@@ -384,13 +382,13 @@ Add to the built-in prompt for any task with `prompts.instructions`. The string 
 }
 ```
 
-Key clarification: `enhanceAndCategorize` applies when **both** `enhance: true` and `categorize: true` are set (the combined single-call path). The `enhance` key applies when `categorize` is disabled, and to bundled release notes.
+`enhanceAndCategorize` applies when both tasks are on. `enhance` applies when `categorize` is off, and to bundled release notes.
 
 ---
 
 ## Error handling and fallback
 
-A failed LLM step warns and never stops the release, except a missing `llm.model`, which fails the run before it writes anything. Rate limits, timeouts, server and network errors are retried (`llm.retry`, 3 attempts by default); other errors, such as a rejected key, aren't:
+A failed LLM step warns and never stops the release, with one exception: a direct release fails before it writes anything if `llm.model` is missing. A standing PR only warns about that too. Rate limits, timeouts, server and network errors are retried (`llm.retry`, 3 attempts by default); other errors, such as a rejected key, aren't:
 
 | Failure | Behaviour |
 |---------|-----------|

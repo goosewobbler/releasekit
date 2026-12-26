@@ -113,7 +113,7 @@ pub.dev accepts short-lived identity tokens from a [service account](https://dar
     PUB_TOKEN: ${{ steps.gcp.outputs.id_token }}
 ```
 
-The job needs `id-token: write`. Before publishing, releasekit registers the token with `dart pub token add https://pub.dev --env-var PUB_TOKEN`.
+The job needs `id-token: write`.
 
 ### Option 2 — publish from the tag with OIDC
 
@@ -148,16 +148,10 @@ Packages listed in `publishOrder` are published in that order; any not listed ar
 
 ## GitHub Actions workflow
 
-Add the Dart SDK to a release job that uses the [ReleaseKit action](./action.md), with the token step from [Auth](#auth):
+Install the Dart SDK before the steps in [Auth](#auth):
 
 ```yaml
 - uses: dart-lang/setup-dart@v1
-
-- uses: goosewobbler/releasekit@v0
-  with:
-    mode: release
-  env:
-    PUB_TOKEN: ${{ steps.gcp.outputs.id_token }}
 ```
 
 For **Flutter** packages, use `subosito/flutter-action@v2`, which provides both `flutter` and `dart`.
@@ -168,7 +162,7 @@ For **Flutter** packages, use `subosito/flutter-action@v2`, which provides both 
 
 **`dart: command not found`**
 
-The Dart SDK is not pre-installed on GitHub-hosted runners. Add the `dart-lang/setup-dart@v1` step before releasekit runs (see the workflow example above). For Flutter packages, use `subosito/flutter-action@v2` instead — it provides both `flutter` and `dart`.
+The Dart SDK is not pre-installed on GitHub-hosted runners. Add the setup step from [GitHub Actions workflow](#github-actions-workflow).
 
 **Dart vs Flutter**
 

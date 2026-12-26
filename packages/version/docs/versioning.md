@@ -1,14 +1,10 @@
 # Versioning Strategies and Concepts
 
-`releasekit-version` offers flexible ways to determine the next version for your project based on its history and your configuration.
+How `releasekit-version` decides each package's next version, and how to configure it.
 
 ## How the Next Version is Calculated
 
-The tool decides the version bump (e.g., patch, minor, major) from your Git history using Conventional Commits:
-
-### Conventional Commits
-
-`releasekit-version` analyzes the commits since the package's [last release](#version-source-selection) with the [conventional-commits](https://www.conventionalcommits.org/) specification to determine the bump:
+The bump comes from the [Conventional Commits](https://www.conventionalcommits.org/) since the package's [last release](#version-source-selection):
 
 -   **Patch (1.2.3 -> 1.2.4):** `fix:`, `perf:` and `revert:`.
 -   **Minor (1.2.3 -> 1.3.0):** `feat:`.
@@ -17,25 +13,6 @@ The tool decides the version bump (e.g., patch, minor, major) from your Git hist
 Other types don't release anything with the default preset. With `angular` they bump the patch.
 
 The preset used for analysis is set with `version.preset` in `releasekit.config.json`: `conventionalcommits` (the default) or `angular`.
-
-**Format:** `<type>(<scope>): <subject>`
-
-`<scope>` is optional.
-
-**Example Commit Types:**
-
--   `feat:` (new feature for the user)
--   `fix:` (bug fix for the user)
--   `docs:` (changes to the documentation)
--   `style:` (formatting, missing semi-colons, etc; no production code change)
--   `refactor:` (refactoring production code, e.g. renaming a variable)
--   `test:` (adding missing tests, refactoring tests; no production code change)
--   `chore:` (updating build tasks etc; no production code change)
-
-**References:**
-
--   [https://www.conventionalcommits.org/](https://www.conventionalcommits.org/)
--   [https://github.com/conventional-changelog/conventional-changelog](https://github.com/conventional-changelog/conventional-changelog)
 
 ## Package Type Support
 
@@ -106,12 +83,7 @@ A `tagTemplate` must end with `${version}` with no version before it, and with `
 | `"packageSpecificTags": true` | `scope-pkg@v1.2.3`, one per package |
 | `"packageSpecificTags": true, "tagTemplate": "${packageName}-${prefix}${version}"` | `scope-pkg-v1.2.3`, one per package |
 
-The next release finds the previous one by the same tag format, so changing it means tagging the last release under the new name.
-
-### Behaviour in Different Modes
-
-- **Sync mode**: one tag for the release, or one per package with `packageSpecificTags`. A single-package repo with `packageSpecificTags` gets `pkg@v1.2.3`.
-- **Async mode and groups**: one tag per released package. In a monorepo, set `packageSpecificTags` so packages don't share tag names.
+Changing the format doesn't affect which commits a release counts, since those come from the [version record](#version-source-selection). The next changelog's compare link does use the new format, so tag the last release under the new name to keep that link working.
 
 ### `Your tagTemplate contains a package-name variable but no package name is available`
 
@@ -140,15 +112,13 @@ Each declared group releases together, and every other package releases on its o
 ### Async Mode (`sync: false`)
 
 -   **Behaviour:** Each package gets its own bump from the commits that touch it, and a package with no releasable commits isn't released.
--   **Tags:** One per released package. One release commit covers the batch.
+-   **Tags:** One per released package. Set `packageSpecificTags` so packages don't share tag names. One release commit covers the batch.
 -   **Targeting:** `--target <names>` limits the run to matching packages, still respecting `skip`. `--include-prerequisites` adds their [internal dependencies that have unreleased changes](../../../docs/release-taxonomy.md).
 -   **Use case:** Packages that are versioned independently.
 
 `releasekit-version` writes the manifests and the version record and reports the commit message and tags. `releasekit-publish` and `releasekit release` make the commit and the tags.
 
 ## Prerelease Handling
-
-`releasekit-version` provides flexible handling for prerelease versions, allowing both creation of prereleases and promotion to stable releases.
 
 ### Creating Prereleases
 
@@ -181,7 +151,7 @@ A prerelease stays on its line until you graduate it. `--bump` moves it along th
 | `1.0.0-beta.1` | `--bump major` | `2.0.0-beta.0` |
 | `1.0.0-beta.1` | `--stable` | `1.0.0` |
 
-`--stable` drops the prerelease part and ignores any `--bump`. Packages that are already stable are skipped, unless you also pass `--bump`.
+`--stable` drops the prerelease part, whatever `--bump` says. Packages that are already stable are skipped unless you pass `--bump`.
 
 ### First Releases (no entry)
 

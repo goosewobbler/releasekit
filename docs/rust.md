@@ -13,7 +13,7 @@ See [configuration.md](./configuration.md) for the full config reference.
 - Internal dependents' requirements raised on release: when a crate depends on a releasing crate by `path` and releases too, its requirement becomes the new version (`version = "1.1.0"`), so it publishes requiring the release it was built with. Other requirements (dev-dependencies, and crates that aren't releasing) are raised only when they reject the new version (a major, a 0.x minor or a new pre-release line), since Cargo would otherwise fail every local build. A crate that isn't releasing gets a warning that its published version keeps the old requirement. Every tracked `Cargo.toml` is checked, `publish = false` crates included, across normal, dev, build, `[target.*]` and `workspace = true` dependencies (raised in `[workspace.dependencies]`)
 - Per-crate git tags (via `version.packageSpecificTags`)
 - Publishing to crates.io with `cargo publish`
-- Workspace dependency ordering via topological sort (Kahn's algorithm) so path-dependent crates are published in the correct sequence
+- Workspace publish order: a crate is published after the crates it depends on by `path`
 - Idempotent publish: crates already present on crates.io are silently skipped both before publish (via the crates.io API) and after (via error pattern matching, to handle sparse index lag)
 - Post-publish verification: polls crates.io until the new version is visible, and warns if it never is
 - `--allow-dirty` automatically passed when the git working directory has uncommitted changes
@@ -189,19 +189,7 @@ A self-hosted runner or a container job may not have Rust installed. Add the `dt
 
 **Publish verification takes hours**
 
-A crate that never becomes visible holds the job for about four hours with the defaults: 10 checks, waiting 30 seconds after the first and twice as long after each. Verification only warns, so lower the values to give up sooner:
-
-```json
-{
-  "publish": {
-    "verify": {
-      "cargo": {
-        "maxAttempts": 5
-      }
-    }
-  }
-}
-```
+A crate that never becomes visible holds the job for about four hours with the defaults: 10 checks, waiting 30 seconds after the first and twice as long after each. Verification only warns, so lower `publish.verify.cargo.maxAttempts` to give up sooner.
 
 **Re-running a partially failed release**
 

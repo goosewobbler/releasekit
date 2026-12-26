@@ -148,7 +148,10 @@ releasekit-notes --changelog-mode packages
 
 ## Monorepo Path Configuration
 
-Per-package changelogs go to directories directly inside one packages directory, matched by the `name` in `package.json` or by directory name. That directory comes from the first glob in `pnpm-workspace.yaml` or the `package.json` workspaces, so `packages/*` gives `packages`. Packages elsewhere are skipped with a `Could not find directory for package` message, and a repo with neither file gets no per-package changelogs; use `"root"` mode there.
+Each per-package changelog goes in its package's own directory. ReleaseKit looks in one parent directory, taken from the first glob in `pnpm-workspace.yaml` or the `package.json` workspaces (`packages/*` gives `packages`), and finds each package there by the `name` in its `package.json` or by directory name.
+
+- A package anywhere else is skipped, with a `Could not find directory for package` message.
+- A repo with neither file gets no per-package changelogs. Use `"root"` mode there.
 
 To use another directory, set `monorepo.packagesPath`, relative to `rootPath` (the directory the command runs in by default):
 

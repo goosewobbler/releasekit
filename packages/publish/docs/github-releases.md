@@ -1,10 +1,10 @@
 # GitHub Releases
 
-`@releasekit/publish` creates a GitHub Release for each tag it pushes, so nothing is created with `git.push: false` or `--skip-git`. A release that fails to create only warns, since the packages are already published. This guide covers configuration options and how to use LLM-generated prose as the release body.
+`@releasekit/publish` creates a GitHub Release for each tag it pushes. This guide covers how to configure them, and how to use LLM-generated prose as the release body.
 
 ## Enabling GitHub Releases
 
-GitHub Releases are enabled by default. Requires `GITHUB_TOKEN` with `contents: write` permission.
+GitHub Releases are enabled by default. They need a `GITHUB_TOKEN` with `contents: write` permission, and aren't created with `git.push: false` or `--skip-git`. If one can't be created, the publish only warns, since the packages are already out.
 
 ```json
 {
@@ -179,7 +179,7 @@ Every tag gets its own GitHub Release by default, so with `version.packageSpecif
 }
 ```
 
-Set `"perPackage": false` to create a release for the first tag only. When there are several tags, its body can't fall back to the changelog, which covers one package.
+Set `"perPackage": false` to create a release for the first tag only. With several tags, its body doesn't fall back to the changelog, because that covers only one package.
 
 ---
 
@@ -199,7 +199,7 @@ Use `skipPackages` to suppress GitHub Release creation for specific packages whi
 
 The name as tags spell it also works, e.g. `my-org-internal-utils` for `@my-org/internal-utils`.
 
-Tags are still created for skipped packages — this is required so that changelog range detection works correctly on the next release.
+Skipped packages are still tagged.
 
 A skipped package's changes are listed in full in the notes of the [primaries that bundle it](../../notes/docs/monorepo.md#bundled-release-notes), instead of linked.
 

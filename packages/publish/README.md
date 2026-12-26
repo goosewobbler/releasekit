@@ -14,7 +14,7 @@
 - **npm publishing** with OIDC trusted publishing and provenance
 - **crates.io publishing** for Rust packages
 - **pub.dev publishing** for Dart and Flutter packages
-- **Git tagging** with the tags `@releasekit/version` computed
+- **Git tagging** for each release
 - **GitHub releases** with auto-generated notes
 - **Retry logic** for flaky registry operations
 - **Dry-run mode** for safe testing
@@ -48,6 +48,9 @@ releasekit-version --json | releasekit-publish
 # Or use an input file
 releasekit-version --json > version-output.json
 releasekit-publish --input version-output.json
+
+# Preview both steps without changing anything
+releasekit-version --json --dry-run | releasekit-publish --dry-run
 ```
 
 ## Pipeline Stages
@@ -56,30 +59,13 @@ Publish prepares files, creates the commit and tags locally, then publishes. Wha
 
 Registries run npm, then crates.io, then pub.dev. The first registry failure stops the run. Already-published versions are skipped on a re-run. Do not delete a tag for a version that was published.
 
-### Auto-retry for transient registry errors
-
-Before failing the stage, the npm, cargo and pub publish steps automatically retry **transient** registry errors — HTTP 5xx, timeouts (`ETIMEDOUT`), connection resets (`ECONNRESET`), and DNS hiccups (`EAI_AGAIN`). Each package is retried up to **2 times** (3 attempts total) with exponential backoff. Rate limits (`429`) don't count towards those attempts: the publish [waits and retries](../../docs/troubleshooting.md#publish-waits-on-a-rate-limit), for up to `publish.maxRateLimitWait` in total. **Permanent** errors — authentication failures, missing scope/package, and validation errors — fail fast with no retries. The attempt count is recorded in the per-package publish result. Re-running a publish that partially landed is safe: the already-published pre-check (and the conflict detection on the publish error itself) resolves it as a skip rather than a duplicate publish, including on a retry attempt.
+Transient registry errors, such as a timeout or HTTP 5xx, are [retried](../../docs/troubleshooting.md#transient-registry-error-during-publish-auto-retried) up to twice per package, and [rate limits](../../docs/troubleshooting.md#publish-waits-on-a-rate-limit) are waited out. Permanent errors, such as a rejected token, fail at once.
 
 ## CLI Reference
 
 Flags are in the [CLI reference](../../docs/cli.md#releasekit-publish).
 
-## Integration with @releasekit/version
-
-### Pipe Directly
-
-```bash
-releasekit-version --json --dry-run | releasekit-publish --dry-run
-```
-
-### Use Output File
-
-```bash
-releasekit-version --json > version-output.json
-releasekit-publish --input version-output.json
-```
-
-### In CI (GitHub Actions)
+## In CI (GitHub Actions)
 
 ```yaml
 permissions:
