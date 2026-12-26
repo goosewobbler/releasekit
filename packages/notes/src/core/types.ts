@@ -32,7 +32,7 @@ export interface ChangelogEntry {
   breaking?: boolean;
   leadIn?: string;
   /** Set before the LLM tasks run, because categorizing replaces the scope: this entry updates a dependency. */
-  dependency?: { prNumber?: string };
+  dependency?: boolean;
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
   /** The credited PR author's @username in release notes and their templates. */

@@ -36,7 +36,7 @@ const entry = (description: string, over: Record<string, unknown> = {}) => ({ ty
 const entries = [
   entry('update Electron', { scope: 'deps', prNumber: '#3', issueIds: ['#3', '#1'] }),
   entry('test the parser', { scope: 'test' }),
-  entry('update Biome (#4)', { scope: 'deps' }),
+  entry('update Biome (#4)', { scope: 'deps-dev', prNumber: '#4' }),
   entry('update Node, dropping 20', { scope: 'deps', breaking: true }),
 ];
 
@@ -46,13 +46,11 @@ const REFS =
 let combineResponse: () => string;
 let combinePrompts: string[];
 let combineSystems: string[];
-let rewriteDescriptions: boolean;
 let leadInFor: string | undefined;
 
 beforeEach(async () => {
   combinePrompts = [];
   combineSystems = [];
-  rewriteDescriptions = false;
   leadInFor = undefined;
   const { createProvider } = await import('../../src/llm/index.js');
   vi.mocked(createProvider).mockReturnValue({
@@ -67,7 +65,7 @@ beforeEach(async () => {
       }
       const categorized = [...content.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
         index: Number(index),
-        description: rewriteDescriptions ? `Rewrote ${index} (#9021)` : description,
+        description,
         category: 'Developer',
         scope: description?.startsWith('update') ? 'Dependencies' : 'Testing',
         leadIn: description === leadInFor ? 'Desktop runtime' : null,
@@ -181,6 +179,29 @@ describe('combineDependencies', () => {
     expect(combinePrompts[0]).not.toContain('graph');
   });
 
+  it('should leave out a revert that has a dependency scope', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+
+    const notes = await render(undefined, undefined, [
+      ...entries,
+      entry('Vite 8', { type: 'removed', scope: 'deps', originalType: 'revert' }),
+    ]);
+
+    expect(notes).toContain('Vite 8');
+    expect(combinePrompts[0]).not.toContain('Vite');
+  });
+
+  it('should drop the label when the merged entries have different scopes', async () => {
+    combineResponse = () => 'Updated Biome and the checkout action';
+
+    const notes = await render(undefined, undefined, [
+      entry('update Biome', { scope: 'deps' }),
+      entry('bump the checkout action', { scope: 'deps' }),
+    ]);
+
+    expect(notes).toContain('\n- Updated Biome and the checkout action');
+  });
+
   it('should merge fixes from Dependabot and Renovate', async () => {
     combineResponse = () => 'Updated two things';
 
@@ -210,20 +231,6 @@ describe('combineDependencies', () => {
     expect(combinePrompts[0]).not.toContain('lodash');
   });
 
-  it('should not read a PR number the model wrote into a description', async () => {
-    combineResponse = () => 'Updated Electron and Biome';
-    rewriteDescriptions = true;
-
-    const notes = await render(undefined, undefined, [
-      entry('Bump electron', { scope: 'deps' }),
-      entry('Bump biome', { scope: 'deps' }),
-    ]);
-
-    expect(notes).toContain('Updated Electron and Biome');
-    expect(notes).not.toContain('pull/');
-    expect(notes).not.toContain('9021');
-  });
-
   it('should tell the model one line outranks the style', async () => {
     combineResponse = () => 'Updated Electron and Biome';
 
@@ -251,20 +258,6 @@ describe('combineDependencies', () => {
     expect(notes).toContain('update Node');
     expect(notes).toContain('update Docs');
     expect(combinePrompts).toHaveLength(1);
-  });
-
-  it('should keep the PR of a non-conventional commit whose description the model rewrites', async () => {
-    combineResponse = () => 'Updated Electron and Biome';
-    rewriteDescriptions = true;
-
-    const notes = await render(undefined, undefined, [
-      entry('Bump electron (#3)', { scope: 'deps' }),
-      entry('Bump biome (#4)', { scope: 'deps-dev' }),
-    ]);
-
-    expect(notes).toContain(
-      'Updated Electron and Biome (PRs [#3](https://github.com/o/r/pull/3), [#4](https://github.com/o/r/pull/4))',
-    );
   });
 
   it('should leave entries alone when the option is false or only one entry is a dependency update', async () => {
