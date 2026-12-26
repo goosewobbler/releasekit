@@ -253,6 +253,11 @@ function standingPrRetry(ctx: RecoveryContext): string[] {
   return lines;
 }
 
+/** A command's error spans lines and can hold a `|`, either of which would break the table row. */
+function tableCell(text: string): string {
+  return untrusted(text.trim().replace(/\s+/g, ' ').replaceAll('|', '\\|'));
+}
+
 function renderLedger(ledger: LedgerEntry[]): string[] {
   return [
     '### Package ledger',
@@ -261,7 +266,7 @@ function renderLedger(ledger: LedgerEntry[]): string[] {
     '|---------|---------|--------|--------|',
     ...ledger.map(
       (e) =>
-        `| \`${e.packageName}\` | ${e.version} | ${STATUS_ICON[e.status]} ${STATUS_LABEL[e.status]} | ${e.detail ?? ''} |`,
+        `| \`${e.packageName}\` | ${e.version} | ${STATUS_ICON[e.status]} ${STATUS_LABEL[e.status]} | ${tableCell(e.detail ?? '')} |`,
     ),
   ];
 }

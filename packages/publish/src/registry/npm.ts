@@ -33,6 +33,10 @@ export function readNpmWorkspaceDeps(pkgJsonPath: string): string[] {
   }
 }
 
+function isNpmUpdate(update: { filePath: string }): boolean {
+  return update.filePath.endsWith('package.json');
+}
+
 /**
  * Dependencies publish first, closing the window where a just-published package references a
  * not-yet-published version. Non-npm updates go last - the stage skips them anyway.
@@ -42,11 +46,11 @@ export function orderNpmUpdates<T extends { packageName: string; filePath: strin
   explicitOrder: string[],
   cwd: string,
 ): T[] {
-  const npm = updates.filter((u) => u.filePath.endsWith('package.json'));
+  const npm = updates.filter(isNpmUpdate);
   if (npm.length <= 1) {
     return updates;
   }
-  const other = updates.filter((u) => !u.filePath.endsWith('package.json'));
+  const other = updates.filter((u) => !isNpmUpdate(u));
   const byName = new Map(npm.map((u) => [u.packageName, u]));
 
   let orderedNames: string[];
@@ -79,10 +83,6 @@ export function orderNpmUpdates<T extends { packageName: string; filePath: strin
 }
 
 function npmSkip(target: Pick<NpmTarget, 'packageName' | 'filePath'>, ctx: PipelineContext): SkipDecision | undefined {
-  if (!target.filePath.endsWith('package.json')) {
-    return { reason: 'Not an npm package' };
-  }
-
   const pkgJsonPath = path.resolve(ctx.cwd, target.filePath);
   let pkgJson: { private?: unknown } | undefined;
   try {
@@ -119,7 +119,9 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     debug(`NPM auth method: ${authMethod}`);
 
     // Checked over the whole release, so missing credentials stop it before anything publishes.
-    const publishes = (ctx.releaseUpdates ?? ctx.input.updates).some((update) => !npmSkip(update, ctx));
+    const publishes = (ctx.releaseUpdates ?? ctx.input.updates).some(
+      (update) => isNpmUpdate(update) && !npmSkip(update, ctx),
+    );
     if (!authMethod && publishes && !ctx.cliOptions.dryRun) {
       throw createPublishError(
         PublishErrorCode.NPM_AUTH_ERROR,
@@ -133,6 +135,8 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     return { useProvenance, isolation };
   },
 
+  // Keeps other registries' updates: per-package mode runs this stage for a crate too, and with no targets it would
+  // publish the crate before `authCheck` finds that a later npm package has no credentials.
   async discover(ctx: PipelineContext): Promise<NpmTarget[]> {
     const targets = ctx.input.updates.map((u) => ({
       packageName: u.packageName,
@@ -142,6 +146,8 @@ export const npmRegistry: Registry<NpmTarget, NpmSession> = {
     }));
     return orderNpmUpdates(targets, ctx.config.npm.publishOrder, ctx.cwd);
   },
+
+  handles: isNpmUpdate,
 
   precheckSkip: npmSkip,
 

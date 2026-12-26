@@ -177,6 +177,24 @@ describe('renderFailureReport', () => {
     ).toBeNull();
   });
 
+  it("should keep a failed command's multi-line error in one table row", () => {
+    const body = renderFailureReport({
+      versionOutput,
+      publishOutput: publishOutputFor([
+        npmResult({
+          packageName: '@scope/a',
+          version: '0.24.0',
+          success: false,
+          reason: 'Command failed: npm publish\nnpm error a | b\n',
+        }),
+      ]),
+      failedStage: 'npm-publish',
+      errorMessage: 'npm 403',
+      recovery: { mode: 'standing-pr', standingPrNumber: 42 },
+    });
+    expect(body).toContain('| ❌ failed | Command failed: npm publish npm error a \\| b |\n| `@scope/b` |');
+  });
+
   it('should render the per-package ledger with status icons and the published fraction', () => {
     const body = renderFailureReport({
       versionOutput,
