@@ -16,17 +16,6 @@ export function matchesPackageName(name: string, packageName: string): boolean {
   return name === packageName || name === sanitizePackageName(packageName);
 }
 
-/** Whether a package gets a GitHub release of its own. None does when `githubRelease` is `undefined`. */
-export function hasOwnGitHubRelease(
-  githubRelease: { perPackage: boolean; skipPackages: readonly string[] } | undefined,
-  packageName: string,
-): boolean {
-  return (
-    githubRelease?.perPackage === true &&
-    !githubRelease.skipPackages.some((name) => matchesPackageName(name, packageName))
-  );
-}
-
 /**
  * `execFile` spawns with no shell, but a leading-`-` positional is still argument injection into git/gh. Tag, ref
  * and package names never legitimately start with `-`.

@@ -6,7 +6,7 @@ import {
 } from './changelogRefs.js';
 import { groupChangelogSections } from './changelogSections.js';
 import type { VersionBundledPackage } from './types.js';
-import { startsWithPackageName } from './utils.js';
+import { matchesPackageName, startsWithPackageName } from './utils.js';
 import { isPrerelease } from './version.js';
 
 export const PROJECT_WIDE_HEADING = 'Project-wide changes';
@@ -100,9 +100,11 @@ export interface BundledPackage<T> {
   /** Set when the package released more than once in the range. */
   firstVersion?: string;
   version: string;
-  /** The package's own GitHub releases, when it has them. Only its breaking entries are then rendered. */
+  /** The package's own GitHub releases, when it has them. `entries` then holds only its breaking changes. */
   releases?: { version: string; url: string }[];
   entries: T[];
+  /** The entries left to `releases`, which still count for contributor credits. */
+  linkedEntries?: T[];
 }
 
 interface BundledEntry extends SharedEntry {
@@ -134,11 +136,7 @@ export function shownBundledEntries<T extends BundledEntry>(
   );
 }
 
-interface ShownRelease<T> {
-  version: string;
-  tag?: string;
-  entries: T[];
-}
+type ShownRelease<T> = Omit<Release<T>, 'packageName'>;
 
 /** Moves each prerelease's entries into the next stable version, leaving prereleases that none follows. */
 function foldPrereleases<T>(releases: readonly ShownRelease<T>[]): ShownRelease<T>[] {
@@ -154,13 +152,14 @@ function foldPrereleases<T>(releases: readonly ShownRelease<T>[]): ShownRelease<
   return [...folded, ...pending];
 }
 
-export interface ReleaseLinks {
-  repoUrl: string | null;
-  hasOwnRelease(packageName: string): boolean;
+/** The `publish.githubRelease` settings that decide which packages get a GitHub release of their own. */
+export interface PackageReleaseSettings {
+  perPackage: boolean;
+  skipPackages: readonly string[];
 }
 
 /** Without a repository URL, a changelog's refs and releases aren't linked. */
-export function repoUrlFallback(changelogs: readonly { repoUrl: string | null }[]): string | null {
+export function repoUrlFallback(changelogs: readonly { repoUrl?: string | null }[]): string | null {
   const repository = process.env.GITHUB_REPOSITORY;
   const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
   return changelogs.find((c) => c.repoUrl)?.repoUrl ?? (repository ? `${server}/${repository}` : null);
@@ -170,10 +169,15 @@ export function repoUrlFallback(changelogs: readonly { repoUrl: string | null }[
 function releaseLinks(
   packageName: string,
   shown: readonly ShownRelease<unknown>[],
-  links: ReleaseLinks | undefined,
+  repoUrl: string | null,
+  githubRelease: PackageReleaseSettings | undefined,
 ): { version: string; url: string }[] | undefined {
-  const repo = links?.repoUrl ? parseGitHubOwnerRepo(links.repoUrl) : null;
-  if (!repo || !links?.hasOwnRelease(packageName)) {
+  const repo = repoUrl ? parseGitHubOwnerRepo(repoUrl) : null;
+  if (
+    !repo ||
+    !githubRelease?.perPackage ||
+    githubRelease.skipPackages.some((name) => matchesPackageName(name, packageName))
+  ) {
     return undefined;
   }
   // A tag that doesn't name the package can be another's too, and so can its release.
@@ -186,16 +190,17 @@ function releaseLinks(
   return linked.length === shown.length ? linked : undefined;
 }
 
-/** The rest are in the package's own release, but still count for contributor credits. */
-export function renderedEntries<T extends { breaking?: boolean }>({ releases, entries }: BundledPackage<T>): T[] {
-  return releases ? entries.filter((e) => e.breaking) : entries;
-}
-
 function resolveBundled<T extends BundledEntry>(
   bundled: readonly VersionBundledPackage[] | undefined,
   releases: readonly Release<T>[],
-  primary: { packageName: string; version: string; entries: readonly Change[]; projectWide: readonly Change[] },
-  links: ReleaseLinks | undefined,
+  primary: {
+    packageName: string;
+    version: string;
+    repoUrl: string | null;
+    entries: readonly Change[];
+    projectWide: readonly Change[];
+  },
+  githubRelease: PackageReleaseSettings | undefined,
 ): BundledPackage<T>[] {
   const listed = new Set<string>();
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
@@ -212,24 +217,28 @@ function resolveBundled<T extends BundledEntry>(
     if (!first || !last) {
       return [];
     }
-    const ownReleases = releaseLinks(packageName, visible, links);
-    const pkg = {
-      packageName,
-      ...(visible.length > 1 ? { firstVersion: first.version } : {}),
-      version: last.version,
-      ...(ownReleases ? { releases: ownReleases } : {}),
-      entries: visible.flatMap((release) => release.entries),
-    };
-    for (const { id } of renderedEntries(pkg)) {
+    const ownReleases = releaseLinks(packageName, visible, primary.repoUrl, githubRelease);
+    const all = visible.flatMap((release) => release.entries);
+    const entries = ownReleases ? all.filter((e) => e.breaking) : all;
+    for (const { id } of entries) {
       if (id) {
         listed.add(id);
       }
     }
-    return [pkg];
+    return [
+      {
+        packageName,
+        ...(visible.length > 1 ? { firstVersion: first.version } : {}),
+        version: last.version,
+        ...(ownReleases ? { releases: ownReleases, linkedEntries: all.filter((e) => !e.breaking) } : {}),
+        entries,
+      },
+    ];
   });
 }
 
 interface NotesChangelog<T> extends Release<T> {
+  repoUrl?: string | null;
   sharedPackageEntries?: readonly T[];
   bundled?: readonly VersionBundledPackage[];
 }
@@ -246,13 +255,14 @@ export function resolvePackageNotes<T extends BundledEntry>(
     bundledReleases?: readonly Release<T>[];
   },
   changelog: NotesChangelog<T>,
-  links?: ReleaseLinks,
+  githubRelease?: PackageReleaseSettings,
 ): PackageNotes<T> {
   const projectWide = sharedPackageEntriesOf(changelog, run.sharedEntries ?? []);
   const releases = [...(run.bundledReleases ?? []), ...run.changelogs];
+  const repoUrl = changelog.repoUrl ?? repoUrlFallback(run.changelogs);
   return {
     projectWide,
-    bundled: resolveBundled(changelog.bundled, releases, { ...changelog, projectWide }, links),
+    bundled: resolveBundled(changelog.bundled, releases, { ...changelog, repoUrl, projectWide }, githubRelease),
   };
 }
 
@@ -269,12 +279,8 @@ export function renderBundledBlocks(
   return packages.map((p) =>
     [
       `${'#'.repeat(level)} ${p.packageName} ${p.firstVersion ? `${p.firstVersion} → ` : ''}${p.version}`,
-      ...(p.releases ? [renderReleaseLinks(p.releases)] : []),
-      ...renderChangelogSections(renderedEntries(p).map(underPackageHeading), level + 1, mode, repoUrl),
+      ...(p.releases ? [`Release notes: ${p.releases.map((r) => `[${r.version}](${r.url})`).join(', ')}`] : []),
+      ...renderChangelogSections(p.entries.map(underPackageHeading), level + 1, mode, repoUrl),
     ].join('\n\n'),
   );
-}
-
-export function renderReleaseLinks(releases: readonly { version: string; url: string }[]): string {
-  return `Release notes: ${releases.map(({ version, url }) => `[${version}](${url})`).join(', ')}`;
 }

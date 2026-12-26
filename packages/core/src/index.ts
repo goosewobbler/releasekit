@@ -13,13 +13,11 @@ export {
   type Change,
   ChangeIndex,
   type ChangelogBlockEntry,
+  type PackageReleaseSettings,
   PROJECT_WIDE_HEADING,
-  type ReleaseLinks,
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
-  renderedEntries,
-  renderReleaseLinks,
   repoUrlFallback,
   resolvePackageNotes,
   sharedPackageEntriesOf,
@@ -129,7 +127,6 @@ export type {
 } from './types.js';
 export {
   assertNotOption,
-  hasOwnGitHubRelease,
   matchesPackageName,
   sanitizePackageName,
   startsWithPackageName,

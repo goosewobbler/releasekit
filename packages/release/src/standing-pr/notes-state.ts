@@ -3,8 +3,6 @@ import { configuredGitHubRelease, type ReleaseKitConfig } from '@releasekit/conf
 import {
   type BundledPackage,
   escapeChangelogMentions,
-  hasOwnGitHubRelease,
-  repoUrlFallback,
   resolvePackageNotes,
   type VersionChangelogEntry,
   type VersionOutput,
@@ -48,17 +46,13 @@ export function releaseNotesInputHashes(
 ): Record<string, string> {
   const releaseNotes = releaseKitConfig.notes?.releaseNotes;
   const githubRelease = configuredGitHubRelease(releaseKitConfig);
-  const fallbackUrl = repoUrlFallback(versionOutput.changelogs);
   // The hash lands in a public comment, and the key shapes no text.
   const config = releaseNotes
     ? { ...releaseNotes, llm: releaseNotes.llm && { ...releaseNotes.llm, apiKey: undefined } }
     : releaseNotes;
   return Object.fromEntries(
     versionOutput.changelogs.map((cl) => {
-      const { projectWide, bundled } = resolvePackageNotes(versionOutput, cl, {
-        repoUrl: cl.repoUrl ?? fallbackUrl,
-        hasOwnRelease: (name) => hasOwnGitHubRelease(githubRelease, name),
-      });
+      const { projectWide, bundled } = resolvePackageNotes(versionOutput, cl, githubRelease);
       return [cl.packageName, changelogInputHash(cl, config, projectWide, bundled)];
     }),
   );

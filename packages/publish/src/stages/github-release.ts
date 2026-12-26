@@ -1,8 +1,13 @@
-import type { ChangelogRefsMode, VersionOutput, VersionPackageChangelog, VersionPackageUpdate } from '@releasekit/core';
+import type {
+  ChangelogRefsMode,
+  PackageReleaseSettings,
+  VersionOutput,
+  VersionPackageChangelog,
+  VersionPackageUpdate,
+} from '@releasekit/core';
 import {
   assertNotOption,
   debug,
-  hasOwnGitHubRelease,
   info,
   isPrerelease,
   matchesPackageName,
@@ -34,7 +39,7 @@ interface ReleaseTag {
   input: VersionOutput;
   /** Whether tagTemplate uses `${unscopedPackageName}`. */
   unscopedNames: boolean;
-  hasOwnRelease(packageName: string): boolean;
+  githubRelease: PackageReleaseSettings;
 }
 
 function resolveNotes(
@@ -215,13 +220,9 @@ function formatChangelogForTag(
   refs: ChangelogRefsMode,
   changelogs: VersionPackageChangelog[] = release.input.changelogs,
 ): string | undefined {
-  const fallbackUrl = repoUrlFallback(release.input.changelogs);
   const resolved = changelogs.map((changelog) => ({
     changelog,
-    ...resolvePackageNotes(release.input, changelog, {
-      repoUrl: changelog.repoUrl ?? fallbackUrl,
-      hasOwnRelease: release.hasOwnRelease,
-    }),
+    ...resolvePackageNotes(release.input, changelog, release.githubRelease),
   }));
   const hasNotes = ({ changelog, projectWide, bundled }: (typeof resolved)[number]) =>
     changelog.entries.length > 0 || projectWide.length > 0 || bundled.length > 0;
@@ -237,7 +238,7 @@ function formatChangelogForTag(
   }
   const { changelog, projectWide, bundled } = target;
 
-  const repoUrl = changelog.repoUrl ?? fallbackUrl;
+  const repoUrl = changelog.repoUrl ?? repoUrlFallback(release.input.changelogs);
   const blocks = renderChangelogSections(changelog.entries, 3, refs, repoUrl);
   if (projectWide.length > 0) {
     blocks.push(renderChangelogBlock(PROJECT_WIDE_HEADING, 3, projectWide, refs, repoUrl));
@@ -355,7 +356,7 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
         shared: owners.length > 1 || (owners.length === 0 && syncTag),
         input: ctx.input,
         unscopedNames,
-        hasOwnRelease: (name) => hasOwnGitHubRelease(config.githubRelease, name),
+        githubRelease: config.githubRelease,
       },
       releaseNotesEnabled,
       changelogFallback,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Change,
   renderBundledBlocks,
@@ -141,6 +141,14 @@ describe('resolvePackageNotes', () => {
   });
 
   describe('with release links', () => {
+    beforeEach(() => {
+      vi.stubEnv('GITHUB_REPOSITORY', undefined);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'format the crates' };
     const drop = { id: 'bbbbbbbbbbbb', type: 'feat', description: 'drop the old API', breaking: true };
     const app = {
@@ -158,10 +166,11 @@ describe('resolvePackageNotes', () => {
     ];
     const plugin = { packageName: '@scope/plugin', version: '1.1.0', tag: '@scope/plugin@v1.1.0', entries: [drop] };
     const bundledWith = (repoUrl: string | null, releases = bundledReleases) =>
-      resolvePackageNotes({ changelogs: [app, plugin], bundledReleases: releases }, app, {
-        repoUrl,
-        hasOwnRelease: (name) => name !== 'core',
-      }).bundled;
+      resolvePackageNotes(
+        { changelogs: [app, plugin], bundledReleases: releases },
+        { ...app, repoUrl },
+        { perPackage: true, skipPackages: ['core'] },
+      ).bundled;
     const url = 'https://github.com/o/r/releases/tag/%40scope%2Fplugin%40v';
 
     it('should link a package with its own releases, keeping its breaking entries and leaving shared ones to a full section', () => {
@@ -174,7 +183,8 @@ describe('resolvePackageNotes', () => {
             { version: '1.0.0', url: `${url}1.0.0` },
             { version: '1.1.0', url: `${url}1.1.0` },
           ],
-          entries: [shared, drop],
+          entries: [drop],
+          linkedEntries: [shared],
         },
         { packageName: 'core', version: '3.0.0', entries: [shared] },
       ]);
