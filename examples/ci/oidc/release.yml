@@ -3,8 +3,8 @@
 # npm OIDC trusted publishing: no NPM_TOKEN secret.
 #
 # Requirements:
-#   - npm >= 9.5.0 (Node 24 ships a newer npm, so setup-node@v6 is fine).
-#   - Each package has an npm "Automation" trusted publisher configured:
+#   - npm 11.5.1 or later, which Node 24 ships.
+#   - Each package has an npm trusted publisher configured:
 #     npmjs.com -> package Settings -> Trusted publishing -> add a GitHub
 #     Actions publisher for THIS repo and THIS workflow filename.
 name: Release
@@ -22,13 +22,13 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: pnpm

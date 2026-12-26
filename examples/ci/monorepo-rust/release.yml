@@ -1,7 +1,7 @@
 # Copy to: .github/workflows/release.yml
 #
-# npm uses OIDC trusted publishing; crates.io has no OIDC, so it needs a
-# CARGO_REGISTRY_TOKEN secret.
+# npm uses OIDC trusted publishing; crates.io needs a CARGO_REGISTRY_TOKEN
+# secret.
 name: Release
 
 on:
@@ -17,14 +17,13 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # Hosted runners ship NEITHER pnpm NOR the Rust toolchain - set up both.
       - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: pnpm
