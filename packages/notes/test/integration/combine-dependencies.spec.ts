@@ -9,7 +9,12 @@ vi.mock('../../src/llm/index.js', async (importOriginal) => ({
 
 vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/llm/context/prFetcher.js')>();
-  const authors: Record<number, string> = { 11: 'dependabot[bot]', 12: 'renovate[bot]', 13: 'release-bot[bot]' };
+  const authors: Record<number, string> = {
+    11: 'dependabot[bot]',
+    12: 'renovate[bot]',
+    13: 'release-bot[bot]',
+    14: 'renovate-docs',
+  };
   return {
     ...actual,
     resolveGitHubToken: () => 'token',
@@ -60,7 +65,7 @@ beforeEach(async () => {
       }
       const categorized = [...content.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
         index: Number(index),
-        description: rewriteDescriptions ? `Rewrote ${index}` : description,
+        description: rewriteDescriptions ? `Rewrote ${index} (#9021)` : description,
         category: 'Developer',
         scope: description?.startsWith('update') ? 'Dependencies' : 'Testing',
         leadIn: description === 'update Electron' ? 'Desktop runtime' : null,
@@ -139,10 +144,48 @@ describe('combineDependencies', () => {
       },
     ],
     ['returns nothing', () => ' '],
-  ])('should fall back to a count with every ref when the call %s', async (_, response) => {
+  ])('should keep the entries separate when the call %s', async (_, response) => {
     combineResponse = response;
 
-    expect(await render(true)).toContain(`- **Dependencies**: Updated 2 dependencies ${REFS}`);
+    const notes = await render(true);
+
+    expect(notes).toContain('update Electron');
+    expect(notes).toContain('update Biome');
+    expect(notes).not.toContain('Updated 2 dependencies');
+  });
+
+  it('should leave a fix out of the merge', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+
+    const notes = await render(undefined, undefined, [
+      ...entries,
+      entry('patch lodash CVE', { scope: 'deps', originalType: 'fix' }),
+    ]);
+
+    expect(notes).toContain('patch lodash CVE');
+    expect(combinePrompts[0]).not.toContain('lodash');
+  });
+
+  it('should not read a PR number the model wrote into a description', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+    rewriteDescriptions = true;
+
+    const notes = await render(undefined, undefined, [
+      entry('Bump electron', { scope: 'deps' }),
+      entry('Bump biome', { scope: 'deps' }),
+    ]);
+
+    expect(notes).toContain('Updated Electron and Biome');
+    expect(notes).not.toContain('pull/');
+    expect(notes).not.toContain('9021');
+  });
+
+  it('should tell the model one line outranks the style', async () => {
+    combineResponse = () => 'Updated Electron and Biome';
+
+    await render(true);
+
+    expect(combineSystems[0]).toContain('whatever the style below says');
   });
 
   it('should treat a Dependabot or Renovate PR as a dependency update whatever its scope', async () => {
@@ -155,12 +198,14 @@ describe('combineDependencies', () => {
         entry('update Electron', { prNumber: '#11' }),
         entry('update Biome', { prNumber: '#12' }),
         entry('update Node', { prNumber: '#13' }),
+        entry('update Docs', { prNumber: '#14' }),
       ],
       true,
     );
 
     expect(notes).toContain('- **Dependencies**: Updated two things');
     expect(notes).toContain('update Node');
+    expect(notes).toContain('update Docs');
     expect(combinePrompts).toHaveLength(1);
   });
 

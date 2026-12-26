@@ -14,7 +14,7 @@ Write one sentence that covers all of them. Name each thing that changed once, e
 ${INSTRUCTION_HIERARCHY}
 
 Rules:
-- One line of plain text, with no list, label, or issue and pull request numbers
+- One line of plain text, with no list, label, or issue and pull request numbers, whatever the style below says
 - Don't mention anything that isn't in the entries
 - ${style || 'Use past tense ("Updated X" not "Update X")'}
 
@@ -53,8 +53,8 @@ async function describe(
 }
 
 /** A commit that isn't conventional, such as Dependabot's default `Bump x (#9)`, keeps its PR in the description. */
-function prNumberOf({ prNumber, description, dependency }: ChangelogEntry): string | undefined {
-  return prNumber ?? dependency?.prNumber ?? /\(#(\d+)\)\.?$/.exec(description)?.[1];
+function prNumberOf({ prNumber, description }: ChangelogEntry): string | undefined {
+  return prNumber ?? /\(#(\d+)\)\.?$/.exec(description)?.[1];
 }
 
 async function combine(
@@ -66,18 +66,14 @@ async function combine(
   const unique = (refs: Array<string | undefined>) => [
     ...new Set(refs.flatMap((ref) => (ref ? [`#${ref.replace(/^#/, '')}`] : []))),
   ];
+  const prNumberOf = ({ prNumber, dependency }: ChangelogEntry) => prNumber ?? dependency?.prNumber;
   const prNumbers = unique(entries.map(prNumberOf));
   const refs = unique(entries.flatMap((entry) => [prNumberOf(entry), ...(entry.issueIds ?? [])]));
   const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
-  const description = await describe(provider, entries, refs, style, prompts).catch((error: unknown) => {
-    warn(
-      `LLM couldn't describe ${entries.length} combined dependency entries: ${error instanceof Error ? error.message : String(error)}.`,
-    );
-    return `Updated ${entries.length} dependencies`;
-  });
+  const description = await describe(provider, entries, refs, style, prompts);
   return {
     type: entries[0].type,
-    scope: entries[0].scope,
+    scope: entries.find((entry) => entry.scope)?.scope,
     description,
     issueIds: refs,
     ...(prNumbers.length > 0 ? { prNumbers } : {}),
@@ -86,10 +82,16 @@ async function combine(
 }
 
 const DEPENDENCY_SCOPE = /^(deps|dependencies|dependency|deps-dev)$/i;
-const DEPENDENCY_BOT = /^(dependabot|renovate)/i;
+const DEPENDENCY_BOT = /^(app\/)?(dependabot|renovate)(\[bot\])?$/i;
 
-/** Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. */
+/**
+ * Marks an entry that updates a dependency, going by its commit scope or a Dependabot or Renovate PR. A fix stays
+ * unmarked, because a security patch shouldn't disappear into "Updated lodash and others".
+ */
 export function markDependencyEntry(entry: ChangelogEntry): ChangelogEntry {
+  if (entry.type === 'fixed' || entry.type === 'security' || /^fix/i.test(entry.originalType ?? '')) {
+    return entry;
+  }
   const bot = entry.context?.prs.some((pr) => DEPENDENCY_BOT.test(pr.author?.login ?? ''));
   if (!((entry.scope && DEPENDENCY_SCOPE.test(entry.scope)) || bot)) {
     return entry;
@@ -114,7 +116,16 @@ export async function combineDependencyEntries(
       result.push(category);
       continue;
     }
-    const combined = await combine(provider, [first, ...rest], style, prompts);
+    let combined: ChangelogEntry;
+    try {
+      combined = await combine(provider, [first, ...rest], style, prompts);
+    } catch (error) {
+      warn(
+        `LLM couldn't describe ${matches.length} dependency entries in ${category.name}, so they stay separate: ${error instanceof Error ? error.message : String(error)}.`,
+      );
+      result.push(category);
+      continue;
+    }
     result.push({
       ...category,
       entries: category.entries.flatMap((e) => {
