@@ -431,7 +431,6 @@ Extra instructions appended to a task's built-in system prompt. The task's outpu
 | `enhanceAndCategorize` | string | — | For the combined task that replaces enhance and categorize when both are on. |
 | `summarize` | string | — | For the summarize task. |
 | `releaseNotes` | string | — | For the releaseNotes task. |
-| `combine` | string | — | For the merge of a category's dependency updates into one entry. |
 
 #### `notes.releaseNotes.llm.context`
 

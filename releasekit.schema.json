@@ -922,10 +922,6 @@
                             "releaseNotes": {
                               "type": "string",
                               "description": "For the releaseNotes task."
-                            },
-                            "combine": {
-                              "type": "string",
-                              "description": "For the merge of a category's dependency updates into one entry."
                             }
                           },
                           "description": "Extra instructions appended to a task's built-in system prompt. The task's output format is unchanged."

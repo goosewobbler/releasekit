@@ -534,7 +534,6 @@ export const LLMPromptOverridesSchema = z.strictObject({
     .describe('For the combined task that replaces enhance and categorize when both are on.'),
   summarize: z.string().optional().describe('For the summarize task.'),
   releaseNotes: z.string().optional().describe('For the releaseNotes task.'),
-  combine: z.string().optional().describe("For the merge of a category's dependency updates into one entry."),
 });
 
 export const LLMPromptsConfigSchema = z.strictObject({

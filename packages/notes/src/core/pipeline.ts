@@ -377,12 +377,7 @@ async function processWithLLM(
   }
 
   if (combineDependencies && enhanced.categories) {
-    enhanced.categories = await combineDependencyEntries(
-      provider,
-      enhanced.categories,
-      llmConfig.style,
-      llmConfig.prompts,
-    );
+    enhanced.categories = await combineDependencyEntries(provider, enhanced.categories, llmConfig.style);
   }
 
   const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);

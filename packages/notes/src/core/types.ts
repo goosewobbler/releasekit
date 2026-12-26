@@ -161,7 +161,6 @@ export interface LLMPromptOverrides {
   enhanceAndCategorize?: string;
   summarize?: string;
   releaseNotes?: string;
-  combine?: string;
 }
 
 export interface LLMPromptsConfig {

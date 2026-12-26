@@ -82,7 +82,6 @@ async function render(
   tasks = { enhance: true, categorize: true },
   inputEntries: unknown[] = entries,
   pullRequests = false,
-  instructions?: Record<string, string>,
 ) {
   const input = {
     changelogs: [
@@ -104,7 +103,6 @@ async function render(
     retry: { maxAttempts: 1 },
     tasks,
     combineDependencies,
-    prompts: instructions ? { instructions } : undefined,
     categories: [{ name: 'Developer', description: 'Internal changes' }],
   };
   const result = await processInput(JSON.stringify(input), { changelog: false, releaseNotes: { llm } }, false);
@@ -267,14 +265,6 @@ describe('combineDependencies', () => {
     expect(notes).toContain(
       'Updated Electron and Biome (PRs [#3](https://github.com/o/r/pull/3), [#4](https://github.com/o/r/pull/4))',
     );
-  });
-
-  it('should add the combine instructions to the merge prompt', async () => {
-    combineResponse = () => 'Aktualisiert';
-
-    await render(undefined, undefined, entries, false, { combine: 'Write in German.' });
-
-    expect(combineSystems[0]).toContain('Additional instructions:\nWrite in German.');
   });
 
   it('should leave entries alone when the option is false or only one entry is a dependency update', async () => {

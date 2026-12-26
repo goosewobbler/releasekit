@@ -1,14 +1,11 @@
 import { removeDescriptionRefs, warn } from '@releasekit/core';
-import type { ChangelogEntry, EnhancedCategory, LLMPromptsConfig } from '../../core/types.js';
+import type { ChangelogEntry, EnhancedCategory } from '../../core/types.js';
 import { withCorrectiveRetry } from '../correctiveRetry.js';
 import type { LLMProvider } from '../index.js';
-import { resolveSystemPrompt } from '../prompts.js';
 import { INSTRUCTION_HIERARCHY, renderEntries } from './shared.js';
 
-function buildSystemPrompt(style: string | undefined, prompts: LLMPromptsConfig | undefined): string {
-  return resolveSystemPrompt(
-    'combine',
-    `You are combining several changelog entries for a software project into one.
+function buildSystemPrompt(style: string | undefined): string {
+  return `You are combining several changelog entries for a software project into one.
 Write one sentence that covers all of them. Name each thing that changed once, even when several entries mention it.
 
 ${INSTRUCTION_HIERARCHY}
@@ -18,9 +15,7 @@ Rules:
 - Don't mention anything that isn't in the entries
 - ${style || 'Use past tense ("Updated X" not "Update X")'}
 
-Output only the sentence, nothing else.`,
-    prompts,
-  );
+Output only the sentence, nothing else.`;
 }
 
 async function describe(
@@ -28,7 +23,6 @@ async function describe(
   entries: ChangelogEntry[],
   refs: string[],
   style: string | undefined,
-  prompts: LLMPromptsConfig | undefined,
 ): Promise<string> {
   // Without PR bodies, which can overflow a small model's context on a long list, or refs, which it would repeat.
   const plain = entries.map(({ context: _, ...entry }) => ({
@@ -46,7 +40,7 @@ async function describe(
     },
     (_, error) => [{ role: 'user', content: `${error}. Output only the sentence.` }],
     [
-      { role: 'system', content: buildSystemPrompt(style, prompts) },
+      { role: 'system', content: buildSystemPrompt(style) },
       { role: 'user', content: `Entries:\n${renderEntries(plain)}` },
     ],
   );
@@ -61,7 +55,6 @@ async function combine(
   provider: LLMProvider,
   entries: [ChangelogEntry, ...ChangelogEntry[]],
   style: string | undefined,
-  prompts: LLMPromptsConfig | undefined,
 ): Promise<ChangelogEntry> {
   const unique = (refs: Array<string | undefined>) => [
     ...new Set(refs.flatMap((ref) => (ref ? [`#${ref.replace(/^#/, '')}`] : []))),
@@ -70,7 +63,7 @@ async function combine(
   const prNumbers = unique(entries.map(ownPr));
   const refs = unique(entries.flatMap((entry) => [ownPr(entry), ...(entry.issueIds ?? [])]));
   const thanks = [...new Set(entries.flatMap((entry) => entry.descriptionSuffix ?? []))].join('');
-  const description = await describe(provider, entries, refs, style, prompts);
+  const description = await describe(provider, entries, refs, style);
   return {
     type: entries[0].type,
     scope: entries.find((entry) => entry.scope)?.scope,
@@ -110,7 +103,6 @@ export async function combineDependencyEntries(
   provider: LLMProvider,
   categories: EnhancedCategory[],
   style: string | undefined,
-  prompts: LLMPromptsConfig | undefined,
 ): Promise<EnhancedCategory[]> {
   const result: EnhancedCategory[] = [];
   for (const category of categories) {
@@ -123,7 +115,7 @@ export async function combineDependencyEntries(
     }
     let combined: ChangelogEntry;
     try {
-      combined = await combine(provider, [first, ...rest], style, prompts);
+      combined = await combine(provider, [first, ...rest], style);
     } catch (error) {
       warn(
         `LLM couldn't describe ${matches.length} dependency entries in ${category.name}, so they stay separate: ${error instanceof Error ? error.message : String(error)}.`,

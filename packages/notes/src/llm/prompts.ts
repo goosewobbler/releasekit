@@ -1,6 +1,6 @@
 import type { LLMPromptsConfig } from '../core/types.js';
 
-export type TaskName = 'enhance' | 'categorize' | 'enhanceAndCategorize' | 'summarize' | 'releaseNotes' | 'combine';
+export type TaskName = 'enhance' | 'categorize' | 'enhanceAndCategorize' | 'summarize' | 'releaseNotes';
 
 /**
  * Full-template replacement is intentionally not supported - users wanting bespoke rendering should use
