@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../src/errors.js';
 import {
+  configuredGitHubRelease,
   loadCIConfig,
   loadConfig,
   loadGitConfig,
@@ -9,7 +10,7 @@ import {
   loadPublishConfig,
   loadVersionConfig,
 } from '../../src/load.js';
-import { PublishConfigSchema } from '../../src/schema.js';
+import { PublishConfigSchema, ReleaseKitConfigSchema } from '../../src/schema.js';
 
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(),
@@ -603,5 +604,28 @@ describe('loadCIConfig', () => {
 
     const result = loadCIConfig();
     expect(result).toBeUndefined();
+  });
+});
+
+describe('configuredGitHubRelease', () => {
+  it('should return the default settings for an empty config', () => {
+    expect(configuredGitHubRelease({})).toEqual(PublishConfigSchema.parse({}).githubRelease);
+  });
+
+  it('should return the configured settings when the release publishes', () => {
+    const config = ReleaseKitConfigSchema.parse({
+      publish: { githubRelease: { perPackage: false } },
+      release: { steps: ['publish'] },
+    });
+
+    expect(configuredGitHubRelease(config)).toMatchObject({ enabled: true, perPackage: false });
+  });
+
+  it.each([
+    ['GitHub releases are disabled', { publish: { githubRelease: { enabled: false } } }],
+    ['the release has no publish step', { release: { steps: ['notes'] } }],
+    ['CI turns GitHub releases off', { release: { ci: { githubRelease: false } } }],
+  ])('should return undefined when %s', (_reason, config) => {
+    expect(configuredGitHubRelease(ReleaseKitConfigSchema.parse(config))).toBeUndefined();
   });
 });
