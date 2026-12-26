@@ -3,8 +3,8 @@
 One config releases both npm packages and Rust crates. npm publishes via OIDC
 trusted publishing; releasekit doesn't support crates.io's trusted publishing yet
 ([#546](https://github.com/goosewobbler/releasekit/issues/546)), so crates use a
-`CARGO_REGISTRY_TOKEN` secret. Crates are published in topological (path-dependency) order
-automatically.
+`CARGO_REGISTRY_TOKEN` secret. A crate is published after the crates it depends
+on by `path`.
 
 ## Files
 

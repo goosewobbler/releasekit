@@ -51,10 +51,10 @@ In CI, add `--check`: it exits non-zero on a missing label, catching the silent 
 | `bump:patch` | `1.0.0` | `1.0.1` |
 | `bump:minor` | `1.0.0` | `1.1.0` |
 | `bump:major` | `1.0.0` | `2.0.0` |
-| _(no `bump:*` label — commit-driven)_ | `1.0.0-next.6` | `1.0.0-next.7` — increments the counter; the magnitude does **not** escalate the base, a fixed target until graduation (#500) |
-| `bump:patch` | `1.0.0-next.6` | `1.0.0-next.7` — advances the prerelease counter (no graduation) |
-| `bump:minor` | `1.0.0-next.6` | `1.1.0-next.0` — explicit magnitude: escalates the prerelease base (no graduation) |
-| `bump:major` | `1.0.0-next.6` | `2.0.0-next.0` — explicit magnitude: escalates the prerelease base (no graduation) |
+| _(no `bump:*` label — commit-driven)_ | `1.0.0-next.6` | `1.0.0-next.7` — advances the prerelease counter, whatever the commits' magnitude |
+| `bump:patch` | `1.0.0-next.6` | `1.0.0-next.7` — advances the prerelease counter |
+| `bump:minor` | `1.0.0-next.6` | `1.1.0-next.0` — starts a fresh minor prerelease line |
+| `bump:major` | `1.0.0-next.6` | `2.0.0-next.0` — starts a fresh major prerelease line |
 | `channel:prerelease` + `bump:patch` | `1.0.0` | `1.0.1-next.0` |
 | `channel:prerelease` + `bump:minor` | `1.0.0` | `1.1.0-next.0` |
 | `channel:prerelease` + `bump:major` | `1.0.0` | `2.0.0-next.0` |
@@ -67,32 +67,13 @@ In CI, add `--check`: it exits non-zero on a missing label, catching the silent 
 | `release:graduate` + any `bump:*` | `1.0.0-next.6` | `1.0.0` — bump label is ignored during stable promotion |
 | `release:graduate` + `bump:minor` | `1.0.0` | `1.1.0` — bump applies to already-stable packages |
 
-> **Each package's channel is derived from its *current* version, and the default advances along it
-> — a `-next` package never graduates to stable without an explicit `release:graduate`.** A standing
-> PR with permanently-mixed maturity (mature stable packages alongside incubating `-next` ones) is
-> normal: each package walks its own line, so the same merge can ship `10.2.0` (stable) and
-> `1.1.0-next.0` (prerelease) at once. The commit-driven default on a prerelease just **increments
-> the counter** (the base is a fixed target until graduation, #500). An explicit `bump:*` label is a
-> deliberate magnitude declaration, so it's honoured — on a prerelease a `bump:minor`/`bump:major`
-> **escalates the base** to a fresh line (above). Use `release:graduate` to promote, `channel:prerelease`
-> to drag a stable package onto a prerelease line.
+In short:
 
-> **`channel:prerelease` + `bump:*` escalates — it starts a *fresh* prerelease line at the chosen
-> magnitude, even when the package is already on a prerelease.** So `bump:major` + `channel:prerelease`
-> on `1.1.1-next.1` yields `2.0.0-next.0`, not `1.1.1-next.2`. To *iterate* an existing prerelease
-> counter (`2.0.0-next.0` → `2.0.0-next.1`), let the bump come from commits with **no** `bump:*`
-> label — the commit-driven default advances the counter and leaves the base alone (#500). (An
-> explicit `bump:*` label declares a magnitude and escalates the base instead.)
+- **A prerelease stays on its line** until `release:graduate` promotes it. Each package follows its own line, so one merge can ship `10.2.0` of a stable package and `1.1.0-next.0` of another.
+- **To advance a prerelease's counter**, let the commits set the bump, or use `bump:patch`. `bump:minor`, `bump:major`, and any bump with `channel:prerelease` start a fresh line instead.
+- **`channel:prerelease` needs a `bump:*` label** to release anything. `release:graduate` doesn't, because it leads to exactly one version.
 
-> **`channel:prerelease` is a channel modifier, never a standalone release trigger.** It does
-> nothing without a `bump:*` label in label/direct mode (it can't pick a magnitude on its own), and
-> in standing-pr mode it simply sets the channel for the next merge. Graduating a prerelease to its
-> stable base version is a distinct, standalone action carried by the `release:graduate` *flow*
-> label (`1.0.0-next.6` → `1.0.0`); it can stand alone in label/direct mode because graduation
-> resolves to exactly one version, and on an already-stable package it's a no-op. In standing-pr
-> mode the *merge* is the trigger, so `channel:prerelease` and `release:graduate` both act as
-> modifiers on the next merge. (The `release:` namespace is deliberate — graduation is a release
-> *decision*, not a channel selection.)
+On a standing PR the merge is the trigger, so both labels only change what the next merge releases: see [Label semantics](#label-semantics-in-standing-pr-mode).
 
 The workflow is [`examples/ci/label-driven`](../../../examples/ci/label-driven/release.yml).
 
@@ -294,7 +275,7 @@ So control is enforced in two places:
 
 The keys and their defaults are in the [configuration reference](../../../docs/configuration.md#cistandingprauthorization).
 
-Omit `authorization` entirely and ReleaseKit behaves as it always has — anyone with the GitHub permission GitHub requires for each action can perform it.
+Without `authorization`, anyone with the permission GitHub requires for an action can perform it.
 
 #### Who can do what
 
@@ -311,11 +292,11 @@ With `authorization` configured (threshold `admin` shown):
 
 The in-code gates keep the *manifest* clean, but the merge itself is a GitHub action — gate it with two **repository rulesets** (Settings → Rules → Rulesets). Create them once, by hand or via your IaC/Terraform; they're repo policy and want an admin to apply deliberately.
 
-> **Rulesets require the right plan.** They're available on **public** repositories on any plan, and on **private** repositories only with **GitHub Pro / Team / Enterprise** — a private repo on Free has no rulesets at all. The **evaluate** (dry-run) enforcement mode mentioned below is **Enterprise-only**.
+> **Rulesets require the right plan.** They're available on **public** repositories on any plan, and on **private** repositories only with **GitHub Pro / Team / Enterprise** — a private repo on Free has no rulesets at all.
 
 **1. Lock the release branch** — target `release/next` (your `ci.standingPr.branch`). Enable **Restrict creations**, **Restrict updates**, and **Restrict deletions** so only bypass actors can write the branch — no one else can inject a commit that would then be published. If the bypass actor is the Actions bot, that includes every workflow: see [The release App](#the-release-app-optional).
 
-> ⚠️ The release bot pushes (and force-pushes) this branch, so it **must** be on the ruleset's *Bypass list* or releases break — ReleaseKit can't infer the bot's identity for you. **Add the bot as a bypass actor before the ruleset goes `active`.** On **GitHub Enterprise** you can instead create it in **evaluate** (dry-run) mode first and confirm in the repo's *rule insights* that the bot isn't tripped, then switch to active — but **evaluate mode is Enterprise-only**, so on every other plan add the bypass actor first and create the ruleset directly as `active`. (A bypass actor's force-push is not blocked by the lock, so the standing-PR refresh keeps working.)
+> ⚠️ The release bot pushes (and force-pushes) this branch, so it **must** be on the ruleset's *Bypass list* or releases break — ReleaseKit can't infer the bot's identity for you. **Add the bot as a bypass actor before the ruleset goes `active`.** On GitHub Enterprise you can also create it in **evaluate** (dry-run) mode first, and check in *rule insights* that the bot isn't blocked. (A bypass actor's force-push is not blocked by the lock, so the standing-PR refresh keeps working.)
 
 **2. Require review on the default branch** — target `main` (or `~DEFAULT_BRANCH`). Enable **Require a pull request before merging** (≥ 1 approval), **Block force pushes**, and **Restrict deletions**. Since merging the standing PR is the publish, this gates the publish behind review. Don't rely on "≥ 1 approval" alone: see [Workflow token approvals](#workflow-token-approvals) for the settings to add.
 
@@ -433,7 +414,7 @@ Labels behave differently in standing-pr mode than in direct mode. There are two
 
 **2. The standing PR itself** — labels are the **canonical override surface**.
 
-A maintainer can edit labels directly on the standing PR (via the GitHub UI or `gh pr edit <n> --add-label bump:major`). Adding or removing a label re-runs `standing-pr update` immediately (the relay dispatches it on `main`), so the recomputed version table and status check reflect the new labels within a minute or two — no waiting for the next push or the hourly cron. The update reads those labels and applies them as overrides:
+A maintainer can edit labels directly on the standing PR (via the GitHub UI or `gh pr edit <n> --add-label bump:major`). Adding or removing a label starts an update (the relay dispatches it on `main`), so the version table and status check reflect it within a minute or two. The labels override the commits:
 
 | Label on standing PR | Effect |
 |---|---|
@@ -447,7 +428,14 @@ Conflicts (e.g. both `bump:patch` and `bump:major`) surface as a `pending` `rele
 
 The `standing-pr update` workflow **preserves maintainer-added labels across runs** — labels you add stick until you remove them.
 
-**Ad-hoc package selection.** The standing PR body carries a **Packages to release** checklist — one ticked row per changed package. Untick a package to hold it back from the next release and save; the relay re-runs `standing-pr update`, which excludes it from the version bump entirely (no orphan version lands on `main`) and records the held-back set in the manifest. The choice survives later pushes — a held-back package re-renders as an unticked row until you re-tick it. The package each row refers to is read from its `<!-- rk-sel:… -->` marker comment, so keep those intact. A ⚠️ warning in the body flags an untick that splits a release: a member of an `independent` group, a prerequisite of a ticked target, or a runtime dependency (npm `dependencies`/`peerDependencies`, a Cargo `path` dependency) of a still-releasing package. Members of a lockstep (`fixed`/`linked`) group can't be held back individually and re-tick automatically. (Sync releases, the default, ship atomically and carry no checklist: it needs `version.sync: false`.) When a standing PR mixes maturities, the checklist splits into a **Stable** section (advancing on `latest`) and a **Prereleases** section (each row showing the pre-release dist-tag it advances on, e.g. `next`); a single-channel PR shows one flat list. Checkboxes are one of three release-coordination mechanisms — see the [release taxonomy](../../../docs/release-taxonomy.md) for how selection composes with groups and prerequisites.
+**Ad-hoc package selection.** With `version.sync: false`, the standing PR body carries a **Packages to release** checklist, with a ticked row per changed package. Untick a package to hold it back: the update leaves it out of the version bump, and it stays held back until you re-tick it.
+
+- **Markers.** Each row's package is read from its `<!-- rk-sel:… -->` marker comment, so keep those intact.
+- **Groups.** Members of a lockstep (`fixed`/`linked`) group can't be held back individually and re-tick automatically.
+- **Warnings.** A ⚠️ in the body flags an untick that splits a release: a member of an `independent` group, a prerequisite of a ticked target, or a runtime dependency (npm `dependencies`/`peerDependencies`, a Cargo `path` dependency) of a package that's still releasing.
+- **Mixed maturities.** When a standing PR has both, the checklist splits into **Stable** and **Prereleases** sections. Each prerelease row shows its dist-tag, e.g. `next`.
+
+The [release taxonomy](../../../docs/release-taxonomy.md) explains how selection combines with groups and prerequisites.
 
 **Graduation rows.** A package on a prerelease line with nothing queued gets an unticked **graduate to stable** row. Tick it and merge to publish its stable base version (`1.1.0-next.3` → `1.1.0`), with a changelog from the last stable tag.
 
@@ -464,7 +452,13 @@ The `standing-pr update` workflow **preserves maintainer-added labels across run
 
 **Staleness guard.** The manifest records the override labels it was computed under. If the standing PR's labels are changed and it's merged before the triggered update re-runs (a narrow race), `standing-pr publish` detects that the merged PR's override labels no longer match the manifest and **refuses to publish** rather than shipping a release the labels no longer describe. So a mismatched manifest can never be released, even though merge itself isn't blocked. See [A refused publish](../../../docs/troubleshooting.md#a-refused-publish) for what to do next.
 
-**Manifest integrity.** The manifest comment is the plan `standing-pr publish` acts on, and a repo write-access actor can edit a PR comment — so the publish never trusts it verbatim. Before creating any tag or touching any registry it: (1) **recomputes and compares** — reads each package's actual version from the manifests the release bumped in the merged commit (the reviewed-and-merged source of truth) and refuses if the manifest names a package the workspace doesn't have, a file outside that package's directory, a version that doesn't match the merged source, or a consumer tag that encodes no published version; (2) **schema-validates** the decoded manifest, requiring an exact known `schemaVersion` and rejecting a malformed or oversized payload; and (3) **author-binds** — requires the manifest comment to have been written by the bot that opened the standing PR, so a comment carrying the marker from a human, another bot or no recorded author, or whose latest edit is someone else's, is never adopted or trusted. Combined with the merge-author gate (`ci.standingPr.authorization`) and the [branch rulesets](#branch-rulesets-the-merge-gate) — review required on the base branch, the release branch locked — this closes the path where an insider edits the hidden manifest to smuggle an arbitrary `package@version` to a registry under the project's identity.
+**Manifest integrity.** Anyone with write access can edit a PR comment, so `standing-pr publish` doesn't trust the manifest as written. Before it tags or publishes anything, it checks that:
+
+- every package, file, version and tag in the manifest matches the merged source;
+- the manifest is well formed and has a known schema version;
+- the bot that opened the standing PR wrote it, and nobody else made its latest edit.
+
+With the merge-author gate (`ci.standingPr.authorization`) and the [branch rulesets](#branch-rulesets-the-merge-gate), this stops someone editing the manifest to publish an arbitrary version under the project's name.
 
 **Why this design**: labels live in one canonical place. There's no question about which feeder PR's bump label "wins" when multiple PRs disagree — there is only the standing PR. Provenance is GitHub's own audit log (`gh pr view <n> --json events`).
 
@@ -505,7 +499,7 @@ Applying the label to a non-standing or unmerged PR doesn't match the relay's gu
 By default the standing PR generates only changelogs — LLM release notes are produced at **publish** time, so the workflow never depends on LLM availability on every push. To review and **edit** the release notes *before* merging, label the standing PR **`release:preview-notes`** (configurable via `ci.labels.previewNotes`).
 
 1. Add the label to the standing PR (`gh pr edit <n> --add-label release:preview-notes`).
-2. Adding the label starts an update that generates LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
+2. The update this starts writes LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
 3. Edit the prose between the markers directly in the PR description. **Keep the marker comments** — they delimit the region that's read back.
 4. Merge as usual. Each package's notes in the region become its GitHub release body, except untouched notes cut at the 8,000-character cap, which are regenerated in full.
 
@@ -513,7 +507,7 @@ Untouched notes **refresh when their changes do**: a later update regenerates a 
 
 This is a standing-pr-only feature — it needs a durable pre-publish artifact (the PR body) to edit. In `manual` mode, review the notes in a [release draft](../../../docs/cli.md#draft-then-dispatch-manual-mode). In `direct` mode, edit the GitHub Release, which is a draft by default.
 
-> **Edit race:** a standing-PR update reads the live PR body, merges your edits, and rewrites it. An edit saved in the narrow window between that read and rewrite can be overwritten. Updates are infrequent (push/schedule-driven), so in practice this is rare — re-apply the edit if it happens.
+> **Edit race:** a standing-PR update reads the live PR body, merges your edits, and rewrites it. An edit saved between that read and rewrite is lost. This is rare; re-apply the edit if it happens.
 
 ### Troubleshooting
 

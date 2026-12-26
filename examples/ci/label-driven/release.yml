@@ -1,7 +1,7 @@
 # Copy to: .github/workflows/release.yml
 #
-# A merged PR releases only when it carries a `bump:*` label, which decides the
-# magnitude, or `release:graduate`; conventional commits still determine the changelog.
+# A merged PR releases only with a `bump:*` label, which sets the magnitude, or
+# `release:graduate`. Conventional commits still determine the changelog.
 name: Release
 
 on:
