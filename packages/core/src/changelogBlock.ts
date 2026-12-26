@@ -139,11 +139,18 @@ function resolveBundled<T extends BundledEntry>(
   releases: readonly Release<T>[],
   primary: { version: string; entries: readonly Change[]; projectWide: readonly Change[] },
 ): BundledPackage<T>[] {
+  const listed = new Set<string>();
   return (bundled ?? []).flatMap(({ packageName, versions }) => {
     const shown = versions.map((version) => {
       const release = releases.find((r) => r.packageName === packageName && r.version === version);
-      return { version, entries: release ? shownBundledEntries(release, primary) : [] };
+      const entries = release ? shownBundledEntries(release, primary) : [];
+      return { version, entries: entries.filter((e) => !(e.id && listed.has(e.id))) };
     });
+    for (const { id } of shown.flatMap((release) => release.entries)) {
+      if (id) {
+        listed.add(id);
+      }
+    }
     const visible = (isPrerelease(primary.version) ? shown : foldPrereleases(shown)).filter(
       (release) => release.entries.length > 0,
     );
