@@ -2,15 +2,7 @@
 
 `@releasekit/notes` supports custom templates for both changelog and release notes output. Templates can be single files or composable directory layouts, and can use Liquid, Handlebars, or EJS.
 
-## Built-in Templates
-
-| Name | Engine | Default for |
-|------|--------|-------------|
-| `keep-a-changelog` | Liquid | Changelog (default) |
-| `angular` | Handlebars | — |
-| `github-release` | EJS | — |
-
-The default `keep-a-changelog` template produces [Keep a Changelog](https://keepachangelog.com)-formatted output. Switch to a different built-in via the `engine` option or use `--template` / `--engine` on the CLI.
+Without a template, the built-in renderer writes [Keep a Changelog](https://keepachangelog.com) sections. The package also ships [templates](../templates) to copy from: `keep-a-changelog` (Liquid), `angular` (Handlebars) and `github-release` (EJS).
 
 ---
 
@@ -38,22 +30,30 @@ The file receives the full [Document context](#document-context) and renders a c
 
 ### Composable directory layout
 
-Pass a directory containing named template files. Each file renders a different level of the document:
+Pass a directory of template files, each for a different level of the document:
 
 ```
 templates/
-├── document.liquid    # Outer document wrapper (receives DocumentContext)
-├── version.liquid     # One version block (receives a Version, as `version` in Liquid)
-└── entry.liquid       # One changelog entry (receives an Entry)
+├── document.liquid    # Whole document. Required.
+├── version.liquid     # One version block
+└── entry.liquid       # One changelog entry
 ```
 
 ```bash
 releasekit-notes --template ./templates/
 ```
 
-All three files are optional — omit any you don't need to customise, and the built-in for that level is used.
+The files are named `.liquid`, `.hbs` or `.ejs`. `document` is the only one rendered, and it brings in the others:
 
-An entry template gets one [Entry](#entry). Handlebars and EJS entry templates get its fields directly, as in `{{{line}}}`. A Liquid include shares the caller's variables, so name the `version.liquid` loop variable `entry` and use `{{ entry.line }}`.
+| Engine | In `document` | In `version` |
+|--------|---------------|--------------|
+| Liquid | `{% for version in versions %}{% include "version" %}{% endfor %}` | `{% for entry in section.entries %}{% include "entry" %}{% endfor %}` |
+| Handlebars | `{{#each versions}}{{> version}}{{/each}}` | `{{#each entries}}{{> entry}}{{/each}}` |
+| EJS | `<%- renderedVersions.join('\n') %>` | `<%- renderedEntries.join('\n') %>` |
+
+- **Liquid** includes share the caller's variables, so the loop variable names matter: `version.liquid` reads `version`, and `entry.liquid` reads `entry`.
+- **Handlebars** partials get the [Version](#version-context) or [Entry](#entry)'s fields directly, as in `{{{line}}}`.
+- **EJS** fills `renderedVersions` and `renderedEntries` only when both `version.ejs` and `entry.ejs` exist. Otherwise it renders `document.ejs` alone.
 
 ### Writing to an existing changelog
 
@@ -78,8 +78,7 @@ The outermost template (`document`) receives:
 |----------|------|-------------|
 | `project.name` | `string` | Repository/package name |
 | `project.repoUrl` | `string \| null` | Repository URL |
-| `versions` | `Version[]` | All rendered versions, newest first |
-| `unreleased` | `Version \| undefined` | Unreleased changes, if any |
+| `versions` | `Version[]` | This run's versions, one per released package |
 | `compareUrls` | `Record<string, string> \| undefined` | Map of version → compare URL for all versions |
 | `shared` | `Section[]` | A root changelog's [project-wide entries](monorepo.md#project-wide-changes) for the run, which the built-in renderer lists after the versions. Empty otherwise |
 | `perPackage` | `boolean \| undefined` | `true` when rendered inline for a single package (e.g. GitHub release body). Use this to suppress document-level headings that are redundant when the content is embedded in a release that already shows the package name and version. |
@@ -108,6 +107,7 @@ Each version block (`version`) receives:
 | `date` | `string` | Release date in `YYYY-MM-DD` format |
 | `repoUrl` | `string \| null` | Repository URL |
 | `compareUrl` | `string \| undefined` | Link to diff between previous and current version |
+| `isFirstRelease` | `boolean` | `true` when the package has no previous version |
 | `entries` | `Entry[]` | Changelog entries in commit order. Release-notes templates get the LLM-rewritten entries when `tasks.enhance` is on; changelog templates always get the commit-derived ones |
 | `sections` | `Section[]` | The same entries grouped as the built-in renderer groups them (see below) |
 | `shared` | `Section[]` | [Shared-package entries](monorepo.md#project-wide-changes) in commit-type groups, which the built-in renderer lists under `### Project-wide changes` after the version's own. Empty in a root changelog |
@@ -147,11 +147,14 @@ Each entry in `entries` has:
 | `scope` | `string \| undefined` | Conventional commit scope (may be assigned or validated by LLM) |
 | `breaking` | `boolean \| undefined` | `true` for breaking changes |
 | `issueIds` | `string[] \| undefined` | Referenced issue/PR numbers |
+| `prNumber` | `string \| undefined` | The PR the change shipped through. Merged dependency updates have `prNumbers`, a `string[]`, instead |
 | `author` | `string \| undefined` | The credited PR author's `@username` in release-notes templates, including maintainers; absent for bots, excluded authors, entries without a PR and merged dependency updates |
-| `leadIn` | `string \| undefined` | Short scannable phrase for notable entries (e.g. `"Streaming API"`). Set by the LLM during `enhance` or combined `enhanceAndCategorize`. `undefined` for routine entries. |
+| `leadIn` | `string \| undefined` | Short scannable phrase for notable entries (e.g. `"Streaming API"`). Set by the LLM when `enhance` and `categorize` are both on. `undefined` for routine entries. |
 | `line` | `string` | The built-in renderer's Markdown line: `- **scope**: description (refs)`, with the lead-in in the scope's place, refs rendered per `notes.changelog.refs`, and configured contributor thanks after the description |
 
-`line` has `@` mentions and `<!--` comment openers escaped; the other fields are raw commit or LLM text. Print it without the engine's HTML escaping: `{{{ line }}}` in Handlebars, `<%- line %>` in EJS. Liquid doesn't escape.
+`line` has `@` mentions written as code and `<!--` comment openers escaped; the other fields are raw commit or LLM text. Print it without the engine's HTML escaping: `{{{ line }}}` in Handlebars, `<%- line %>` in EJS. Liquid doesn't escape.
+
+Handlebars templates also have the helpers `capitalize`, `eq`, `ne` and `join`, as in `{{#if (eq type "fixed")}}`.
 
 ### Enhanced data (`enhanced`)
 
@@ -224,40 +227,40 @@ When no custom template is configured, the built-in markdown renderer applies th
 {{/each}}
 ```
 
-### EJS (composable — `version.ejs`)
+### EJS (single file)
 
 ```ejs
-## <%= version %> — <%= date %>
+<% versions.forEach(version => { %>
+## [<%= version.version %>] - <%= version.date %>
 
-<% if (enhanced && enhanced.releaseNotes) { %>
-<%- enhanced.releaseNotes %>
-<% } else { %>
-<% sections.forEach(section => { %>
+<% if (version.enhanced?.releaseNotes) { %>
+<%- version.enhanced.releaseNotes %>
+<% } else { version.sections.forEach(section => { %>
 ### <%- section.label %>
 
-<% section.entries.forEach(entry => { %>
+<% section.entries.forEach(entry => { -%>
 <%- entry.line %>
 <% }) %>
+<% }) } %>
 <% }) %>
-<% } %>
 ```
 
 ---
 
 ## Engine Selection
 
-The engine is inferred from the file extension (`.liquid`, `.hbs`/`.handlebars`, `.ejs`) if not explicitly set. Override via config or CLI:
+The engine comes from the file extension (`.liquid`, `.hbs`/`.handlebars`, `.ejs`). Set `engine` or `--engine` if a single file has another extension. Without a template path it does nothing:
 
 ```json
 {
   "notes": {
     "changelog": {
-      "templates": { "path": "./templates/", "engine": "handlebars" }
+      "templates": { "path": "./changelog.tpl", "engine": "handlebars" }
     }
   }
 }
 ```
 
 ```bash
-releasekit-notes --template ./templates/ --engine handlebars
+releasekit-notes --template ./changelog.tpl --engine handlebars
 ```

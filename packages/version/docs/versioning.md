@@ -1,61 +1,26 @@
 # Versioning Strategies and Concepts
 
-`releasekit-version` offers flexible ways to determine the next version for your project based on its history and your configuration.
+How `releasekit-version` decides each package's next version, and how to configure it.
 
 ## How the Next Version is Calculated
 
-The tool decides the version bump (e.g., patch, minor, major) from your Git history using Conventional Commits:
+The bump comes from the [Conventional Commits](https://www.conventionalcommits.org/) since the package's [last release](#version-source-selection):
 
-### Conventional Commits
+-   **Patch (1.2.3 -> 1.2.4):** `fix:`, `perf:` and `revert:`.
+-   **Minor (1.2.3 -> 1.3.0):** `feat:`.
+-   **Major (1.2.3 -> 2.0.0):** a `!` before the colon, such as `feat!:`, or a `BREAKING CHANGE:` footer. Before 1.0 a breaking change bumps the minor instead (0.2.3 -> 0.3.0), unless [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor) is `"strict"`.
 
-This is the default strategy. `releasekit-version` analyzes Git commit messages since the last Git tag that follows semver patterns. It uses the [conventional-commits](https://www.conventionalcommits.org/) specification to determine the bump:
-
--   **Patch Bump (e.g., 1.2.3 -> 1.2.4):** Triggered by `fix:` commit types.
--   **Minor Bump (e.g., 1.2.3 -> 1.3.0):** Triggered by `feat:` commit types.
--   **Major Bump (e.g., 1.2.3 -> 2.0.0):** Triggered by commits with `BREAKING CHANGE:` in the footer or `feat!:`, `fix!:` etc. in the header.
+Other types don't release anything with the default preset. With `angular` they bump the patch.
 
 The preset used for analysis is set with `version.preset` in `releasekit.config.json`: `conventionalcommits` (the default) or `angular`.
 
-**Format:** `<type>(<scope>): <subject>`
-
-`<scope>` is optional.
-
-**Example Commit Types:**
-
--   `feat:` (new feature for the user)
--   `fix:` (bug fix for the user)
--   `docs:` (changes to the documentation)
--   `style:` (formatting, missing semi-colons, etc; no production code change)
--   `refactor:` (refactoring production code, e.g. renaming a variable)
--   `test:` (adding missing tests, refactoring tests; no production code change)
--   `chore:` (updating build tasks etc; no production code change)
-
-**References:**
-
--   [https://www.conventionalcommits.org/](https://www.conventionalcommits.org/)
--   [https://github.com/conventional-changelog/conventional-changelog](https://github.com/conventional-changelog/conventional-changelog)
-
 ## Package Type Support
 
-`releasekit-version` supports both JavaScript/TypeScript projects using `package.json` and Rust projects using `Cargo.toml`:
+`releasekit-version` updates the version in `package.json`, `Cargo.toml` and `pubspec.yaml`. See the [Rust](../../../docs/rust.md) and [Dart](../../../docs/dart.md) guides for how each is discovered.
 
-### JavaScript/TypeScript Projects
+### Packages With Several Manifests
 
-For JavaScript/TypeScript projects, the tool looks for and updates the `version` field in `package.json` files according to the versioning strategies described above.
-
-### Rust Projects
-
-For Rust projects, the tool looks for and updates the `package.version` field in `Cargo.toml` files using the same versioning strategies.
-
-### Mixed Projects with Both Manifests
-
-When both `package.json` and `Cargo.toml` exist in the same directory, `releasekit-version` will:
-
-1. Update both manifest files independently with the same calculated version
-2. First check `package.json` for the current version (when the package has no entry in the version record)
-3. Fall back to checking `Cargo.toml` only if `package.json` doesn't exist or doesn't have a version
-
-This allows you to maintain consistent versioning across JavaScript and Rust components in the same package.
+When a directory has a `package.json` beside a `Cargo.toml` or `pubspec.yaml`, they're one package, and all its manifests get the same version.
 
 ## Version Source Selection
 
@@ -69,111 +34,24 @@ The version step fails in a project without `releasekit.versions.json`. `release
 
 ## Package Targeting in Monorepos
 
-When working with monorepos, you can control which packages are processed for versioning using the `packages` configuration option. This provides flexible targeting with support for various pattern types.
+In a monorepo, `version.packages` lists the packages to version and `version.skip` the ones to leave out. Without `packages`, every package the workspace has is versioned, except [private npm packages](../../../docs/configuration.md#version).
 
-### Targeting Patterns
-
-#### Exact Package Names
-Target specific packages by their exact names:
 ```json
 {
-  "packages": ["@mycompany/core", "@mycompany/utils", "standalone-package"]
+  "version": {
+    "packages": ["@mycompany/*", "packages/legacy"],
+    "skip": ["@mycompany/internal-*"]
+  }
 }
 ```
 
-#### Scope Wildcards
-Target all packages within a specific scope:
-```json
-{
-  "packages": ["@mycompany/*"]
-}
-```
-This will match all packages whose names start with `@mycompany/`.
+| Pattern | Example | `packages` | `skip` |
+|---------|---------|:---:|:---:|
+| Package name | `@mycompany/core` | ✓ | ✓ |
+| Name glob | `@mycompany/*`, `test-*` | ✓ | ✓ |
+| Directory or directory glob | `packages/core`, `packages/*` | ✓ | |
 
-#### Global Wildcard
-Target all packages in the workspace:
-```json
-{
-  "packages": ["*"]
-}
-```
-
-#### Mixed Patterns
-Target different types of packages using a combination of patterns:
-```json
-{
-  "packages": ["@mycompany/*", "@utils/logger", "legacy-package"]
-}
-```
-
-### Skip Patterns
-
-The `skip` configuration option allows you to exclude specific packages from versioning using the same pattern matching capabilities as package targeting.
-
-#### Pattern Types
-
-1. **Exact Package Names**
-```json
-{
-  "skip": ["@internal/docs", "test-utils"]
-}
-```
-
-2. **Scope Wildcards**
-```json
-{
-  "skip": ["@internal/*"]
-}
-```
-This will skip all packages whose names start with `@internal/`.
-
-3. **Path Patterns**
-```json
-{
-  "skip": ["packages/**/test-*", "examples/**/*"]
-}
-```
-This will skip packages matching the specified path patterns.
-
-4. **Mixed Patterns**
-```json
-{
-  "skip": ["@internal/*", "test-*", "packages/examples/**/*"]
-}
-```
-
-#### Skip Pattern Priority
-
-Skip patterns take precedence over include patterns. If a package matches both a pattern in `packages` and a pattern in `skip`, it will be excluded from versioning.
-
-Example:
-```json
-{
-  "packages": ["@company/*"],
-  "skip": ["@company/internal-*"]
-}
-```
-In this case, all packages under the `@company` scope will be versioned except those starting with `@company/internal-`.
-
-### Behaviour
-
-- **When `packages` is specified**: Only packages matching those patterns will be processed for versioning
-- **When `packages` is empty or not specified**: All workspace packages will be processed
-- **Error handling**: If no packages match the specified patterns, a warning is displayed
-
-### Excluding Packages
-
-Use the `skip` option to exclude specific packages from processing:
-```json
-{
-  "packages": ["@mycompany/*"],
-  "skip": ["@mycompany/deprecated-package"]
-}
-```
-
-This configuration will process all packages in the `@mycompany` scope except for `@mycompany/deprecated-package`.
-
-**Note**: Your workspace configuration (pnpm-workspace.yaml, package.json workspaces, etc.) determines which packages are available in your workspace, but the `packages` option directly controls which ones get versioned.
+`skip` wins over `packages`. If `packages` matches nothing, the run fails with `No packages found in workspace`.
 
 ## Tag Templates and Configuration
 
@@ -187,9 +65,13 @@ Three options in the `version` block of `releasekit.config.json` decide how tags
 
 - `${prefix}`: the value of `versionPrefix`
 - `${version}`: the new version
-- `${packageName}`: the sanitized package name (`@scope/pkg` becomes `scope-pkg`). Empty in sync mode without `packageSpecificTags`, where one tag covers every package.
+- `${packageName}`: the sanitized package name (`@scope/pkg` becomes `scope-pkg`)
+- `${fullPackageName}`: the name as published (`@scope/pkg`)
+- `${unscopedPackageName}`: the name without its scope (`pkg`)
 
-A `tagTemplate` must end with `${version}` with no version before it, and with `packageSpecificTags: true` it must contain `${packageName}`, or every package would get the same tag. Config loading fails otherwise.
+The package-name variables are empty in sync mode without `packageSpecificTags`, where one tag covers every package.
+
+A `tagTemplate` must end with `${version}` with no version before it, and with `packageSpecificTags: true` it must contain a package-name variable, or every package would get the same tag. Config loading fails otherwise.
 
 ### Examples
 
@@ -201,75 +83,15 @@ A `tagTemplate` must end with `${version}` with no version before it, and with `
 | `"packageSpecificTags": true` | `scope-pkg@v1.2.3`, one per package |
 | `"packageSpecificTags": true, "tagTemplate": "${packageName}-${prefix}${version}"` | `scope-pkg-v1.2.3`, one per package |
 
-The next release finds the previous one by the same tag format, so changing it means tagging the last release under the new name.
+Changing the format doesn't affect which commits a release counts, since those come from the [version record](#version-source-selection). The next changelog's compare link does use the new format, so tag the last release under the new name to keep that link working.
 
-### Behaviour in Different Modes
+### `Your tagTemplate contains a package-name variable but no package name is available`
 
-- **Sync mode**: one tag for the release, or one per package with `packageSpecificTags`. A single-package repo with `packageSpecificTags` gets `pkg@v1.2.3`.
-- **Async mode and groups**: one tag per released package. In a monorepo, set `packageSpecificTags` so packages don't share tag names.
-
-## Troubleshooting Template Configuration
-
-`releasekit-version` provides helpful warnings when template configurations don't match your project setup. Here are common issues and their solutions:
-
-### Template Contains ${packageName} but No Package Name Available
-
-If you see this warning, it means your template includes `${packageName}` but the tool cannot determine a package name for the current context.
-
-**Example Warning:**
-```
-Warning: Your tagTemplate contains ${packageName} but no package name is available.
-This will result in an empty package name in the tag (e.g., "@v1.0.0" instead of "my-package@v1.0.0").
-
-To fix this:
-• If using sync mode: Set "packageSpecificTags": true in your config to enable package names in tags
-• If you want global tags: Remove ${packageName} from your tagTemplate (e.g., use "${prefix}${version}")
-• If versioning packages on their own (async mode): Ensure your package.json has a valid "name" field
-```
-
-**Solutions:**
-
-1. **For Synced Mode with Package Names**: Enable package-specific tags
-   ```json
-   {
-     "sync": true,
-     "packageSpecificTags": true
-   }
-   ```
-
-2. **For Global Tags**: Remove `${packageName}` from your template
-   ```json
-   {
-     "tagTemplate": "${prefix}${version}",
-     "packageSpecificTags": false
-   }
-   ```
-
-3. **For Async Mode**: Ensure your `package.json` has a valid `name` field
-   ```json
-   {
-     "name": "my-package",
-     "version": "1.0.0"
-   }
-   ```
+One sync tag covers every package, so it has no package name to use. Set `"packageSpecificTags": true` to tag each package, or remove the variable from `tagTemplate`.
 
 ### Commit Message Templates
 
-The same principles apply to `commitMessage` templates. If your commit message template includes `${packageName}`, ensure that package names are available in your current mode:
-
-```json
-{
-  "commitMessage": "chore: release ${packageName}@${version}",
-  "packageSpecificTags": true
-}
-```
-
-For global commit messages, use templates without `${packageName}`:
-```json
-{
-  "commitMessage": "chore: release ${version}"
-}
-```
+`commitMessage` takes `${version}` and `${packageName}`; see [`version`](../../../docs/configuration.md#version). Keep the `chore: release ` prefix, which standing-PR mode uses to recognise release commits.
 
 ## Monorepo Versioning Modes
 
@@ -279,9 +101,9 @@ For global commit messages, use templates without `${packageName}`:
 
 This is the default.
 
--   **Behaviour:** The tool calculates **one** version bump based on the overall history. This single new version is applied to **all** packages within the repository (or just the root `package.json` if not a structured monorepo).
--   **Tag Behaviour:** One tag from `tagTemplate`, such as `v1.2.3`. With `packageSpecificTags`, one tag per package, such as `scope-pkg@v1.2.3`.
--   **Use Case:** Suitable for monorepos where all packages are tightly coupled and released together with the same version number. Also the effective mode for single-package repositories.
+-   **Behaviour:** The tool calculates one bump from the whole history and applies the version to every package.
+-   **Tags:** One tag from `tagTemplate`, such as `v1.2.3`. With `packageSpecificTags`, one per package, such as `scope-pkg@v1.2.3`.
+-   **Use case:** Packages that are tightly coupled and always release together.
 
 ### Groups (`sync: false` with `groups`)
 
@@ -289,25 +111,14 @@ Each declared group releases together, and every other package releases on its o
 
 ### Async Mode (`sync: false`)
 
-*(Note: This mode relies heavily on monorepo tooling and structure, like `pnpm workspaces` and correctly configured package dependencies.)*
+-   **Behaviour:** Each package gets its own bump from the commits that touch it, and a package with no releasable commits isn't released.
+-   **Tags:** One per released package. Set `packageSpecificTags` so packages don't share tag names. One release commit covers the batch.
+-   **Targeting:** `--target <names>` limits the run to matching packages, still respecting `skip`. `--include-prerequisites` adds their [internal dependencies that have unreleased changes](../../../docs/release-taxonomy.md).
+-   **Use case:** Packages that are versioned independently.
 
--   **Behaviour (Default - No `-t` flag):** Each package is versioned on its own, and a single-package repo runs in this mode too. The tool analyzes commits to determine which specific packages within the monorepo have changed since the last relevant commit/tag.
-    -   It calculates an appropriate version bump **independently for each changed package** based on the commits affecting that package.
-    -   Only the `package.json` files of the changed packages are updated.
-    -   A **single commit** is created grouping all the version bumps, using the commit message template, and each updated package gets its own tag.
--   **Use Case:** Suitable for monorepos where packages are versioned independently, but a single commit represents the batch of updates for traceability.
-
--   **Behaviour (Targeted - With `-t` flag):** When using the `-t, --target <targets>` flag:
-    -   Only the specified packages (respecting the `skip` list) are considered for versioning.
-    -   It calculates an appropriate version bump **independently for each targeted package** based on its commit history.
-    -   The `package.json` file of each successfully updated targeted package is modified.
-    -   Each successfully updated package gets its own tag (e.g. `scope-pkg@v1.2.3` with `packageSpecificTags`) immediately after its version is bumped.
-    -   Finally, a **single commit** is created including all the updated `package.json` files, using a summary commit message (e.g., `chore: release pkg-a, pkg-b v1.2.3 [skip ci]`).
--   **Use Case:** Releasing specific packages independently while still tagging each released package individually.
+`releasekit-version` writes the manifests and the version record and reports the commit message and tags. `releasekit-publish` and `releasekit release` make the commit and the tags.
 
 ## Prerelease Handling
-
-`releasekit-version` provides flexible handling for prerelease versions, allowing both creation of prereleases and promotion to stable releases.
 
 ### Creating Prereleases
 
@@ -324,27 +135,23 @@ You can also set a default prerelease identifier in your `releasekit.config.json
 
 ```json
 {
-  "prereleaseIdentifier": "beta"
+  "version": {
+    "prereleaseIdentifier": "beta"
+  }
 }
 ```
 
 ### Promoting Prereleases to Stable Releases
 
-When using standard bump types (`major`, `minor`, `patch`) with the `--bump` flag on a prerelease version, `releasekit-version` will automatically clean the prerelease identifier:
+A prerelease stays on its line until you graduate it. `--bump` moves it along the line:
 
-```bash
-# Starting from version 1.0.0-beta.1
-pnpm exec releasekit-version --bump major
-# or: npx releasekit-version --bump major
-# Result: 1.0.0-beta.1 -> 2.0.0 (not 2.0.0-beta.0)
-```
+| From | Command | Result |
+| --- | --- | --- |
+| `1.0.0-beta.1` | (from commits) | `1.0.0-beta.2` |
+| `1.0.0-beta.1` | `--bump major` | `2.0.0-beta.0` |
+| `1.0.0-beta.1` | `--stable` | `1.0.0` |
 
-This intuitive behaviour means you don't need to use an empty prerelease identifier (`--prerelease ""`) to promote a prerelease to a stable version. Simply specify the standard bump type and the tool will automatically produce a clean version number.
-
-This applies to all standard bump types:
-- `--bump major`: 1.0.0-beta.1 -> 2.0.0
-- `--bump minor`: 1.0.0-beta.1 -> 1.1.0 
-- `--bump patch`: 1.0.0-beta.1 -> 1.0.1
+`--stable` drops the prerelease part, whatever `--bump` says. Packages that are already stable are skipped unless you pass `--bump`.
 
 ### First Releases (no entry)
 

@@ -7,13 +7,12 @@ Semantic versioning based on Git history and conventional commits.
 
 ## Features
 
-- **Conventional commits** — automatic version bumps from commit history (`feat:` → minor, `fix:` → patch, `BREAKING CHANGE` → major)
+- **Conventional commits** — automatic version bumps from commit history (`feat:` → minor; `fix:`, `perf:` and `revert:` → patch; breaking → major, or minor before 1.0)
 - **Monorepo support** — lockstep (sync), grouped, or independent (async) versioning
-- **npm and Rust** — updates both `package.json` and `Cargo.toml` manifests
-- **Branch patterns** — determine bumps from branch names (e.g. `feature/*` → minor)
+- **npm, Rust and Dart** — updates `package.json`, `Cargo.toml` and `pubspec.yaml` manifests
 - **Package targeting** — version specific packages with `--target`
 - **Prerelease support** — create alpha, beta, or custom prerelease versions
-- **Dry-run mode** — preview changes without modifying files or creating tags
+- **Dry-run mode** — preview changes without modifying files
 - **JSON output** — structured results for piping to `@releasekit/notes` and CI scripts
 - **Package-specific tags** — configurable tag templates per package
 
@@ -104,19 +103,10 @@ Configure via `releasekit.config.json`:
 ```json
 {
   "version": {
-    "preset": "conventionalcommits",
-    "versionPrefix": "v",
-    "tagTemplate": "${prefix}${version}",
-    "commitMessage": "chore: release ${packageName} v${version}",
-    "sync": true,
+    "sync": false,
     "packages": ["@mycompany/*"],
-    "skip": ["docs", "e2e"],
-    "mainPackage": "primary-package",
-    "packageSpecificTags": false,
-    "cargo": {
-      "enabled": true,
-      "paths": ["crates/"]
-    }
+    "skip": ["@mycompany/docs"],
+    "packageSpecificTags": true
   }
 }
 ```
@@ -127,7 +117,7 @@ Every `version.*` key and its default is in the [configuration reference](../../
 
 A few things to keep in mind when running `releasekit-version` in a pipeline:
 
-- **Always pass `fetch-depth: 0`** on checkout — the tool reads git history to determine the version bump and will produce incorrect results on a shallow clone.
+- **Always pass `fetch-depth: 0`** on checkout — the tool reads git history to determine the version bump, and fails on a shallow clone.
 - **Use `--json` or `--output <file>`** for reliable downstream parsing. Text output format can change; the JSON envelope's `schemaVersion` changes only on a breaking change to its shape.
 - **`NO_COLOR=1`** disables ANSI colour codes in log output. Most CI environments set `CI=true` automatically, which the tool detects and adjusts for.
 
@@ -167,7 +157,7 @@ await engine.run();
 const output: VersionOutput = getJsonData();
 // output.updates   — packages that received a version bump
 // output.changelogs — per-package changelog entries
-// output.tags       — git tags that were (or would be) created
+// output.tags       — git tags for the publish step to create
 ```
 
 ### `VersionRunOptions`
@@ -176,10 +166,10 @@ All fields are optional. These are applied on top of the loaded config without m
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `bump` | `'major' \| 'minor' \| 'patch'` | Force a specific bump type |
+| `bump` | `ReleaseType` | Force a bump: `major`, `minor`, `patch`, `prerelease`, `premajor`, `preminor` or `prepatch` |
 | `prerelease` | `string \| boolean` | Create a prerelease; `true` uses the configured identifier, a string overrides it |
 | `stable` | `boolean` | Graduate prerelease packages to stable; skip already-stable ones (unless `bump` is also set) |
-| `dryRun` | `boolean` | Preview only — no files written, no git operations |
+| `dryRun` | `boolean` | Preview only — no files written |
 | `sync` | `boolean` | Version all packages together at the same version |
 | `targets` | `string[]` | Limit processing to these package name patterns |
 

@@ -33,33 +33,29 @@ release-notes/
 
 ## Root Changelog (aggregated)
 
-In `"root"` or `"both"` mode, the root changelog aggregates entries from all packages. Packages with a `@scope/` prefix include the package name in the version header:
+In `"root"` or `"both"` mode, the root changelog lists every released package's version. When a run releases more than one package, or any package is scoped, each header names its package:
 
 ```markdown
-## [@myorg/core@2.0.0] — 2026-03-15
+## [@myorg/core@2.0.0] - 2026-03-15
 
 ### Added
 
 - New streaming API
 
-## [utils@1.1.0] — 2026-03-15
+## [utils@1.1.0] - 2026-03-15
 
 ### Fixed
 
 - Memory leak in event handler
 ```
 
-Unscoped packages omit the name:
-
-```markdown
-## [2.0.0] — 2026-03-15
-```
+Otherwise the header is the version alone, such as `## [2.0.0] - 2026-03-15`.
 
 ---
 
 ## Per-Package Changelogs
 
-In `"packages"` or `"both"` mode, a separate changelog is written inside each package directory. The path is determined by the package's location in the workspace.
+In `"packages"` or `"both"` mode, a separate changelog is written inside each package directory. See [Monorepo Path Configuration](#monorepo-path-configuration) for how it's found.
 
 A scope label that just repeats the package's own name is dropped from that package's changelog. Under `@myorg/utils`, `fix(utils): …` gets no label, and `fix(cli,utils): …` is labelled `cli`. The package's unscoped name, its directory name and any scope that [`version.commitScopes`](../../../docs/configuration.md#version) maps to it all count as repeating it. Lead packages are the ones in `version.primaryPackages`. For the other packages in a lead package's group, the names of the whole group and of other lead packages are dropped too. The root changelog keeps every scope.
 
@@ -152,13 +148,17 @@ releasekit-notes --changelog-mode packages
 
 ## Monorepo Path Configuration
 
-Package locations are detected automatically from your workspace configuration (`pnpm-workspace.yaml`, `package.json` workspaces). To override root or packages directory paths, use the top-level `monorepo` config:
+Each per-package changelog goes in its package's own directory. ReleaseKit looks in one parent directory, taken from the first glob in `pnpm-workspace.yaml` or the `package.json` workspaces (`packages/*` gives `packages`), and finds each package there by the `name` in its `package.json` or by directory name.
+
+- A package anywhere else is skipped, with a `Could not find directory for package` message.
+- A repo with neither file gets no per-package changelogs. Use `"root"` mode there.
+
+To use another directory, set `monorepo.packagesPath`, relative to `rootPath` (the directory the command runs in by default):
 
 ```json
 {
   "monorepo": {
-    "rootPath": ".",
-    "packagesPath": "packages"
+    "packagesPath": "libs"
   },
   "notes": {
     "changelog": { "mode": "both" }
@@ -170,7 +170,7 @@ Package locations are detected automatically from your workspace configuration (
 
 ## LLM with Monorepo
 
-LLM tasks run per-package. Each package's entries are processed independently. With concurrency set, multiple packages can be processed in parallel:
+LLM tasks run for each package separately, up to `concurrency` packages at once (default: `5`):
 
 ```json
 {

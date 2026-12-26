@@ -7,18 +7,19 @@
 [![Version](https://img.shields.io/npm/v/@releasekit/publish?color=28a745&labelColor=1a1a1a)](https://www.npmjs.com/package/@releasekit/publish)
 [![Downloads](https://img.shields.io/npm/dw/@releasekit/publish?color=6f42c1&labelColor=1a1a1a)](https://www.npmjs.com/package/@releasekit/publish)
 
-**Publish packages to npm and crates.io with git tagging and GitHub releases.**
+**Publish packages to npm, crates.io and pub.dev with git tagging and GitHub releases.**
 
 ## Features
 
-- **npm publishing** with OIDC provenance support
+- **npm publishing** with OIDC trusted publishing and provenance
 - **crates.io publishing** for Rust packages
-- **Git tagging** with customizable tag templates
+- **pub.dev publishing** for Dart and Flutter packages
+- **Git tagging** for each release
 - **GitHub releases** with auto-generated notes
 - **Retry logic** for flaky registry operations
 - **Dry-run mode** for safe testing
 - **JSON output** for CI integration
-- **Post-publish verification** to confirm packages are available
+- **Post-publish verification** that warns if a package isn't available yet
 
 ## Installation
 
@@ -47,6 +48,9 @@ releasekit-version --json | releasekit-publish
 # Or use an input file
 releasekit-version --json > version-output.json
 releasekit-publish --input version-output.json
+
+# Preview both steps without changing anything
+releasekit-version --json --dry-run | releasekit-publish --dry-run
 ```
 
 ## Pipeline Stages
@@ -55,48 +59,28 @@ Publish prepares files, creates the commit and tags locally, then publishes. Wha
 
 Registries run npm, then crates.io, then pub.dev. The first registry failure stops the run. Already-published versions are skipped on a re-run. Do not delete a tag for a version that was published.
 
-### Auto-retry for transient registry errors
-
-Before failing the stage, the npm and cargo publish steps automatically retry **transient** registry errors — HTTP 5xx, timeouts (`ETIMEDOUT`), connection resets (`ECONNRESET`), DNS hiccups (`EAI_AGAIN`), and rate limits (`429`). Each package is retried up to **2 times** (3 attempts total) with exponential backoff. **Permanent** errors — authentication failures, missing scope/package, and validation errors — fail fast with no retries. The attempt count is recorded in the per-package publish result. Re-running a publish that partially landed is safe: the already-published pre-check (and the conflict detection on the publish error itself) resolves it as a skip rather than a duplicate publish, including on a retry attempt.
+Transient registry errors, such as a timeout or HTTP 5xx, are [retried](../../docs/troubleshooting.md#transient-registry-error-during-publish-auto-retried) up to twice per package, and [rate limits](../../docs/troubleshooting.md#publish-waits-on-a-rate-limit) are waited out. Permanent errors, such as a rejected token, fail at once.
 
 ## CLI Reference
 
 Flags are in the [CLI reference](../../docs/cli.md#releasekit-publish).
 
-## Integration with @releasekit/version
-
-### Pipe Directly
-
-```bash
-releasekit-version --json --dry-run | releasekit-publish --dry-run
-```
-
-### Use Output File
-
-```bash
-releasekit-version --json > version-output.json
-releasekit-publish --input version-output.json
-```
-
-### In CI (GitHub Actions)
+## In CI (GitHub Actions)
 
 ```yaml
-- name: Configure permissions (OIDC + git pushes)
-  # at job level:
-  # permissions:
-  #   id-token: write
-  #   contents: write
+permissions:
+  contents: write # commit, tags and GitHub releases
+  id-token: write # npm OIDC trusted publishing
 
-- name: Version
-  run: releasekit-version --json > version-output.json
-
-- name: Publish
-  run: releasekit-publish --input version-output.json
-  # For OIDC trusted publishing: no npm token needed (recommended).
-  # For token-based publishing: set NPM_TOKEN (or NODE_AUTH_TOKEN).
-  env:
-    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+steps:
+  # after checkout with fetch-depth: 0, and installing releasekit
+  - run: releasekit-version --json > version-output.json
+  - run: releasekit-publish --input version-output.json
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+`publish.npm.auth: "auto"` uses OIDC whenever the job has `id-token: write`, even if `NPM_TOKEN` is set; use `"token"` to force the token. Provenance is OIDC-only.
 
 ## Configuration
 
@@ -139,7 +123,7 @@ Configure via `releasekit.config.json`:
 }
 ```
 
-See [@releasekit/config](../config/README.md) for full configuration options.
+Every key is in the [configuration reference](../../docs/configuration.md#publish).
 
 ## Documentation
 
