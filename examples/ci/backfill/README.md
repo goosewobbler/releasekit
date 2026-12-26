@@ -32,7 +32,7 @@ CLI: `gh workflow run backfill.yml -f from=1.0.0 -f apply=true`.
 - Backfill fills empty release bodies and rewrites the ones it wrote before. It
   leaves every other body, including notes releasekit published, unless you
   tick `force`. Flags are in
-  [`releasekit backfill`](../../../docs/cli.md#releasekit-release-backfill).
+  [`releasekit backfill`](../../../docs/cli.md#releasekit-backfill).
 
 ## Correctness notes
 

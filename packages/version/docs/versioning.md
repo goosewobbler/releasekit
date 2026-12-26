@@ -365,7 +365,7 @@ So to publish a first stable release as exactly `X.Y.Z`, stage the manifest at `
 | Manifest floor | Prerelease release | Result |
 | --- | --- | --- |
 | `1.0.0-next.0` | `--bump prerelease` | `1.0.0-next.1` |
-| `0.0.1` | `--bump premajor --prerelease next` | `1.0.0-next.0` |
+| `0.0.1` | `--bump major --prerelease next` | `1.0.0-next.0` |
 
 After the first release its entry becomes the floor; subsequent prereleases increment normally (`next.1`, `next.2`, …) and `--stable` graduates the line when ready.
 

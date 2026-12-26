@@ -64,9 +64,10 @@ Optional footer(s)
 ```
 
 **Types:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`,
-`revert`
+`revert`, `e2e`
 
-**Scopes:** `version`, `notes`, `publish`, `release`, `config`, `core`, `ci`, `deps`, `root`
+**Scopes:** optional, and usually the package name: `version`, `notes`, `publish`, `release`, `config`, `core`,
+`forge`, `git`. Others in use include `ci`, `action`, `examples` and `deps`.
 
 **Examples:**
 ```
@@ -114,6 +115,11 @@ its threshold.
 - **the release CLI:** `pnpm test:action:preview` and `pnpm test:action:release`
 - **a CLI's behaviour or what a package ships:** `pnpm exec tsx scripts/test-packages.ts` and `pnpm exec tsx scripts/test-e2e.ts`
 
+### Generated files
+
+`releasekit.schema.json` and `docs/configuration.md` are generated from `packages/config/src/schema.ts`. After changing it,
+run `pnpm schema:gen && pnpm docs:config` and commit the result. CI fails if either is out of date.
+
 ## Pull Request Process
 
 1. Fork the repo and create a branch from `main`
@@ -127,7 +133,8 @@ Conventional Commits format.
 
 ## Release Process
 
-Releases are fully automated via GitHub Actions:
+ReleaseKit releases itself. Each merge to `main` updates the standing release PR on `release/next`, and merging that PR
+publishes the release:
 
 1. `@releasekit/version` calculates the next version from commit history and updates package files
 2. `@releasekit/notes` generates changelogs

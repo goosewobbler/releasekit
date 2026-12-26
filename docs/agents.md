@@ -1,6 +1,6 @@
 # Agents
 
-releasekit's agent surface is its CLI contract, not an MCP server — see [ADR-0002](./adr/0002-no-mcp-server-cli-is-the-agent-surface.md). Every orchestration command speaks the same [JSON envelope](./cli.md#json-output-contract), with structured error codes and a `changed` flag, so an agent can act on results without scraping prose.
+releasekit's agent surface is its CLI contract, not an MCP server — see [ADR-0002](./adr/0002-no-mcp-server-cli-is-the-agent-surface.md). `release`, `gate`, `standing-pr`, `version` and `publish` return the same [JSON envelope](./cli.md#json-output-contract), with structured error codes and a `changed` flag, so an agent can act on results without scraping prose.
 
 This page covers the rest: what an agent needs to know about a repo that uses releasekit, and where the safety boundary sits.
 
@@ -49,8 +49,8 @@ The property that matters most — nothing an agent does reaches a registry with
 
 In `direct` mode there is no standing PR: merging a feeder PR to `main` is what releases, so that merge is the approval.
 
-[`ci.standingPr.authorization`](./configuration.md#cistandingpr) doesn't restrain an agent acting through a GitHub App or bot account: every bot actor counts as authorized. Keep such agents off release labels, merge rights and ruleset bypass lists.
+[`ci.standingPr.authorization`](./configuration.md#cistandingprauthorization) backs up the ruleset. It reverts selection and release-label changes by anyone without the required permission, and `enforceMergeAuthor` refuses to publish a PR they merged. It doesn't restrain an agent acting through a GitHub App or bot account, because every bot counts as authorized: keep such agents off release labels, merge rights and ruleset bypass lists.
 
 **crates.io is the exception on credentials.** releasekit uses a long-lived `CARGO_REGISTRY_TOKEN` for crates.io until it supports trusted publishing ([#546](https://github.com/goosewobbler/releasekit/issues/546)), so scope that token to the release job's environment and rotate it.
 
-Two supporting checks: the manifest is checked at publish against the merged source, so it can't publish anything that isn't in the merged code ([details](./standing-pr-body.md#the-manifest)); and selection, channel, and release-control label changes are reverted when made by an unauthorized actor, if [`ci.standingPr.authorization`](./configuration.md#cistandingpr) is configured.
+The manifest is also checked at publish against the merged source, so it can't publish anything that isn't in the merged code ([details](./standing-pr-body.md#the-manifest)).

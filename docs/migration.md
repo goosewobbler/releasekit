@@ -15,7 +15,8 @@ remove the old tool.
 | Standing release PR you can review before publish | no | yes | yes |
 | LLM-enhanced release notes | no | no | yes |
 | Rust/Cargo support | no | no | yes |
-| Mixed npm + cargo monorepo | no | no | yes |
+| Dart/pub.dev support | no | no | yes |
+| Mixed npm, cargo and pub monorepo | no | no | yes |
 | Zero-install PR previews via GitHub Action | no | no | yes |
 
 ---
@@ -56,13 +57,13 @@ first-class monorepo model without installing additional packages.
 
 3. **Note the key differences from semantic-release:**
    - No plugin packages to install — all behaviour is configured in `releasekit.config.json`.
-   - npm provenance is on by default.
+   - npm provenance is on by default when publishing with OIDC.
    - OIDC is the default npm auth method in CI; no `NPM_TOKEN` secret is required when you
      use trusted publishing. See [CI setup](../packages/release/docs/ci-setup.md) for details.
    - The commit preset defaults to `conventionalcommits`. It sets how commits bump the version,
-     not how the changelog groups them. If you were using `angular` in
-     `@semantic-release/commit-analyzer`, `"version": { "preset": "angular" }` is the closest
-     match. Unlike semantic-release's angular preset, it treats a `type!:` header and a
+     not how the changelog groups them. semantic-release defaults to `angular`, so unless you set
+     `preset` there, `"version": { "preset": "angular" }` is the closest match. Unlike
+     semantic-release's angular preset, it treats a `type!:` header and a
      `BREAKING-CHANGE:` footer as breaking, and releases at least a patch for every commit,
      `chore:` and `docs:` included.
 
@@ -130,8 +131,8 @@ For a monorepo, change `changelog.mode` to `"packages"` and list your packages i
 | Ship one PR urgently without queueing | Add `release:immediate` to the feeder PR |
 | Retry a publish that failed partway | Add `release:retry` to the merged standing PR |
 | `.changeset/config.json` | `releasekit.config.json` |
-| `fixed` packages (move together) | `version.sync: true` |
-| `linked` packages | Not directly supported; use `version.sync` |
+| `fixed` packages (move together) | `version.sync: false` and a [`version.groups`](./configuration.md#versiongroups) entry with `sync: "fixed"`, or `version.sync: true` for every package |
+| `linked` packages | `version.sync: false` and a `version.groups` entry with `sync: "linked"` |
 | `ignore` packages | `version.skip` array |
 
 The main conceptual shift is that bump intent moves from committed markdown files to **the
@@ -176,33 +177,31 @@ Optional guardrails mirror changesets' workflow:
    }
    ```
 
-3. **Pick a release trigger** (in standing-pr mode, this only affects the
-   `release:immediate` bypass path — see step 6; the standing PR itself is always
-   commit-driven regardless of trigger).
-   - `"releaseTrigger": "commit"` — for the immediate-release path, every merged PR with
-     `release:immediate` ships using conventional commits to determine the bump.
-   - `"releaseTrigger": "label"` — for the immediate-release path, the merged PR must
-     also carry `bump:patch/minor/major` to specify the magnitude.
+   Commits set the bump, for the standing PR and for a feeder PR released on its own with
+   `release:immediate`. A `bump:*` label on either overrides it.
 
-4. **Add the standing-PR workflow.** Copy
+3. **Add the standing-PR workflow.** Copy
    [`examples/ci/standing-pr/standing-pr.yml`](../examples/ci/standing-pr/standing-pr.yml)
    into `.github/workflows/`. See
    [CI setup](../packages/release/docs/ci-setup.md#standing-release-pr) for required
    secrets and lifecycle details.
 
-5. **Enable Actions write access.** Go to your repository Settings > Actions > General and
+4. **Enable Actions write access.** Go to your repository Settings > Actions > General and
    enable "Allow GitHub Actions to create and approve pull requests". This is required for
    the bot to manage the release PR. It also lets workflow tokens approve pull requests: see
    [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals).
 
-6. **Remove changeset files.** Delete `.changeset/*.md` and `.changeset/config.json`.
+5. **Remove changeset files.** Delete `.changeset/*.md` and `.changeset/config.json`.
    Existing changelog text should be retained — see the stumbling blocks section below.
 
-7. **Dry-run the update.**
+6. **Preview the versions.**
 
    ```bash
    releasekit release --dry-run
    ```
+
+   This previews a direct release. The standing-PR update has no dry run: the workflow's first
+   run opens the PR, and nothing publishes until you merge it.
 
 ---
 
@@ -355,8 +354,11 @@ With `sync: false`:
   notes and GitHub release body end with a section for each group-mate and internal dependency that released since
   the primary's previous release. See
   [Monorepo Support](../packages/notes/docs/monorepo.md#bundled-release-notes).
-- Templates get `bundled` on each version, and a root changelog's document gets the run's project-wide entries as
-  `shared`. The bundled templates render both.
+- A package with a GitHub release of its own is linked there, with only its breaking changes repeated. To list its
+  changes in full, add it to `publish.githubRelease.skipPackages`, which also stops its own GitHub release.
+- Templates get `bundled` on each version, and a root changelog's document gets `shared`. The bundled templates render
+  both. A custom template that lists bundled packages must also render `releases`, which links the packages that have
+  releases of their own.
 - With the LLM `enhance` task on, bundled sections are rewritten too, which can add LLM calls.
 
 ### Standing PRs don't write release-notes files
@@ -367,9 +369,16 @@ separate notes commit.
 
 ### Standing PRs offer graduation
 
-The standing PR offers to graduate prereleases with nothing queued. If you copied the
+The standing PR offers to graduate every prerelease, with or without queued changes. `ci.standingPr.channelToggle` now
+adds only the toggle that ships a stable package as a prerelease. If you copied the
 [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) from an older version, check that it runs
 `standing-pr update --reconcile` after the standing-PR publish, or the rows won't appear right after a release.
+
+### Release drafts and mixed versions
+
+- Re-run `releasekit release --draft` for a draft opened before the upgrade, or `--from-draft` may refuse it.
+- Upgrade every job that runs ReleaseKit together. An older version can't publish a standing PR or draft
+  that a newer one wrote.
 
 ### The standing-PR workflow writes only on `main`
 

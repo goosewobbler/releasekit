@@ -155,6 +155,7 @@ See the [package docs](#documentation) for the full option reference.
 - [Architecture](./docs/architecture.md) — pipeline design, mental model, release strategies
 - [CI setup](./packages/release/docs/ci-setup.md) — how each CI setup works, including the standing PR
 - [CI examples](./examples) — the workflows, validated in CI
+- [Release taxonomy](./docs/release-taxonomy.md) — groups, prerequisites and selection in a monorepo
 - [Rust / Cargo](./docs/rust.md) — Rust crate versioning and crates.io publishing
 - [Dart / pub.dev](./docs/dart.md) — Dart/Flutter versioning and pub.dev publishing
 - [Migration](./docs/migration.md) — from semantic-release or changesets
@@ -167,6 +168,7 @@ See the [package docs](#documentation) for the full option reference.
 - [GitHub Action](./docs/action.md) — `goosewobbler/releasekit` action modes, inputs and outputs
 - [@releasekit/release](./packages/release/README.md) — unified pipeline, CI automation, programmatic API
 - [@releasekit/version](./packages/version/README.md) — versioning strategies, JSON output
+- [Versioning](./packages/version/docs/versioning.md) — versioning modes, tags, prereleases and first releases
 - [@releasekit/notes](./packages/notes/README.md) — changelog, release notes, LLM, templates
 - [@releasekit/publish](./packages/publish/README.md) — npm, crates.io, pub.dev, GitHub Releases
 

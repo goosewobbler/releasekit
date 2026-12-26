@@ -46,8 +46,8 @@ deployed to end-user systems.
 
 ## Supported Versions
 
-We currently support the latest minor version of each package. Security fixes
-are backported to the current major version line.
+Before 1.0, only the latest release is supported. Security fixes ship in a new
+release and aren't backported.
 
 ## Security Measures
 
@@ -55,7 +55,7 @@ We have the following security measures in place:
 
 - **Dependabot**: Automated dependency updates with weekly scans
 - **CodeQL**: Static analysis for JavaScript/TypeScript
-- **PR reviews**: All changes require review before merge
+- **Pull requests**: Changes go through a pull request and its CI checks
 - **Secrets**: No secrets are committed to the repository
 
 ## Disclosure Policy

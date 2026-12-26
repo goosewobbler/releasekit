@@ -15,12 +15,13 @@ A conceptual overview for contributors and users evaluating ReleaseKit.
 │  └─────────┘   └───────┘   └─────────────────┘  │
 │      ↓             ↓               ↓             │
 │  semver bump   changelog     git tag + npm       │
-│  + VersionOutput  + release   + GitHub release   │
-│                   notes       + crates.io        │
+│  + VersionOutput  + release   + crates.io        │
+│                   notes       + pub.dev          │
+│                               + GitHub release   │
 └─────────────────────────────────────────────────┘
 ```
 
-**version** reads each package's commits since its last release in `releasekit.versions.json`, applies conventional commit rules, and computes the next semver for each package. It writes updated `package.json`/`Cargo.toml` files and emits a `VersionOutput` JSON object.
+**version** reads each package's commits since its last release in `releasekit.versions.json`, applies conventional commit rules, and computes the next semver for each package. It writes updated `package.json`, `Cargo.toml` and `pubspec.yaml` files and emits a `VersionOutput` JSON object.
 
 **notes** consumes `VersionOutput` and renders the `CHANGELOG.md` plus per-release notes (the GitHub release body, or optional per-version files) via Liquid/Handlebars/EJS templates. An optional LLM pass inside this stage shapes the release notes; the changelog never goes through it.
 
@@ -129,14 +130,14 @@ Past "everything moves together," ReleaseKit separates three concerns: **explici
 
 ## LLM enhancement
 
-LLM processing is an optional pass inside the **notes** stage only. It never blocks publish on failure — if an LLM call errors, the pipeline logs a warning and continues with ungrouped output.
+LLM processing is an optional pass inside the **notes** stage only. A failed LLM step warns and never blocks publish, with one exception: a direct release fails before it writes anything if `llm.model` is missing ([ADR-0006](./adr/0006-check-llm-model-when-the-llm-runs.md)). See [Error handling and fallback](../packages/notes/docs/llm-release-notes.md#error-handling-and-fallback).
 
 Available tasks:
 
 | Task | What it does |
 |---|---|
 | `enhance` | Rewrites each entry description to be clearer |
-| `summarize` | Generates a one-paragraph release summary |
+| `summarize` | Generates a release summary of 2-3 sentences |
 | `categorize` | Groups entries into semantic categories (New, Changed, Fixed, Developer); breaking entries lead under Breaking |
 | `releaseNotes` | Generates full prose release notes for the GitHub Release body |
 
@@ -146,12 +147,12 @@ Supported providers: OpenAI, Anthropic, Ollama (local), and any OpenAI-compatibl
 
 ## Mixed monorepos
 
-npm and Rust packages can coexist in a single repo under a single config. The version, notes, and publish stages are all package-manager aware:
+npm, Rust and Dart packages can coexist in a single repo under a single config. The version, notes, and publish stages are all package-manager aware:
 
-- Crates are discovered from their `Cargo.toml` files. `version.cargo.paths` points each package at a `Cargo.toml` elsewhere, relative to the package.
-- `publish.npm.enabled` and `publish.cargo.enabled` both default to `true`; set either to `false` to version and tag without publishing ([ADR-0004](./adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md)).
+- Crates are discovered from their `Cargo.toml` files and Dart packages from their `pubspec.yaml`. `version.cargo.paths` and `version.pub.paths` point each package at a manifest elsewhere, relative to the package.
+- `publish.npm.enabled`, `publish.cargo.enabled` and `publish.pub.enabled` all default to `true`; set one to `false` to version and tag without publishing ([ADR-0004](./adr/0004-ecosystem-enablement-detection-enables-config-opts-out.md)).
 
-Each Rust crate appears as a named entry in `VersionOutput.updates` alongside npm packages. Within a publish step the registries run in order: npm, then crates.io, then pub.dev.
+Each crate and Dart package appears as a named entry in `VersionOutput.updates` alongside npm packages. Within a publish step the registries run in order: npm, then crates.io, then pub.dev.
 
 ---
 
@@ -192,7 +193,7 @@ Given `releasekit.versions.json`, the commits since each package's last release,
 3. Renders changelogs and optional release notes from `VersionOutput`, optionally passing the release notes through an LLM.
 4. Publishes, then pushes and creates GitHub Releases, in the order in [Publish order and partial failure](#publish-order-and-partial-failure). Tags are created locally before publishing and pushed only after a clean publish (once, at the end, in batch mode; after each package in per-package mode).
 
-If the head commit message matches a skip pattern (default: `chore: release `), ReleaseKit exits early so that its own release commits do not trigger an infinite loop. If there are no releasable commits since the last release, it exits with code 0 and skips all remaining steps.
+If there are no releasable commits since the last release, or the head commit's subject matches [`release.ci.skipPatterns`](./configuration.md#releaseci), ReleaseKit exits with code 0 and skips the remaining steps.
 
 ---
 
