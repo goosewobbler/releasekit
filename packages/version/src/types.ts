@@ -97,6 +97,8 @@ export interface Config extends VersionConfigBase {
   sharedChangelogFloor?: 'union' | 'sinceLastRelease';
   /** Packages users install. Each one's notes bundle its group-mates' and dependencies' releases. */
   primaryPackages?: string[];
+  /** Commit scopes that name a package by something other than its own or its directory's name. */
+  commitScopes?: Record<string, string>;
   mainPackage?: string;
   skip?: string[];
   /** Include npm packages marked `"private": true` in the release flow. */
@@ -145,6 +147,7 @@ export function toVersionConfig(config: VersionConfig = VersionConfigSchema.pars
     sharedPackages: config.sharedPackages,
     sharedChangelogFloor: config.sharedChangelogFloor,
     primaryPackages: config.primaryPackages,
+    commitScopes: config.commitScopes,
     mainPackage: config.mainPackage,
     skip: config.skip,
     includePrivate: config.includePrivate,

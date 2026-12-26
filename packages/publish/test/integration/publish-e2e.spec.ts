@@ -301,6 +301,89 @@ describe('Publish pipeline e2e (non-dry-run guards)', () => {
     });
   });
 
+  it("should treat setup-node's placeholder NODE_AUTH_TOKEN as no credentials and point at id-token: write", async () => {
+    delete process.env.NPM_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    process.env.NODE_AUTH_TOKEN = 'XXXXX-XXXXX-XXXXX-XXXXX';
+
+    const dir = mkTemp('npm-placeholder');
+    writeNpmPackage(dir, 'releasekit-e2e-placeholder', '1.0.0');
+    process.chdir(dir);
+
+    const config = makeConfig((c) => {
+      c.npm.auth = 'auto';
+    });
+    const input = {
+      dryRun: false,
+      updates: [{ packageName: 'releasekit-e2e-placeholder', newVersion: '1.0.0', filePath: 'package.json' }],
+      changelogs: [],
+      tags: [],
+    };
+    const options = makeCliOptions({ skipGit: true, skipGithubRelease: true, skipVerification: true });
+
+    await expect(runPipeline(input, config, options)).rejects.toMatchObject({
+      failedStage: 'npm-publish',
+      message: expect.stringMatching(/No NPM authentication method detected.*`id-token: write`/),
+    });
+  });
+
+  it('should not demand npm credentials when no update is a public npm package', async () => {
+    delete process.env.NPM_TOKEN;
+    delete process.env.NODE_AUTH_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+
+    const dir = mkTemp('npm-nothing-public');
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0', private: true }));
+    process.chdir(dir);
+
+    const config = makeConfig((c) => {
+      c.npm.auth = 'auto';
+    });
+    const input = {
+      dryRun: false,
+      updates: [
+        { packageName: 'crate', newVersion: '1.0.0', filePath: 'Cargo.toml' },
+        { packageName: 'app', newVersion: '1.0.0', filePath: 'package.json' },
+      ],
+      changelogs: [],
+      tags: [],
+    };
+    const options = makeCliOptions({ skipGit: true, skipGithubRelease: true, skipVerification: true });
+
+    const output = await runPipeline(input, config, options);
+
+    expect(output.npm.map((r) => r.reason)).toEqual(['Not an npm package', 'Package is private']);
+  });
+
+  it('should demand npm credentials before publishing anything when a later package needs them', async () => {
+    delete process.env.NPM_TOKEN;
+    delete process.env.NODE_AUTH_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+
+    const dir = mkTemp('npm-later-package');
+    writeNpmPackage(dir, 'releasekit-e2e-later', '1.0.0');
+    process.chdir(dir);
+
+    const config = makeConfig((c) => {
+      c.npm.auth = 'auto';
+    });
+    const input = {
+      dryRun: false,
+      updates: [
+        { packageName: 'crate', newVersion: '1.0.0', filePath: 'Cargo.toml', tag: 'crate@v1.0.0' },
+        { packageName: 'releasekit-e2e-later', newVersion: '1.0.0', filePath: 'package.json', tag: 'later@v1.0.0' },
+      ],
+      changelogs: [],
+      tags: [],
+    };
+    const options = makeCliOptions({ skipGit: true, skipGithubRelease: true, skipVerification: true });
+
+    await expect(runPipeline(input, config, options)).rejects.toMatchObject({
+      failedStage: 'npm-publish',
+      partialOutput: { npm: [] },
+    });
+  });
+
   it('should demand a cargo token only when crates are actually present (the inverse)', async () => {
     delete process.env.CARGO_REGISTRY_TOKEN;
 

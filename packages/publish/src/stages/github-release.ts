@@ -1,4 +1,10 @@
-import type { ChangelogRefsMode, VersionOutput, VersionPackageChangelog, VersionPackageUpdate } from '@releasekit/core';
+import type {
+  ChangelogRefsMode,
+  PackageReleaseSettings,
+  VersionOutput,
+  VersionPackageChangelog,
+  VersionPackageUpdate,
+} from '@releasekit/core';
 import {
   assertNotOption,
   debug,
@@ -9,8 +15,10 @@ import {
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
+  repoUrlFallback,
   resolvePackageNotes,
   sanitizePackageName,
+  startsWithPackageName,
   startsWithVersion,
   success,
   unscopedPackageName,
@@ -31,6 +39,7 @@ interface ReleaseTag {
   input: VersionOutput;
   /** Whether tagTemplate uses `${unscopedPackageName}`. */
   unscopedNames: boolean;
+  githubRelease: PackageReleaseSettings;
 }
 
 function resolveNotes(
@@ -130,12 +139,6 @@ function resolveTagPackage(tag: string, packageNames: string[], unscopedNames: b
   return best?.resolution ?? null;
 }
 
-function startsWithPackageName(tag: string, packageName: string): boolean {
-  return [packageName, sanitizePackageName(packageName), unscopedPackageName(packageName)].some(
-    (name) => tag.startsWith(name) && /^[^a-z0-9]/i.test(tag.slice(name.length)),
-  );
-}
-
 /** Titles use the unsanitized package name, e.g. "releasekit-version-v0.4.1" → "@releasekit/version: v0.4.1". */
 function getTitleFromTag(
   tag: string,
@@ -212,19 +215,15 @@ function withoutPlaceholders(changelogs: VersionPackageChangelog[]): VersionPack
   }));
 }
 
-/** Without a repo URL, refs render as escaped plain text instead of links. */
-function repoUrlFallback(input: VersionOutput): string | null {
-  const repository = process.env.GITHUB_REPOSITORY;
-  const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
-  return input.changelogs.find((c) => c.repoUrl)?.repoUrl ?? (repository ? `${server}/${repository}` : null);
-}
-
 function formatChangelogForTag(
   release: ReleaseTag,
   refs: ChangelogRefsMode,
   changelogs: VersionPackageChangelog[] = release.input.changelogs,
 ): string | undefined {
-  const resolved = changelogs.map((changelog) => ({ changelog, ...resolvePackageNotes(release.input, changelog) }));
+  const resolved = changelogs.map((changelog) => ({
+    changelog,
+    ...resolvePackageNotes(release.input, changelog, release.githubRelease),
+  }));
   const hasNotes = ({ changelog, projectWide, bundled }: (typeof resolved)[number]) =>
     changelog.entries.length > 0 || projectWide.length > 0 || bundled.length > 0;
   // A package with only a placeholder of its own still gets a body from its project-wide or bundled sections.
@@ -239,7 +238,7 @@ function formatChangelogForTag(
   }
   const { changelog, projectWide, bundled } = target;
 
-  const repoUrl = changelog.repoUrl ?? repoUrlFallback(release.input);
+  const repoUrl = changelog.repoUrl ?? repoUrlFallback(release.input.changelogs);
   const blocks = renderChangelogSections(changelog.entries, 3, refs, repoUrl);
   if (projectWide.length > 0) {
     blocks.push(renderChangelogBlock(PROJECT_WIDE_HEADING, 3, projectWide, refs, repoUrl));
@@ -357,6 +356,7 @@ export async function runGithubReleaseStage(ctx: PipelineContext): Promise<void>
         shared: owners.length > 1 || (owners.length === 0 && syncTag),
         input: ctx.input,
         unscopedNames,
+        githubRelease: config.githubRelease,
       },
       releaseNotesEnabled,
       changelogFallback,

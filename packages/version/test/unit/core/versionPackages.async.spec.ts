@@ -440,7 +440,7 @@ describe('versionPackages (async)', () => {
     });
 
     it('should emit repo-level entries as sharedEntries, not in individual package changelogs', async () => {
-      const repoLevelEntry = { type: 'chore', description: 'Update CI workflow' };
+      const repoLevelEntry = { id: 'aaaaaaaaaaaa', type: 'chore', description: 'Update CI workflow' };
       const pkgAEntry = { type: 'added', description: 'New feature in pkg-a' };
       vi.mocked(commitParser.readCommitRange).mockImplementation(async (dir) =>
         rangeOf(dir.includes('package-a') ? [pkgAEntry] : []),
@@ -456,8 +456,8 @@ describe('versionPackages (async)', () => {
     });
 
     it('should keep a breaking repo-level entry apart from a non-breaking one with the same subject', async () => {
-      const plain = { type: 'fixed', description: 'Reject the old preset' };
-      const breaking = { ...plain, breaking: true };
+      const plain = { id: 'aaaaaaaaaaaa', type: 'fixed', description: 'Reject the old preset' };
+      const breaking = { ...plain, id: 'bbbbbbbbbbbb', breaking: true };
       vi.mocked(commitParser.extractRepoLevelChangelogEntries).mockResolvedValue([plain, breaking]);
 
       await run();

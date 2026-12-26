@@ -31,6 +31,79 @@ function pushBooleanFlag(args, flag, value, defaultValue = false) {
   }
 }
 
+/**
+ * - `pushes`: `'with-apply'` means only when the `apply` input is set. action.yml's "Resolve push access" step repeats
+ *   this, as it runs before Node is set up.
+ * - `resultFile`: the CLI writes its result to `--output`, because stdout also carries log noise.
+ */
+export const MODES = {
+  release: {
+    buildArgs: buildReleaseArgs,
+    supportsDryRun: true,
+    pushes: true,
+    resultFile: true,
+    writeOutputs: writeReleaseOutputs,
+    buildSummary: (input, result, success) =>
+      buildReleaseSummary(
+        input,
+        normalizeBoolean(input.json) ? parseReleaseOutput(result, normalizeBoolean(input.verbose)) : undefined,
+        success,
+      ),
+  },
+  preview: {
+    buildArgs: buildPreviewArgs,
+    supportsDryRun: true,
+    pushes: false,
+    writeOutputs: writePreviewOutputs,
+  },
+  gate: {
+    buildArgs: buildGateArgs,
+    supportsDryRun: false,
+    pushes: false,
+    resultFile: true,
+    writeOutputs: (input, result) => writeGateOutputs(result, normalizeBoolean(input.verbose)),
+    outputsOnFailure: true,
+    buildSummary: (input, result, success) =>
+      buildGateSummary(input, parseReleaseOutput(result, normalizeBoolean(input.verbose)), success),
+  },
+  'standing-pr-update': {
+    buildArgs: buildStandingPRUpdateArgs,
+    supportsDryRun: false,
+    pushes: true,
+    resultFile: true,
+    writeOutputs: (input, result) => writeStandingPROutputs(result, normalizeBoolean(input.verbose)),
+    outputsOnFailure: true,
+  },
+  'standing-pr-publish': {
+    buildArgs: buildStandingPRPublishArgs,
+    supportsDryRun: false,
+    pushes: true,
+    resultFile: true,
+    writeOutputs: (input, result) => writeStandingPROutputs(result, normalizeBoolean(input.verbose)),
+    outputsOnFailure: true,
+  },
+  backfill: {
+    buildArgs: buildBackfillArgs,
+    supportsDryRun: true,
+    pushes: 'with-apply',
+  },
+  'refresh-after-release': {
+    buildArgs: buildRefreshAfterReleaseArgs,
+    supportsDryRun: false,
+    pushes: true,
+  },
+};
+
+function resolveMode({ mode, dryRun }) {
+  if (!Object.hasOwn(MODES, mode)) {
+    throw new Error(`Invalid mode: ${mode}. Must be one of: ${Object.keys(MODES).join(', ')}`);
+  }
+  if (normalizeBoolean(dryRun) && !MODES[mode].supportsDryRun) {
+    throw new Error(`dry-run is not supported for mode "${mode}"`);
+  }
+  return MODES[mode];
+}
+
 export function buildReleaseArgs(input) {
   const args = ['release'];
 
@@ -221,17 +294,6 @@ function setFailure(errorMessage) {
   process.exit(1);
 }
 
-function assertDryRunSupported(mode, dryRun) {
-  if (!normalizeBoolean(dryRun)) {
-    return;
-  }
-  // An allowlist, so a new mode fails on dry-run until it supports it.
-  const dryRunModes = new Set(['release', 'preview', 'backfill']);
-  if (!dryRunModes.has(mode)) {
-    throw new Error(`dry-run is not supported for mode "${mode}"`);
-  }
-}
-
 export function parseInputs(env = process.env) {
   const input = {
     mode: normalizeString(env.INPUT_MODE) ?? 'preview',
@@ -277,60 +339,24 @@ export function parseInputs(env = process.env) {
     backfillApply: env.INPUT_APPLY,
   };
 
-  const validModes = [
-    'release',
-    'preview',
-    'gate',
-    'standing-pr-update',
-    'standing-pr-publish',
-    'backfill',
-    'refresh-after-release',
-  ];
-  if (!validModes.includes(input.mode)) {
-    throw new Error(`Invalid mode: ${input.mode}. Must be one of: ${validModes.join(', ')}`);
-  }
-
-  assertDryRunSupported(input.mode, input.dryRun);
+  resolveMode(input);
 
   return input;
 }
 
 export async function runAction(input, options = {}) {
-  const mode = input.mode;
-  const validModes = [
-    'release',
-    'preview',
-    'gate',
-    'standing-pr-update',
-    'standing-pr-publish',
-    'backfill',
-    'refresh-after-release',
-  ];
-  if (!validModes.includes(mode)) {
-    throw new Error(`Invalid mode: ${mode}. Expected one of: ${validModes.join(', ')}.`);
-  }
+  const { mode } = input;
+  const { buildArgs, resultFile } = resolveMode(input);
 
   const cliPath =
     options.cliPath ??
     path.resolve(fileURLToPath(import.meta.url), '..', '..', 'packages', 'release', 'dist', 'cli.js');
 
-  const argBuilders = {
-    release: buildReleaseArgs,
-    gate: buildGateArgs,
-    'standing-pr-update': buildStandingPRUpdateArgs,
-    'standing-pr-publish': buildStandingPRPublishArgs,
-    backfill: buildBackfillArgs,
-    preview: buildPreviewArgs,
-    'refresh-after-release': buildRefreshAfterReleaseArgs,
-  };
-  const args = argBuilders[mode](input);
+  const args = buildArgs(input);
 
-  // Read the structured result from a temp file (--output) rather than stdout, which subprocess/log
-  // noise can corrupt.
-  const OUTPUT_MODES = new Set(['release', 'gate', 'standing-pr-update', 'standing-pr-publish']);
   let outputFile;
   let outputDir;
-  if (OUTPUT_MODES.has(mode)) {
+  if (resultFile) {
     outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'releasekit-action-'));
     outputFile = path.join(outputDir, 'result.json');
     args.push('--output', outputFile);
@@ -659,44 +685,21 @@ async function main() {
   const input = parseInputs();
   const result = await runAction(input);
   const success = result.status === 0;
-  const verbose = normalizeBoolean(input.verbose);
+  const { writeOutputs, outputsOnFailure, buildSummary } = MODES[result.mode];
 
   const structured = result.outputJson || (result.stdout ?? '');
 
-  const parsed = normalizeBoolean(input.json) ? parseReleaseOutput(structured, verbose) : undefined;
-
   // Write summary BEFORE setFailure (which calls process.exit)
-  if (normalizeBoolean(input.summary, true)) {
-    if (result.mode === 'release') {
-      writeSummary(buildReleaseSummary(input, parsed, success));
-    } else if (result.mode === 'gate') {
-      const gateParsed = parseReleaseOutput(structured, verbose);
-      writeSummary(buildGateSummary(input, gateParsed, success));
-    }
+  if (buildSummary && normalizeBoolean(input.summary, true)) {
+    writeSummary(buildSummary(input, structured, success));
   }
 
+  writeCoreOutputs(result.mode, success);
+  if (success || outputsOnFailure) {
+    writeOutputs?.(input, structured);
+  }
   if (!success) {
-    writeCoreOutputs(result.mode, false);
-    if (result.mode === 'gate') {
-      writeGateOutputs(structured, verbose);
-    } else if (result.mode === 'standing-pr-update' || result.mode === 'standing-pr-publish') {
-      writeStandingPROutputs(structured, verbose);
-    }
     setFailure(`ReleaseKit ${result.mode} failed with exit code ${result.status ?? 1}`);
-  }
-
-  writeCoreOutputs(result.mode, true);
-
-  if (result.mode === 'release') {
-    writeReleaseOutputs(input, structured);
-  } else if (result.mode === 'gate') {
-    writeGateOutputs(structured, verbose);
-  } else if (result.mode === 'standing-pr-update' || result.mode === 'standing-pr-publish') {
-    writeStandingPROutputs(structured, verbose);
-  } else if (result.mode === 'backfill' || result.mode === 'refresh-after-release') {
-    // Core success/mode outputs only.
-  } else {
-    writePreviewOutputs(input, result.stdout ?? '');
   }
 }
 

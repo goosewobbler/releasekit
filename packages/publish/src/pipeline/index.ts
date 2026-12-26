@@ -140,6 +140,7 @@ export async function runPipeline(
     cwd,
     releaseNotes: options.releaseNotes,
     additionalFiles: mergeFiles(options.additionalFiles, input.additionalFiles),
+    rateLimitBudget: { remaining: config.maxRateLimitWait },
     repo: createReleaseRepo({ gitConfig: config.git, cwd, dryRun: options.dryRun }),
     output: {
       dryRun: options.dryRun,
@@ -185,6 +186,7 @@ export async function runPipeline(
           const singleCtx: PipelineContext = {
             ...ctx,
             input: { ...ctx.input, updates: [update] },
+            releaseUpdates: ctx.input.updates,
             output: {
               dryRun: ctx.output.dryRun,
               git: ctx.output.git, // shared so pushPackageTag's push state reaches ctx.output.git

@@ -81,3 +81,7 @@ export async function listPackageTags(
 export function inHistory(ref: string, cwd?: string, git: Git = createGitCli()): Promise<boolean> {
   return git.isAncestor(ref, 'HEAD', cwd);
 }
+
+export function originUrl(cwd: string, git: Git = createGitCli()): Promise<string | null> {
+  return git.remoteUrl('origin', cwd);
+}

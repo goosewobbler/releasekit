@@ -148,6 +148,24 @@ Each category object:
 | `description` | yes | Hint sent to the LLM to guide grouping |
 | `scopes` | no | Scope values that always map to this category |
 
+### Combining dependency updates
+
+A release can collect many small dependency updates. Within each category, these are merged into one entry by default, so six `Updated …` lines become one:
+
+```markdown
+- **Dependencies**: Updated Electron, Biome, ESLint and Vitest (PRs [#982](…), [#1059](…), [#1187](…))
+```
+
+An entry counts as a dependency update when its commit type is `chore`, `build` or `ci`, and either its scope is `deps`, `dependencies`, `dependency` or `deps-dev` or its PR comes from the `dependabot` or `renovate` account. A `fix` counts only when it comes from one of those accounts, so a person's `fix(deps)` security patch stays on its own line, and so does an update that Renovate marks `[SECURITY]`. Dependabot doesn't mark its security updates, so those are merged. An entry the model gave a lead-in stays separate too. The PR check needs [`llm.context.pullRequests`](#pr-body-context-contextpullrequests) and a conventional commit subject.
+
+The merged entry takes the first one's place, is labelled with a scope only if all the updates share it, and keeps every entry's PR, closed issues and contributor thanks, but not a `#123` mentioned in its text. Each merge makes one more LLM call, which follows `style`. If it fails, the category's updates stay on their own lines. Breaking entries, bundled sections and changelogs aren't merged. It works on the categories the `categorize` task produces, so it does nothing with `enhance` alone, and a custom template that loops over `entries` instead of `sections` still lists every update.
+
+Set `combineDependencies` to `false` to keep every update on its own line:
+
+```json
+{ "notes": { "releaseNotes": { "llm": { "combineDependencies": false } } } }
+```
+
 ### Category order
 
 Control the render order with `categoryOrder`. Categories not in the list appear after the listed ones. The `Breaking` category always pins first even if omitted.

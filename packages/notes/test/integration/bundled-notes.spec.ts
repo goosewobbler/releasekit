@@ -29,7 +29,13 @@ vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
       cache: Map<number, unknown>,
     ) => {
       for (const number of numbers) {
-        cache.set(number, { number, title: `PR ${number}`, body: `body of PR ${number}` });
+        cache.set(number, {
+          number,
+          title: `PR ${number}`,
+          body: `body of PR ${number}`,
+          author: { login: 'ext', type: 'User' },
+          authorAssociation: 'CONTRIBUTOR',
+        });
       }
     },
   };
@@ -117,6 +123,7 @@ const llm = (tasks: Record<string, boolean>) => ({
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -130,6 +137,25 @@ async function render(config: Config) {
 }
 
 describe('Bundled release notes', () => {
+  it("should link a package's own release through the current repository when no manifest names one", async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', 'o/r');
+    vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com');
+    const output = JSON.parse(versionOutput);
+    output.changelogs[1].tag = 'plugin@v1.1.0';
+    const config = {
+      releaseNotes: {},
+      changelog: false as const,
+      githubRelease: { perPackage: true, skipPackages: [] },
+    };
+
+    const { releaseNotes } = await processInput(JSON.stringify(output), config, false);
+
+    expect(releaseNotes?.app).toContain(
+      '### plugin 1.1.0\n\nRelease notes: [1.1.0](https://github.com/o/r/releases/tag/plugin%40v1.1.0)',
+    );
+    expect(releaseNotes?.app).not.toContain('fix plugin');
+  });
+
   it("should follow the primary's own notes in the release body and notes file, but not the changelog", async () => {
     const out = await render({
       changelog: { mode: 'root', file: path.join(tmpDir, 'CHANGELOG.md') },
@@ -155,7 +181,7 @@ describe('Bundled release notes', () => {
 
   it('should keep mixed-scope bundled changes without repeating covered shared-only entries', async () => {
     const output = JSON.parse(versionOutput);
-    const covered = { type: 'fix', description: 'fix shared core', sharedPackage: true };
+    const covered = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'fix shared core', sharedPackage: true };
     output.sharedEntries = [covered];
     output.changelogs[0].sharedPackageEntries = [covered];
     output.changelogs[0].bundled = [{ packageName: 'lib', versions: ['1.0.1'] }];
@@ -316,6 +342,23 @@ describe('Bundled release notes', () => {
     );
 
     expect(enhancePrompts.find((p) => p.includes('fix lib once'))).toContain('body of PR 7');
+  });
+
+  it('should keep the enhanced wording of a credited bundled entry', async () => {
+    const output = JSON.parse(versionOutput);
+    output.changelogs[0].repoUrl = 'https://github.com/o/r';
+    output.bundledReleases[0].entries[0].prNumber = '#7';
+    output.changelogs[1].entries[0].prNumber = '#8';
+
+    const result = await processInput(
+      JSON.stringify(output),
+      { changelog: false, releaseNotes: { contributors: {}, llm: llm({ enhance: true }) } },
+      false,
+    );
+
+    expect(result.releaseNotes?.app).toContain('- Enhanced fix lib once, thank you @ext (PR [#7]');
+    expect(result.releaseNotes?.app).toContain('- Enhanced fix plugin, thank you @ext (PR [#8]');
+    expect(result.releaseNotes?.app).toContain('- Enhanced add lib option\n');
   });
 
   it("should keep a bundled package's own entries when enhancing fails", async () => {

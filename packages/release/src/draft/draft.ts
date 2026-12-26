@@ -8,7 +8,12 @@ import { forgeFor } from '../github.js';
 import { authorizePublish, DRAFT_LABEL, DRAFT_MANIFEST_MARKER } from '../publish-authorization.js';
 import { runRelease } from '../release.js';
 import { extractNotesRegions, renderedRegionText, renderNotesRegion } from '../standing-pr/notes-region.js';
-import { parseManifest, type StandingPRManifest, serializeManifest } from '../standing-pr/standing-pr.js';
+import {
+  assertManifestFits,
+  parseManifest,
+  type StandingPRManifest,
+  serializeManifest,
+} from '../standing-pr/standing-pr.js';
 import { findTrustedComment, type TrustedCommentLookup } from '../trusted-comment.js';
 import type { ReleaseOptions, ReleaseOutput } from '../types.js';
 import { publishableUpdates, syncVersionDisplay } from '../version-display.js';
@@ -106,6 +111,7 @@ export async function runReleaseDraft(options: ReleaseOptions): Promise<ReleaseO
     createdAt: nowIso(),
     baseSha: await createGitCli().headSha(options.projectDir),
   };
+  assertManifestFits(manifest);
   const body = renderDraftBody(versionOutput, releaseNotes ?? {});
   const manifestComment = serializeManifest(manifest, DRAFT_MANIFEST_MARKER);
   let issueNumber: number;

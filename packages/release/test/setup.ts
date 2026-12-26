@@ -1,4 +1,7 @@
-import { afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach } from 'vitest';
 
 // A workflow's variables make commands act as in GitHub Actions, so a test that passes locally would fail in CI.
 for (const key of Object.keys(process.env)) {
@@ -7,6 +10,8 @@ for (const key of Object.keys(process.env)) {
   }
 }
 
-// Commands chdir into --project-dir, often a temp folder the test then deletes.
-const cwd = process.cwd();
+// A test that times out keeps running, so from the package folder it could overwrite the repo's own files.
+const cwd = mkdtempSync(join(tmpdir(), 'rk-release-cwd-'));
+process.chdir(cwd);
 afterEach(() => process.chdir(cwd));
+afterAll(() => rmSync(cwd, { recursive: true, force: true }));

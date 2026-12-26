@@ -81,6 +81,10 @@ jobs:
               - 'packages/git/**'
             integration:
               - 'test/integration/**'
+              - 'action.yml'
+              - 'scripts/run-action.*'
+              - 'scripts/test-harness/**'
+              - 'scripts/test-packages.ts'
               - 'scripts/examples-smoke/**'
               - 'examples/**/*.yml'
               - 'examples/**/releasekit.config.json'

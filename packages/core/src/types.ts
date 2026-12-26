@@ -12,6 +12,16 @@ export interface VersionChangelogEntry {
    */
   prNumber?: string;
   scope?: string;
+  /**
+   * `scope` without the names that repeat the package's own heading, so possibly empty. Set only when it differs, and
+   * absent in older manifests.
+   */
+  packageScope?: string;
+  /**
+   * The only primaries whose notes bundle the entry: those its commit's scope names, and the package's own. Absent when
+   * the scope limits nothing, and in older manifests.
+   */
+  primaries?: string[];
   originalType?: string;
   breaking?: boolean;
   /**
@@ -51,6 +61,8 @@ export interface VersionBundledPackage {
 export interface VersionBundledRelease {
   packageName: string;
   version: string;
+  /** Absent when the release has no tag here, and in older manifests. */
+  tag?: string;
   entries: VersionChangelogEntry[];
 }
 

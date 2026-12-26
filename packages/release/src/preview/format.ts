@@ -7,6 +7,7 @@ import {
 import { ATTRIBUTION_FOOTER } from '../attribution.js';
 import { formatDuration } from '../duration.js';
 import { MARKER } from '../github.js';
+import { hasLabelConflict, type LabelIntent, needsLabelChange } from '../label-intent.js';
 import { changelogSectionLines, wrapDetails } from '../standing-pr/changelog-region.js';
 import type { StandingPRSnapshot } from '../standing-pr/standing-pr.js';
 import type { ReleaseOutput } from '../types.js';
@@ -15,37 +16,13 @@ import type { MergedRow } from './merge.js';
 
 export type ReleaseStrategy = 'manual' | 'direct' | 'standing-pr';
 
-export interface LabelContext {
-  trigger: 'commit' | 'label';
-  skip: boolean;
-  bumpLabel?: string;
-  noBumpLabel: boolean;
-  bumpConflict?: boolean;
-  prereleaseConflict?: boolean;
-  prerelease?: boolean;
-  stable?: boolean;
-  labels?: {
-    graduate: string;
-    prerelease: string;
-    skip: string;
-    immediate: string;
-    major: string;
-    minor: string;
-    patch: string;
-  };
-  scopeLabels?: string[];
-  gateReason?: string;
-  advisoryInStandingPr?: boolean;
-  immediate?: boolean;
-}
-
 export interface FormatOptions {
   refs?: ChangelogRefsMode;
   strategy?: ReleaseStrategy;
   standingPrNumber?: number;
   standingPrSnapshot?: StandingPRSnapshot;
   mergedRows?: MergedRow[];
-  labelContext?: LabelContext;
+  labelIntent?: LabelIntent;
   supersedeWarning?: string[];
 }
 
@@ -73,161 +50,116 @@ function getIntroMessage(strategy: ReleaseStrategy, standingPrNumber?: number): 
   }
 }
 
-function getLabelBanner(labelContext?: LabelContext): string[] {
-  if (!labelContext) {
+function code(label: string): string {
+  return `\`${label}\``;
+}
+
+function immediateBanner(intent: LabelIntent): string[] {
+  const { names, magnitude } = intent;
+  const descriptor: string[] = [];
+  const sources: string[] = [];
+  if (!hasLabelConflict(intent)) {
+    if (magnitude) {
+      descriptor.push(magnitude);
+      sources.push(code(names[magnitude]));
+    }
+    if (intent.prerelease) {
+      descriptor.push('prerelease');
+      sources.push(code(names.prerelease));
+    }
+    if (intent.graduate) {
+      descriptor.push('stable');
+      sources.push(code(names.graduate));
+    }
+  }
+
+  const releasePart = descriptor.length > 0 ? `**${descriptor.join(' ')}** release` : 'release';
+  const annotations = [
+    sources.length > 0 ? `from ${sources.join(', ')}` : 'bump derived from conventional commits',
+    ...(intent.scopes.length > 0 ? [`scope: ${intent.scopes.map((s) => code(s.label)).join(', ')}`] : []),
+  ];
+  return [
+    `> **${code(names.immediate)}** — bypassing the standing PR for a direct ${releasePart} (${annotations.join('; ')}).`,
+    '',
+  ];
+}
+
+function advisoryBanner({ names, bumps, scopes, graduate, prerelease }: LabelIntent): string[] {
+  const seen = [
+    ...bumps.slice(0, 1).map((bump) => `bump:${bump}`),
+    ...scopes.map((s) => s.label),
+    ...(graduate ? [names.graduate] : []),
+    ...(prerelease ? [names.prerelease] : []),
+  ].map(code);
+  const seenStr = seen.length ? ` (saw: ${seen.join(', ')})` : '';
+  return [
+    `> **Note:** Labels on this PR are advisory in standing-pr mode${seenStr}. Bumps come from conventional commits in the standing PR; override by editing labels on the standing PR itself. Add ${code(names.immediate)} to bypass the standing PR and release this PR directly.`,
+    '',
+  ];
+}
+
+function directBanner(intent: LabelIntent): string[] {
+  const { mode, names, conflicts, magnitude } = intent;
+  if (mode === 'commit' && intent.skip) {
+    return ['> **Warning:** This PR is marked to skip release.', ''];
+  }
+  if (mode === 'commit' && magnitude) {
+    return [`> **Important:** This PR is labeled for a **${magnitude}** release.`, ''];
+  }
+  if (conflicts.channel) {
+    return [
+      '> **Error:** Conflicting release type labels detected.',
+      `> **Note:** Please use only one of ${code(names.graduate)} or ${code(names.prerelease)} at a time.`,
+      '',
+    ];
+  }
+  if (mode === 'commit') {
     return [];
   }
 
-  const lines: string[] = [];
-
-  // A direct release, so the other banners would only confuse.
-  if (labelContext.immediate) {
-    const immediateLabel = labelContext.labels?.immediate ?? 'release:immediate';
-
-    const descriptor: string[] = [];
-    const sources: string[] = [];
-
-    if (
-      labelContext.bumpLabel === 'major' ||
-      labelContext.bumpLabel === 'minor' ||
-      labelContext.bumpLabel === 'patch'
-    ) {
-      descriptor.push(labelContext.bumpLabel);
-      const bumpLabelName = labelContext.labels?.[labelContext.bumpLabel];
-      if (bumpLabelName) {
-        sources.push(`\`${bumpLabelName}\``);
-      }
-    }
-    if (labelContext.prerelease) {
-      descriptor.push('prerelease');
-      sources.push(`\`${labelContext.labels?.prerelease ?? 'channel:prerelease'}\``);
-    }
-    if (labelContext.stable) {
-      descriptor.push('stable');
-      sources.push(`\`${labelContext.labels?.graduate ?? 'release:graduate'}\``);
-    }
-
-    const releasePart = descriptor.length > 0 ? `**${descriptor.join(' ')}** release` : 'release';
-
-    const annotations: string[] = [];
-    annotations.push(sources.length > 0 ? `from ${sources.join(', ')}` : 'bump derived from conventional commits');
-    if (labelContext.scopeLabels && labelContext.scopeLabels.length > 0) {
-      annotations.push(`scope: ${labelContext.scopeLabels.map((s) => `\`${s}\``).join(', ')}`);
-    }
-
-    lines.push(
-      `> **\`${immediateLabel}\`** — bypassing the standing PR for a direct ${releasePart} (${annotations.join('; ')}).`,
+  const labelExamples = `${code(names.patch)}, ${code(names.minor)}, or ${code(names.major)}`;
+  if (conflicts.bump) {
+    return [
+      '> **Error:** Conflicting bump labels detected.',
+      `> **Note:** Please use only one release label at a time. Use ${labelExamples}.`,
       '',
-    );
-    return lines;
+    ];
   }
-
-  if (labelContext.advisoryInStandingPr) {
-    const seen: string[] = [];
-    if (labelContext.bumpLabel) {
-      seen.push(`\`bump:${labelContext.bumpLabel}\``);
-    }
-    if (labelContext.scopeLabels?.length) {
-      seen.push(...labelContext.scopeLabels.map((s) => `\`${s}\``));
-    }
-    if (labelContext.stable) {
-      seen.push(`\`${labelContext.labels?.graduate ?? 'release:graduate'}\``);
-    }
-    if (labelContext.prerelease) {
-      seen.push(`\`${labelContext.labels?.prerelease ?? 'channel:prerelease'}\``);
-    }
-    const seenStr = seen.length ? ` (saw: ${seen.join(', ')})` : '';
-    const immediateLabel = labelContext.labels?.immediate ?? 'release:immediate';
-    lines.push(
-      `> **Note:** Labels on this PR are advisory in standing-pr mode${seenStr}. Bumps come from conventional commits in the standing PR; override by editing labels on the standing PR itself. Add \`${immediateLabel}\` to bypass the standing PR and release this PR directly.`,
+  if (!intent.releases) {
+    return [
+      '> No bump label detected.',
+      ...(intent.reason ? [`> **Reason:** ${intent.reason}`] : []),
+      `> **Note:** Add ${labelExamples} to trigger a release.`,
       '',
-    );
-    return lines;
+    ];
   }
-
-  if (labelContext.scopeLabels && labelContext.scopeLabels.length > 0) {
-    lines.push(`> **Scope:** ${labelContext.scopeLabels.join(', ')}`, '');
+  if (magnitude) {
+    return [`> This PR is labeled for a **${magnitude}${intent.prerelease ? ' prerelease' : ''}** release.`, ''];
   }
-
-  if (labelContext.trigger === 'commit') {
-    if (labelContext.skip) {
-      lines.push('> **Warning:** This PR is marked to skip release.', '');
-      return lines;
-    }
-    if (labelContext.bumpLabel === 'major') {
-      lines.push('> **Important:** This PR is labeled for a **major** release.', '');
-      return lines;
-    }
+  if (intent.graduate) {
+    return ['> This PR is labeled for a **stable** release (graduation from prerelease).', ''];
   }
+  return [];
+}
 
-  if (labelContext.prereleaseConflict) {
-    const labels = labelContext.labels;
-    const graduateLabel = labels?.graduate ?? 'release:graduate';
-    const prereleaseLabel = labels?.prerelease ?? 'channel:prerelease';
-    lines.push(
-      '> **Error:** Conflicting release type labels detected.',
-      `> **Note:** Please use only one of \`${graduateLabel}\` or \`${prereleaseLabel}\` at a time.`,
-      '',
-    );
-    return lines;
+function getLabelBanner(intent?: LabelIntent): string[] {
+  if (!intent) {
+    return [];
   }
-
-  if (labelContext.trigger === 'label') {
-    if (labelContext.bumpConflict) {
-      const labels = labelContext.labels;
-      const labelExamples = labels
-        ? `\`${labels.patch}\`, \`${labels.minor}\`, or \`${labels.major}\``
-        : 'a bump label (e.g., `bump:patch`, `bump:minor`, `bump:major`)';
-      lines.push(
-        '> **Error:** Conflicting bump labels detected.',
-        `> **Note:** Please use only one release label at a time. Use ${labelExamples}.`,
-        '',
-      );
-      return lines;
-    }
-    if (labelContext.noBumpLabel) {
-      const labels = labelContext.labels;
-      const labelExamples = labels
-        ? `\`${labels.patch}\`, \`${labels.minor}\`, or \`${labels.major}\``
-        : 'a bump label (e.g., `bump:patch`, `bump:minor`, `bump:major`)';
-      lines.push('> No bump label detected.');
-      if (labelContext.gateReason) {
-        lines.push(`> **Reason:** ${labelContext.gateReason}`);
-      }
-      lines.push(`> **Note:** Add ${labelExamples} to trigger a release.`, '');
-      return lines;
-    }
-
-    if (labelContext.bumpLabel) {
-      const parts: string[] = [labelContext.bumpLabel];
-      if (labelContext.prerelease) {
-        parts.push('prerelease');
-      }
-      if (labelContext.stable) {
-        parts.push('stable');
-      }
-      const labelText = parts.join(' ');
-      lines.push(`> This PR is labeled for a **${labelText}** release.`, '');
-      return lines;
-    }
-
-    if (labelContext.stable) {
-      lines.push('> This PR is labeled for a **stable** release (graduation from prerelease).', '');
-      return lines;
-    }
-    if (labelContext.prerelease) {
-      lines.push('> This PR is labeled for a **prerelease** release (bump from conventional commits).', '');
-      return lines;
-    }
+  if (intent.mode === 'immediate') {
+    return immediateBanner(intent);
   }
-
-  return lines;
+  if (intent.mode === 'advisory') {
+    return advisoryBanner(intent);
+  }
+  const scopes = intent.scopes.map((s) => s.label).join(', ');
+  return [...(scopes ? [`> **Scope:** ${scopes}`, ''] : []), ...directBanner(intent)];
 }
 
 export function formatPreviewComment(result: ReleaseOutput | null, options?: FormatOptions): string {
   const strategy = options?.strategy ?? 'direct';
-  const labelContext = options?.labelContext;
-  const showStandingPrContext = strategy === 'standing-pr' && !labelContext?.immediate;
+  const labelIntent = options?.labelIntent;
+  const showStandingPrContext = strategy === 'standing-pr' && labelIntent?.mode !== 'immediate';
   const standingPrSnapshot = showStandingPrContext ? options?.standingPrSnapshot : undefined;
   const mergedRows = showStandingPrContext ? options?.mergedRows : undefined;
   const lines: string[] = [MARKER, ''];
@@ -241,7 +173,7 @@ export function formatPreviewComment(result: ReleaseOutput | null, options?: For
     lines.push(...renderStandingPRSnapshot(standingPrSnapshot));
   }
 
-  const banner = getLabelBanner(labelContext);
+  const banner = getLabelBanner(labelIntent);
 
   if (!result) {
     const summary = standingPrSnapshot
@@ -249,7 +181,7 @@ export function formatPreviewComment(result: ReleaseOutput | null, options?: For
       : '<summary><b>Release Preview</b> — no release</summary>';
     lines.push('<details>', summary, '');
     lines.push(...banner);
-    if (!labelContext?.noBumpLabel) {
+    if (!labelIntent || !needsLabelChange(labelIntent)) {
       lines.push(`> **Note:** No releasable changes detected. ${getNoChangesMessage(strategy)}`);
     }
     if (standingPrSnapshot) {
@@ -277,7 +209,7 @@ export function formatPreviewComment(result: ReleaseOutput | null, options?: For
 
   lines.push('<details>', `<summary><b>Release Preview</b> — ${pkgSummary}</summary>`, '');
   lines.push(...banner);
-  const effectiveStrategy = labelContext?.immediate ? 'direct' : strategy;
+  const effectiveStrategy = labelIntent?.mode === 'immediate' ? 'direct' : strategy;
   lines.push(getIntroMessage(effectiveStrategy, options?.standingPrNumber), '');
 
   const refs = options?.refs ?? 'link';

@@ -264,7 +264,22 @@ describe('renderChangelogEntryLine', () => {
   });
 
   it('should escape mentions in the scope and description', () => {
-    expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **\\@scope/pkg**: Thanks \\@octocat');
+    expect(line({ description: 'Thanks @octocat', scope: '@scope/pkg' })).toBe('- **`@scope/pkg`**: Thanks `@octocat`');
+  });
+
+  it.each([
+    ['bump @wdio/cli@^9.0.0.', 'bump `@wdio/cli@^9.0.0`.'],
+    ['install @wdio/cli@next', 'install `@wdio/cli@next`'],
+    ['move the @wdio/* packages', 'move the `@wdio/*` packages'],
+    ["handle @octocat's case", "handle `@octocat`'s case"],
+    ['see \\@octocat', 'see `@octocat`'],
+    ['keep `@octocat` as code', 'keep `@octocat` as code'],
+    ['accept ` in @octocat paths', 'accept \\` in `@octocat` paths'],
+    ['accept \\` in @octocat paths', 'accept \\` in `@octocat` paths'],
+    ['keep ``@scope/pkg uses `x` `` as code', 'keep ``@scope/pkg uses `x` `` as code'],
+    ['[search](https://github.com/search?q=@octocat)', '[search](https://github.com/search?q=@octocat)'],
+  ])('should write only the whole mention as code: %s', (description, expected) => {
+    expect(line({ description })).toBe(`- ${expected}`);
   });
 
   it('should place a trusted description suffix before refs without escaping its author mention', () => {
@@ -274,7 +289,7 @@ describe('renderChangelogEntryLine', () => {
         issueIds: ['#12'],
         descriptionSuffix: ', thank you @hubot',
       }),
-    ).toBe('- Fix parser for \\@octocat, thank you @hubot (\\#12)');
+    ).toBe('- Fix parser for `@octocat`, thank you @hubot (\\#12)');
   });
 
   it('should escape a comment opener formed across the description suffix boundary', () => {

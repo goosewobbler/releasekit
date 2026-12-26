@@ -1,9 +1,18 @@
 import type { VersionOutput } from '@releasekit/core';
 import { describe, expect, it } from 'vitest';
+import { type LabelIntent, readLabelIntent } from '../../src/label-intent.js';
+import { DEFAULT_LABELS } from '../../src/label-utils.js';
 import { formatPreviewComment } from '../../src/preview/format.js';
 import type { MergedRow } from '../../src/preview/merge.js';
 import type { StandingPRSnapshot } from '../../src/standing-pr/standing-pr.js';
 import type { ReleaseOutput } from '../../src/types.js';
+
+function intentFor(labels: string[], ciConfig: Parameters<typeof readLabelIntent>[1] = {}): LabelIntent {
+  return readLabelIntent(labels, {
+    scopeLabels: { 'scope:docs': 'docs-*', 'scope:all': '*' },
+    ...ciConfig,
+  });
+}
 
 function snapshotFor(
   updates: Array<{ name: string; version: string; previousVersion?: string }>,
@@ -324,7 +333,7 @@ describe('formatPreviewComment', () => {
       firstChangelog.entries = [{ type: 'added', description: 'Support @wdio/native-cdp-bridge' }];
     }
     for (const refs of ['link', 'escape', 'strip'] as const) {
-      expect(formatPreviewComment(withMention, { refs })).toContain('- Support \\@wdio/native-cdp-bridge');
+      expect(formatPreviewComment(withMention, { refs })).toContain('- Support `@wdio/native-cdp-bridge`');
     }
   });
 
@@ -347,7 +356,7 @@ describe('formatPreviewComment', () => {
     if (firstChangelog) {
       firstChangelog.entries = [{ type: 'fixed', description: 'Accept ` in paths', scope: '@org/team' }];
     }
-    expect(formatPreviewComment(withBacktick)).toContain('- **\\@org/team**: Accept ` in paths');
+    expect(formatPreviewComment(withBacktick)).toContain('- **`@org/team`**: Accept \\` in paths');
   });
 
   it('should wrap each package changelog in details element', () => {
@@ -754,24 +763,10 @@ describe('formatPreviewComment', () => {
       expect(result).not.toContain('### Currently queued for release');
     });
 
-    it('should render the immediate banner when labelContext.immediate is set', () => {
+    it('should render the immediate banner for release:immediate', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor(['release:immediate'], { releaseTrigger: 'commit', releaseStrategy: 'standing-pr' }),
       });
       expect(result).toContain('`release:immediate`');
       expect(result).toContain('bypassing the standing PR for a direct release');
@@ -781,22 +776,7 @@ describe('formatPreviewComment', () => {
     it('should detail the bump magnitude and source label in the immediate banner', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-          bumpLabel: 'minor',
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor(['release:immediate', 'bump:minor'], { releaseStrategy: 'standing-pr' }),
       });
       expect(result).toContain('direct **minor** release (from `bump:minor`)');
       expect(result).not.toContain('bump derived from conventional commits');
@@ -805,24 +785,9 @@ describe('formatPreviewComment', () => {
     it('should combine bump + prerelease channel + scope in the immediate banner', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-          bumpLabel: 'minor',
-          prerelease: true,
-          scopeLabels: ['scope:docs'],
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor(['release:immediate', 'bump:minor', 'channel:prerelease', 'scope:docs'], {
+          releaseStrategy: 'standing-pr',
+        }),
       });
       expect(result).toContain('direct **minor prerelease** release');
       expect(result).toContain('from `bump:minor`, `channel:prerelease`');
@@ -832,22 +797,7 @@ describe('formatPreviewComment', () => {
     it('should include scope when immediate is set without a bump label', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-          scopeLabels: ['scope:all'],
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor(['release:immediate', 'scope:all'], { releaseStrategy: 'standing-pr' }),
       });
       expect(result).toContain('bump derived from conventional commits');
       expect(result).toContain('scope: `scope:all`');
@@ -858,12 +808,7 @@ describe('formatPreviewComment', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
         standingPrSnapshot: snapshot,
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-        },
+        labelIntent: intentFor(['release:immediate'], { releaseTrigger: 'commit', releaseStrategy: 'standing-pr' }),
       });
       expect(result).not.toContain('**Standing release PR:**');
       expect(result).not.toContain('### After merge');
@@ -872,12 +817,7 @@ describe('formatPreviewComment', () => {
     it('should use direct-release intro message when immediate label is set', () => {
       const result = formatPreviewComment(releaseOutput, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-          immediate: true,
-        },
+        labelIntent: intentFor(['release:immediate'], { releaseTrigger: 'commit', releaseStrategy: 'standing-pr' }),
       });
       expect(result).toContain('This PR will trigger the following release when merged:');
       expect(result).not.toContain('release PR');
@@ -886,23 +826,7 @@ describe('formatPreviewComment', () => {
     it('should render the advisory banner in standing-pr mode without immediate', () => {
       const result = formatPreviewComment(null, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: false,
-          advisoryInStandingPr: true,
-          bumpLabel: 'patch',
-          scopeLabels: ['scope:all'],
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor(['bump:patch', 'scope:all'], { releaseStrategy: 'standing-pr' }),
       });
       expect(result).toContain('Labels on this PR are advisory in standing-pr mode');
       expect(result).toContain('saw: `bump:patch`, `scope:all`');
@@ -913,21 +837,7 @@ describe('formatPreviewComment', () => {
     it('should suppress the regular trigger-mode banners', () => {
       const result = formatPreviewComment(null, {
         strategy: 'standing-pr',
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: false,
-          advisoryInStandingPr: true,
-          labels: {
-            graduate: 'release:graduate',
-            prerelease: 'channel:prerelease',
-            skip: 'release:skip',
-            immediate: 'release:immediate',
-            major: 'bump:major',
-            minor: 'bump:minor',
-            patch: 'bump:patch',
-          },
-        },
+        labelIntent: intentFor([], { releaseStrategy: 'standing-pr' }),
       });
       expect(result).not.toContain('No bump label detected');
     });
@@ -1126,8 +1036,8 @@ describe('formatPreviewComment', () => {
     });
   });
 
-  describe('label context banners', () => {
-    it('should show no banner when no labelContext', () => {
+  describe('label banners', () => {
+    it('should show no banner without a label intent', () => {
       const result = formatPreviewComment(releaseOutput);
       expect(result).not.toContain('**Warning:**');
       expect(result).not.toContain('**Important:**');
@@ -1136,7 +1046,7 @@ describe('formatPreviewComment', () => {
 
     it('should show skip banner in commit mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'commit', skip: true, noBumpLabel: false },
+        labelIntent: intentFor(['release:skip'], { releaseTrigger: 'commit' }),
       });
       expect(result).toContain('**Warning:**');
       expect(result).toContain('This PR is marked to skip release.');
@@ -1146,7 +1056,7 @@ describe('formatPreviewComment', () => {
 
     it('should show major override banner in commit mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'commit', skip: false, bumpLabel: 'major', noBumpLabel: false },
+        labelIntent: intentFor(['bump:major'], { releaseTrigger: 'commit' }),
       });
       expect(result).toContain('**Important:**');
       expect(result).toContain('labeled for a **major** release');
@@ -1154,7 +1064,7 @@ describe('formatPreviewComment', () => {
 
     it('should show "no release label" message in label mode with no bump label', () => {
       const result = formatPreviewComment(null, {
-        labelContext: { trigger: 'label', skip: false, noBumpLabel: true },
+        labelIntent: intentFor([]),
       });
       expect(result).toContain('No bump label detected');
       expect(result).toContain('bump:patch');
@@ -1165,19 +1075,9 @@ describe('formatPreviewComment', () => {
 
     it('should use custom configured labels in the "no release label" message', () => {
       const result = formatPreviewComment(null, {
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: true,
-          labels: {
-            stable: 'custom:stable',
-            prerelease: 'custom:pre',
-            skip: 'custom:skip',
-            major: 'custom:major',
-            minor: 'custom:minor',
-            patch: 'custom:patch',
-          },
-        },
+        labelIntent: intentFor([], {
+          labels: { ...DEFAULT_LABELS, major: 'custom:major', minor: 'custom:minor', patch: 'custom:patch' },
+        }),
       });
       expect(result).toContain('No bump label detected');
       expect(result).toContain('`custom:patch`');
@@ -1187,7 +1087,7 @@ describe('formatPreviewComment', () => {
 
     it('should show bump label banner in label mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'label', skip: false, bumpLabel: 'minor', noBumpLabel: false },
+        labelIntent: intentFor(['bump:minor']),
       });
       expect(result).toContain('labeled for a **minor** release');
       expect(result).toContain('### Changelog');
@@ -1195,32 +1095,35 @@ describe('formatPreviewComment', () => {
 
     it('should show patch label banner in label mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'label', skip: false, bumpLabel: 'patch', noBumpLabel: false },
+        labelIntent: intentFor(['bump:patch']),
       });
       expect(result).toContain('labeled for a **patch** release');
     });
 
     it('should show major label banner in label mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'label', skip: false, bumpLabel: 'major', noBumpLabel: false },
+        labelIntent: intentFor(['bump:major']),
       });
       expect(result).toContain('labeled for a **major** release');
     });
 
     it('should show stable-only banner in label mode (graduation)', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'label', skip: false, noBumpLabel: false, prerelease: false, stable: true },
+        labelIntent: intentFor(['release:graduate']),
       });
       expect(result).toContain('labeled for a **stable** release (graduation from prerelease)');
       expect(result).not.toContain('### Packages');
     });
 
-    it('should show prerelease-only banner in label mode (conventional commits driven)', () => {
-      const result = formatPreviewComment(releaseOutput, {
-        labelContext: { trigger: 'label', skip: false, noBumpLabel: false, prerelease: true, stable: false },
-      });
-      expect(result).toContain('labeled for a **prerelease** release (bump from conventional commits)');
-      expect(result).not.toContain('### Packages');
+    it.each([
+      [['channel:prerelease'], 'label', 'channel:prerelease requires a bump:* label'],
+      [['bump:major', 'bump:minor'], 'label', 'Conflicting bump labels detected'],
+      [['release:graduate', 'channel:prerelease'], 'label', 'Conflicting release type labels detected'],
+      [['release:graduate', 'channel:prerelease'], 'commit', 'Conflicting release type labels detected'],
+    ] as const)('should say why %j cannot release in %s mode', (labels, releaseTrigger, expected) => {
+      const result = formatPreviewComment(null, { labelIntent: intentFor([...labels], { releaseTrigger }) });
+      expect(result).toContain(expected);
+      expect(result).not.toContain('No releasable changes detected');
     });
   });
 
@@ -1293,71 +1196,46 @@ describe('formatPreviewComment', () => {
     expect(result).toContain('N/A → 1.0.0');
   });
 
-  describe('scope labels in label context', () => {
+  describe('scope labels in the label intent', () => {
     it('should show scope banner when scope labels present', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-          scopeLabels: ['@wdio/native-*'],
-        },
+        labelIntent: intentFor(['scope:docs'], { releaseTrigger: 'commit' }),
       });
       expect(result).toContain('**Scope:**');
-      expect(result).toContain('@wdio/native-*');
+      expect(result).toContain('scope:docs');
     });
 
     it('should show multiple scope labels', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-          scopeLabels: ['@wdio/native-*', '@wdio/tauri-*'],
-        },
+        labelIntent: intentFor(['scope:docs', 'scope:all'], { releaseTrigger: 'commit' }),
       });
       expect(result).toContain('**Scope:**');
-      expect(result).toContain('@wdio/native-*');
-      expect(result).toContain('@wdio/tauri-*');
+      expect(result).toContain('scope:docs');
+      expect(result).toContain('scope:all');
     });
 
     it('should show scope with bump label in label mode', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          bumpLabel: 'minor',
-          noBumpLabel: false,
-          scopeLabels: ['@wdio/native-*'],
-        },
+        labelIntent: intentFor(['bump:minor', 'scope:docs']),
       });
       expect(result).toContain('**Scope:**');
-      expect(result).toContain('@wdio/native-*');
+      expect(result).toContain('scope:docs');
       expect(result).toContain('labeled for a **minor** release');
     });
 
     it('should omit scope when no scope labels present', () => {
       const result = formatPreviewComment(releaseOutput, {
-        labelContext: {
-          trigger: 'commit',
-          skip: false,
-          noBumpLabel: false,
-        },
+        labelIntent: intentFor([], { releaseTrigger: 'commit' }),
       });
       expect(result).not.toContain('**Scope:**');
     });
 
-    it('should show scope even when noBumpLabel is true in label mode', () => {
+    it('should show scope even without a bump label in label mode', () => {
       const result = formatPreviewComment(null, {
-        labelContext: {
-          trigger: 'label',
-          skip: false,
-          noBumpLabel: true,
-          scopeLabels: ['@wdio/native-*'],
-        },
+        labelIntent: intentFor(['scope:docs']),
       });
       expect(result).toContain('**Scope:**');
-      expect(result).toContain('@wdio/native-*');
+      expect(result).toContain('scope:docs');
       expect(result).toContain('No bump label detected');
     });
   });

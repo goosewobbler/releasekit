@@ -1,5 +1,6 @@
 import type { CIConfig } from '@releasekit/config';
-import { composeBumpFromLabels, detectLabelConflicts, type LabelConfig } from '../label-utils.js';
+import { hasLabelConflict, readLabelIntent } from '../label-intent.js';
+import type { LabelConfig } from '../label-utils.js';
 
 export interface PREvaluation {
   prNumber: number;
@@ -38,54 +39,26 @@ export function evaluatePR(
   ciConfig: CIConfig | undefined,
   headRef?: string,
 ): PREvaluation {
-  const trigger = ciConfig?.releaseTrigger ?? 'label';
-  const scopeLabels = ciConfig?.scopeLabels ?? {};
-
-  const releaseLabelNames = new Set<string>([
-    labelConfig.major,
-    labelConfig.minor,
-    labelConfig.patch,
-    labelConfig.graduate,
-    labelConfig.prerelease,
-    labelConfig.immediate,
-  ]);
-  const hasScopeLabel = labels.some((l) => Boolean(scopeLabels[l]));
-  const hasReleaseIntent = labels.some((l) => releaseLabelNames.has(l)) || hasScopeLabel;
-
-  let scope: string | undefined;
-  let target: string | undefined;
-  for (const label of labels) {
-    if (scopeLabels[label]) {
-      scope = label.replace(/^scope:/, '');
-      target = scopeLabels[label];
-      break;
-    }
-  }
+  const intent = readLabelIntent(labels, { ...ciConfig, labels: labelConfig });
+  // With several scope labels, the first one on the PR wins.
+  const scopeLabel = labels.find((label) => intent.scopes.some((scope) => scope.label === label));
+  const pr = {
+    prNumber,
+    labels,
+    scope: scopeLabel?.replace(/^scope:/, ''),
+    target: intent.scopes.find((scope) => scope.label === scopeLabel)?.target,
+  };
 
   // Without the immediate label a feeder PR's labels are advisory, so it's neutral: no conflict check, no notify.
-  const inStandingPr = (ciConfig?.releaseStrategy ?? 'direct') === 'standing-pr';
-  if (inStandingPr && !labels.includes(labelConfig.immediate)) {
-    return {
-      prNumber,
-      labels,
-      shouldRelease: false,
-      scope,
-      target,
-      stable: false,
-      reason: `standing-pr strategy: no ${labelConfig.immediate} label — changes accumulate in the standing release PR`,
-      // Forced false even with bump/scope labels: a feeder PR's advisory labels aren't release intent.
-      hasReleaseIntent: false,
-    };
+  if (intent.mode === 'advisory') {
+    return { ...pr, shouldRelease: false, stable: false, reason: intent.reason, hasReleaseIntent: false };
   }
 
   const standingRefusal = standingPRImmediateRefusal(prNumber, headRef, labelConfig, ciConfig);
   if (standingRefusal) {
     return {
-      prNumber,
-      labels,
+      ...pr,
       shouldRelease: false,
-      scope,
-      target,
       stable: false,
       reason: standingRefusal,
       refusedStandingPr: true,
@@ -94,126 +67,36 @@ export function evaluatePR(
     };
   }
 
-  const conflict = detectLabelConflicts(labels, labelConfig);
+  const hasReleaseIntent =
+    intent.bumps.length > 0 ||
+    intent.graduate ||
+    intent.prerelease ||
+    intent.scopes.length > 0 ||
+    labels.includes(labelConfig.immediate);
 
-  // Bump labels set the bump in label mode and on the immediate path; elsewhere in commit mode only bump:major counts.
-  if ((trigger === 'label' || inStandingPr) && conflict.bumpConflict) {
+  if (hasLabelConflict(intent)) {
     return {
-      prNumber,
-      labels,
+      ...pr,
       shouldRelease: false,
       blocked: true,
-      reason: `PR #${prNumber} has conflicting bump labels: ${conflict.bumpLabelsPresent.join(', ')}`,
-      hasReleaseIntent,
-      scope,
-      target,
-    };
-  }
-
-  if (conflict.prereleaseConflict) {
-    return {
-      prNumber,
-      labels,
-      shouldRelease: false,
-      blocked: true,
-      reason: `PR #${prNumber} has conflicting release labels: ${labelConfig.graduate} + ${labelConfig.prerelease}`,
-      hasReleaseIntent,
-      scope,
-      target,
-    };
-  }
-
-  const bump = composeBumpFromLabels(labels, labelConfig);
-
-  if (trigger === 'commit' && labels.includes(labelConfig.skip)) {
-    return {
-      prNumber,
-      labels,
-      shouldRelease: false,
-      scope,
-      target,
-      stable: false,
-      reason: `${labelConfig.skip} label found`,
+      reason: `PR #${prNumber} has ${intent.reason}`,
       hasReleaseIntent,
     };
   }
-
-  // Whatever the trigger, commits decide the bump as merging the standing PR would; bump and channel labels override.
-  if (inStandingPr) {
-    return {
-      prNumber,
-      labels,
-      shouldRelease: true,
-      bump,
-      scope,
-      target,
-      stable: labels.includes(labelConfig.graduate),
-      reason: `${labelConfig.immediate} label found`,
-      hasReleaseIntent,
-    };
+  if (!intent.releases) {
+    return { ...pr, shouldRelease: false, stable: false, reason: intent.reason, hasReleaseIntent };
   }
 
-  if (trigger === 'label') {
-    const hasBumpLabel = labels.some(
-      (l) => l === labelConfig.major || l === labelConfig.minor || l === labelConfig.patch,
-    );
-    const hasGraduateLabel = labels.includes(labelConfig.graduate);
-    const hasPrereleaseLabel = labels.includes(labelConfig.prerelease);
-
-    if (hasBumpLabel || hasGraduateLabel) {
-      const isGraduation = hasGraduateLabel && !hasPrereleaseLabel;
-      return {
-        prNumber,
-        labels,
-        shouldRelease: true,
-        bump,
-        scope,
-        target,
-        stable: isGraduation,
-        reason: hasGraduateLabel ? `${labelConfig.graduate} label found` : `bump label found: ${bump}`,
-        hasReleaseIntent,
-      };
-    }
-
-    if (hasPrereleaseLabel) {
-      return {
-        prNumber,
-        labels,
-        shouldRelease: false,
-        scope,
-        target,
-        stable: false,
-        reason: `${labelConfig.prerelease} requires a bump:* label`,
-        hasReleaseIntent,
-      };
-    }
-
-    return {
-      prNumber,
-      labels,
-      shouldRelease: false,
-      scope,
-      target,
-      stable: false,
-      reason: `No release labels found (need bump:* or ${labelConfig.graduate})`,
-      hasReleaseIntent,
-    };
-  }
-
-  const forcesMajor = labels.includes(labelConfig.major) && !labels.includes(labelConfig.graduate);
-  const majorBump = labels.includes(labelConfig.prerelease) ? 'premajor' : 'major';
+  // The channel alone keeps the current prerelease line going: `prerelease` increments it on the immediate path, and
+  // commit mode's flag prereleases at the bump the commits give.
+  const channelOnly = intent.prerelease && !intent.bump;
   return {
-    prNumber,
-    labels,
+    ...pr,
     shouldRelease: true,
-    // Commits set the bump, as the preview shows, and only bump:major overrides it. Major & prerelease is premajor,
-    // which starts a fresh line instead of incrementing the current one.
-    bump: forcesMajor ? majorBump : undefined,
-    prerelease: (!forcesMajor && labels.includes(labelConfig.prerelease)) || undefined,
-    scope,
-    target,
-    stable: labels.includes(labelConfig.graduate),
-    reason: 'No skip label in commit mode - proceeding with release',
+    bump: channelOnly && intent.mode === 'immediate' ? 'prerelease' : intent.bump,
+    prerelease: (channelOnly && intent.mode === 'commit') || undefined,
+    stable: intent.graduate,
+    reason: intent.reason,
     hasReleaseIntent,
   };
 }

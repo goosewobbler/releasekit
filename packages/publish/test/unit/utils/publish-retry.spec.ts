@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { classifyPublishError, withPublishRetry } from '../../../src/utils/publish-retry.js';
+import { classifyPublishError, requestedWait, withPublishRetry } from '../../../src/utils/publish-retry.js';
 
 describe('classifyPublishError', () => {
   describe('transient errors', () => {
@@ -11,8 +11,7 @@ describe('classifyPublishError', () => {
       ['ETIMEDOUT', 'npm ERR! network request to https://registry.npmjs.org failed, reason: ETIMEDOUT'],
       ['ECONNRESET', 'Error: socket hang up\ncode ECONNRESET'],
       ['EAI_AGAIN', 'getaddrinfo EAI_AGAIN registry.npmjs.org'],
-      ['rate limit 429', 'npm ERR! 429 Too Many Requests'],
-      ['rate limit text', 'error: rate limit exceeded, please slow down'],
+      ['5xx with rate-limit headers', 'got 503\nheaders:\n\tx-ratelimit-remaining: 10'],
       ['socket hang up', 'request to crates.io failed: socket hang up'],
     ];
 
@@ -28,6 +27,23 @@ describe('classifyPublishError', () => {
       });
       expect(classifyPublishError(error)).toBe('transient');
     });
+  });
+
+  it.each([
+    'npm ERR! 429 Too Many Requests',
+    'error: rate limit exceeded, please slow down',
+    'Caused by:\n  failed to get a 200 OK response, got 429',
+    'The "package-published" operation is blocked, as its rate limit has been reached (12 in the last hour).',
+  ])('should classify %j as rate-limited', (message) => {
+    expect(classifyPublishError(new Error(message))).toBe('rate-limited');
+  });
+
+  it.each([
+    'error[E0308]: mismatched types\n --> src/lib.rs:429:9',
+    'Command failed: cargo publish --manifest-path crates/rate-limited/Cargo.toml',
+    'The requested URL returned error: 429',
+  ])('should only retry %j briefly, as it may not be a rate limit', (message) => {
+    expect(classifyPublishError(new Error(message))).toBe('transient');
   });
 
   describe('permanent errors', () => {
@@ -67,9 +83,30 @@ describe('classifyPublishError', () => {
   });
 });
 
+describe('requestedWait', () => {
+  const now = Date.parse('Mon, 21 Dec 2026 10:00:00 GMT');
+
+  it.each([
+    ['got 429\nheaders:\n\tcontent-length: 0\n\tretry-after: 120\nbody:\n', 120_000],
+    ['Retry-After: Mon, 21 Dec 2026 10:05:00 GMT', 300_000],
+    ['You have published too many versions. Please try again after Mon, 21 Dec 2026 10:10:00 GMT and see', 600_000],
+    ['retry-after: 0', undefined],
+    ['got 429', undefined],
+  ])('should read %j', (message, expected) => {
+    expect(requestedWait(new Error(message), now)).toBe(expected);
+  });
+});
+
 describe('withPublishRetry', () => {
   const noSleep = vi.fn().mockResolvedValue(undefined);
-  const opts = { maxAttempts: 3, initialDelay: 1000, sleep: noSleep };
+  const base = {
+    maxAttempts: 3,
+    initialDelay: 1000,
+    rateLimitDelay: 60_000,
+    registryName: 'crates.io',
+    label: 'a@1.0.0',
+  };
+  const opts = { ...base, sleep: noSleep, rateLimitBudget: { remaining: 1_800_000 } };
 
   beforeEach(() => {
     noSleep.mockClear();
@@ -126,22 +163,53 @@ describe('withPublishRetry', () => {
     const sleep = vi.fn().mockResolvedValue(undefined);
     const fn = vi.fn().mockRejectedValue(new Error('ECONNRESET'));
 
-    await expect(withPublishRetry(fn, { maxAttempts: 3, initialDelay: 1000, sleep })).rejects.toThrow('ECONNRESET');
+    await expect(withPublishRetry(fn, { ...opts, sleep })).rejects.toThrow('ECONNRESET');
 
     // Two backoffs between three attempts: 1000ms then 2000ms.
     expect(sleep.mock.calls).toEqual([[1000], [2000]]);
   });
 
-  it('should honour a custom shouldRetry predicate', async () => {
+  it('should stop when a custom classify calls the error permanent', async () => {
     const fn = vi.fn().mockRejectedValue(new Error('503 Service Unavailable'));
-    const shouldRetry = vi.fn().mockReturnValue(false);
+
+    await expect(withPublishRetry(fn, { ...opts, classify: () => 'permanent' })).rejects.toThrow('503');
+
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('should back off in minutes on a rate limit until the budget is spent, whatever maxAttempts is', async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const fn = vi.fn().mockRejectedValue(new Error('got 429'));
 
     await expect(
-      withPublishRetry(fn, { maxAttempts: 3, initialDelay: 1, sleep: noSleep, shouldRetry }),
-    ).rejects.toThrow('503');
+      withPublishRetry(fn, { ...opts, maxAttempts: 1, sleep, rateLimitBudget: { remaining: 1_800_000 } }),
+    ).rejects.toThrow('429');
 
-    // Transient by classification, but the predicate vetoes the retry.
-    expect(fn).toHaveBeenCalledTimes(1);
-    expect(shouldRetry).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls.flat()).toEqual([60_000, 120_000, 240_000, 480_000, 900_000]);
+  });
+
+  it('should wait as long as the registry asks, and give up at once when that is over the budget', async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('got 429\nheaders:\n\tretry-after: 90'))
+      .mockRejectedValue(new Error('got 429\nheaders:\n\tretry-after: 3600'));
+
+    await expect(withPublishRetry(fn, { ...opts, sleep, rateLimitBudget: { remaining: 1_800_000 } })).rejects.toThrow(
+      '3600',
+    );
+
+    expect(sleep.mock.calls.flat()).toEqual([90_000]);
+  });
+
+  it('should back off when the registry keeps asking for a short wait', async () => {
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const fn = vi.fn().mockRejectedValue(new Error('got 429\nheaders:\n\tretry-after: 1'));
+
+    await expect(withPublishRetry(fn, { ...opts, sleep, rateLimitBudget: { remaining: 600_000 } })).rejects.toThrow(
+      '429',
+    );
+
+    expect(sleep.mock.calls.flat()).toEqual([1000, 120_000, 240_000, 239_000]);
   });
 });
