@@ -183,13 +183,13 @@ Optional guardrails mirror changesets' workflow:
 3. **Add the standing-PR workflow.** Copy
    [`examples/ci/standing-pr/standing-pr.yml`](../examples/ci/standing-pr/standing-pr.yml)
    into `.github/workflows/`. See
-   [CI setup](../packages/release/docs/ci-setup.md#standing-release-pr) for required
+   the [standing release PR guide](../packages/release/docs/standing-pr.md) for required
    secrets and lifecycle details.
 
 4. **Enable Actions write access.** Go to your repository Settings > Actions > General and
    enable "Allow GitHub Actions to create and approve pull requests". This is required for
    the bot to manage the release PR. It also lets workflow tokens approve pull requests: see
-   [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals).
+   [Workflow token approvals](../packages/release/docs/standing-pr.md#workflow-token-approvals).
 
 5. **Remove changeset files.** Delete `.changeset/*.md` and `.changeset/config.json`.
    Existing changelog text should be retained — see the stumbling blocks section below.
@@ -385,14 +385,14 @@ adds only the toggle that ships a stable package as a prerelease. If you copied 
 The [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) no longer publishes from `pull_request` events.
 A copy of the old one, with `publish`, `retry-publish` and `immediate-release` jobs on `pull_request: closed` and
 `labeled`, breaks: its `retry-publish` job checks out `main`, and `standing-pr publish` now refuses that once anything
-lands after the merge. Replace it with the layout in [CI setup](../packages/release/docs/ci-setup.md#workflow):
+lands after the merge. Replace it with the layout in [Workflow](../packages/release/docs/standing-pr.md#workflow):
 
 1. Create a `release` environment restricted to `main`, with no required reviewers, and move registry secrets such as
-   `NPM_TOKEN` into it. See [The release environment](../packages/release/docs/ci-setup.md#the-release-environment).
+   `NPM_TOKEN` into it. See [The release environment](../packages/release/docs/standing-pr.md#the-release-environment).
 2. Replace `standing-pr.yml` with the new example, carrying over your LLM keys and any edited label names or branch
    prefixes. Its `pull_request` trigger drops `closed`, and it adds `workflow_dispatch`.
 3. Add the `release` environment to each registry's trusted-publisher settings.
-4. Optionally, add [the release App](../packages/release/docs/ci-setup.md#the-release-app-optional).
+4. Optionally, add [the release App](../packages/release/docs/standing-pr.md#the-release-app-optional).
 
 Switch while no release is publishing, so a merge's publish doesn't fall between the two workflows.
 
@@ -411,6 +411,7 @@ These CLI changes apply to any workflow:
 
 - [Getting started](./getting-started.md) — installation and first release
 - [Configuration reference](./configuration.md) — all `releasekit.config.json` keys
-- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works, including the standing PR
+- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works
+- [Standing release PR](../packages/release/docs/standing-pr.md) — setting up, securing and using the standing PR
 - [CI examples](../examples/README.md) — the workflows, validated in CI
 - [@releasekit/release README](../packages/release/README.md) — CLI flags and programmatic API

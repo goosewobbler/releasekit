@@ -99,7 +99,7 @@ How and when releases are delivered. Configure under `ci.releaseStrategy`.
 | `manual` | Human-triggered only (`workflow_dispatch`) |
 | `standing-pr` | Changes accumulate in a bot-maintained release PR; merged when ready |
 
-See [CI setup](../packages/release/docs/ci-setup.md) for prerequisites and the standing-PR lifecycle, and [`examples/`](../examples/README.md) for the workflows.
+See [CI setup](../packages/release/docs/ci-setup.md) for prerequisites, the [standing release PR guide](../packages/release/docs/standing-pr.md) for that strategy, and [`examples/`](../examples/README.md) for the workflows.
 
 ---
 
@@ -120,7 +120,7 @@ Both modes support `bump:major` as an override, `channel:prerelease` as a channe
 | Skip a release | add `release:skip` label | omit bump label |
 | Override to major | add `bump:major` label | add `bump:major` label |
 
-> **In standing-pr strategy, label semantics differ.** Feeder PR labels (`bump:*`, `scope:*`, `channel:*`) are advisory — they're rendered in the preview but don't drive behavior on merge. The standing PR itself is the canonical override surface: add `bump:major` etc. to the standing PR to drive the next release. To bypass the queue and ship a single PR directly, label it `release:immediate`. See [CI setup → Label semantics in standing-pr mode](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
+> **In standing-pr strategy, label semantics differ.** Feeder PR labels (`bump:*`, `scope:*`, `channel:*`) are advisory — they're rendered in the preview but don't drive behavior on merge. The standing PR itself is the canonical override surface: add `bump:major` etc. to the standing PR to drive the next release. To bypass the queue and ship a single PR directly, label it `release:immediate`. See [Label semantics in standing-pr mode](../packages/release/docs/standing-pr.md#label-semantics-in-standing-pr-mode).
 
 ### Coordinating multiple packages
 
@@ -191,7 +191,8 @@ If there are no releasable commits since the last release, or the head commit's 
 ## Further reading
 
 - [docs/configuration.md](./configuration.md) — full config reference
-- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works, including the standing PR
+- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works
+- [Standing release PR](../packages/release/docs/standing-pr.md) — setting up, securing and using the standing PR
 - [CI examples](../examples/README.md) — the workflows, validated in CI
 - [@releasekit/version README](../packages/version/README.md) — versioning strategies, JSON output schema
 - [@releasekit/notes README](../packages/notes/README.md) — changelog modes, templates, LLM tasks

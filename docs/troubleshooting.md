@@ -80,7 +80,7 @@ Each section below covers a specific failure mode. Search for the exact message 
     # or ANTHROPIC_API_KEY / OLLAMA_API_KEY depending on notes.releaseNotes.llm.provider
 ```
 
-See the [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) for the full workflow, and [ci-setup.md — Standing Release PR](../packages/release/docs/ci-setup.md#standing-release-pr) for the secrets table.
+See the [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) for the full workflow, and [Setup requirements](../packages/release/docs/standing-pr.md#setup-requirements) for the secrets table.
 
 ---
 
@@ -251,11 +251,11 @@ env:
 
 - **GitHub App:** pass its token to the action's [`github-token` input](./action.md#required-permissions-and-env).
 - **Deploy key:** pass it to the action's `ssh-key` input.
-- **`github-actions[bot]`:** needs no token, but the bypass applies to every workflow in the repo. See [Workflow token approvals](../packages/release/docs/ci-setup.md#workflow-token-approvals).
+- **`github-actions[bot]`:** needs no token, but the bypass applies to every workflow in the repo. See [Workflow token approvals](../packages/release/docs/standing-pr.md#workflow-token-approvals).
 
 If your workflow does its own checkout, give `actions/checkout` the token or key: git uses the credentials it stored, even when [`git.httpsTokenEnv`](./configuration.md#git) names another token.
 
-A [standing PR](../packages/release/docs/ci-setup.md#standing-release-pr) avoids pushing the release commit, since it arrives by merge.
+A [standing PR](../packages/release/docs/standing-pr.md) avoids pushing the release commit, since it arrives by merge.
 
 ---
 
@@ -291,7 +291,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md#lifecycle-and-edge-cases) for the full explanation.
+See [Lifecycle and edge cases](../packages/release/docs/standing-pr.md#lifecycle-and-edge-cases) for the full explanation.
 
 ---
 
@@ -323,7 +323,14 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 
 **Symptom:** Commits land on `main` but the standing PR is never created or updated.
 
-**Fix:** See the troubleshooting table in [ci-setup.md — Standing Release PR: Troubleshooting](../packages/release/docs/ci-setup.md#troubleshooting). The table covers the four most common causes in order of likelihood.
+**Fix:** Check, in order:
+
+1. The repo setting that lets GitHub Actions create pull requests is on: see [Setup requirements](../packages/release/docs/standing-pr.md#setup-requirements).
+2. The head commit doesn't match `release.ci.skipPatterns`.
+3. There are releasable conventional commits (`feat:`, `fix:`) since the last release.
+4. The `update` job's logs, which print the dry-run version output.
+
+Other standing-PR symptoms are in the [guide's own table](../packages/release/docs/standing-pr.md#troubleshooting).
 
 ---
 
@@ -333,7 +340,7 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 
 **Cause:** The workflow has no post-publish reconcile step, or runs it only after releases that bypass the standing PR. The release's own push to `main` is a release commit, which `standing-pr update` skips.
 
-**Fix:** Run `standing-pr update --reconcile` (or `refresh-after-release`) after the standing-PR publish too, as the [example's `reconcile` job](../examples/ci/standing-pr/standing-pr.yml) does. See [Graduation rows](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
+**Fix:** Run `standing-pr update --reconcile` (or `refresh-after-release`) after the standing-PR publish too, as the [example's `reconcile` job](../examples/ci/standing-pr/standing-pr.yml) does. See [Graduation rows](../packages/release/docs/standing-pr.md#graduation-rows).
 
 ---
 

@@ -84,7 +84,7 @@ warning — you can do it, but you're told what you're splitting. Members of a l
 In standing-PR mode the checkboxes and scope labels are a **release-control surface** — they decide
 what publishes, and merging the PR is the publish. To restrict who can change them (e.g. let triagers
 label but not steer releases), see
-[Securing the standing PR](../packages/release/docs/ci-setup.md#securing-the-standing-pr).
+[Securing the standing PR](../packages/release/docs/standing-pr.md#securing-the-standing-pr).
 
 ## Choosing between them
 
