@@ -205,7 +205,7 @@ None of this applies to a ruleset's bypass actors. With the example's `GITHUB_TO
 
 ### Staleness guard
 
-The manifest records the override labels it was computed under. If the standing PR's labels are changed and it's merged before the triggered update re-runs (a narrow race), `standing-pr publish` detects that the merged PR's override labels no longer match the manifest and **refuses to publish** rather than shipping a release the labels no longer describe. So a mismatched manifest can never be released, even though merge itself isn't blocked. See [A refused publish](../../../docs/troubleshooting.md#a-refused-publish) for what to do next.
+The manifest records the override labels it was computed under. If the standing PR's labels are changed and it's merged before the triggered update re-runs (a narrow race), `standing-pr publish` detects that the merged PR's override labels no longer match the manifest and **refuses to publish** rather than shipping a release the labels no longer describe. So a mismatched manifest can never be released, even though merge itself isn't blocked. See [A refused publish](../../../docs/publish-recovery.md#a-refused-publish) for what to do next.
 
 ### Manifest integrity
 
@@ -379,17 +379,7 @@ In `standing-pr.yml`, the merge's push starts:
 
 ## Retrying a failed publish
 
-If a standing-PR publish fails partway through, add the **`release:retry`** label to the **merged** standing PR. The version commit is already on `main`. GitHub Releases are created only after every package succeeds. In per-package mode, tags for packages that published may already be on the remote — do not delete them. In the example:
-
-1. The `relay` job checks that the PR is a merged standing PR and the label is `release:retry`, then dispatches the workflow on `main` with the PR's number. Its guard hardcodes the label name (workflow `if` expressions can't read releasekit config), so renaming the label via `ci.labels.retry` requires updating the guard, and the `release` job's step that removes the label, to match.
-2. The `release` job checks out the PR's merge commit and re-runs the manifest-driven publish for that PR (`standing-pr publish --pr <n>`) — idempotent, so it re-publishes only the packages that did not land, then pushes tags and creates GitHub releases. It then removes the label, so each application is exactly one retry; re-apply it to retry again.
-3. The `reconcile` job runs `standing-pr update --reconcile`, rebuilding the standing PR now the release's tags exist.
-
-To retry without the label, run the workflow on `main` with the PR's number as its `pr` input.
-
-A publish that refused the manifest usually can't be retried this way; its failure report says whether it can, and otherwise to merge the next standing PR (see [A refused publish](../../../docs/troubleshooting.md#a-refused-publish)).
-
-Applying the label to a non-standing or unmerged PR doesn't match the relay's guard — nothing runs. A successful retry resolves the partial-publish failure report and clears the supersede warning from the next standing PR. Full recovery walkthrough: [Recovering from a failed publish](../../../docs/troubleshooting.md#recovering-from-a-failed-publish).
+Add the **`release:retry`** label to the **merged** standing PR. [Recovering from a failed publish](../../../docs/publish-recovery.md#retry-a-standing-pr-publish) says what the retry does, and what to do after a refused publish, which a retry usually can't fix.
 
 ## Troubleshooting
 

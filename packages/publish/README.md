@@ -57,7 +57,7 @@ releasekit-version --json --dry-run | releasekit-publish --dry-run
 
 Publish prepares files, creates the commit and tags locally, then publishes. What happens after a failure depends on the mode. The full order — batch, per-package, and standing-PR — is in [Publish order and partial failure](../../docs/architecture.md#publish-order-and-partial-failure).
 
-Registries run npm, then crates.io, then pub.dev. The first registry failure stops the run. Already-published versions are skipped on a re-run. Do not delete a tag for a version that was published.
+Registries run npm, then crates.io, then pub.dev. The first registry failure stops the run. To recover, see [Recovering from a failed publish](../../docs/publish-recovery.md).
 
 Transient registry errors, such as a timeout or HTTP 5xx, are [retried](../../docs/troubleshooting.md#transient-registry-error-during-publish-auto-retried) up to twice per package, and [rate limits](../../docs/troubleshooting.md#publish-waits-on-a-rate-limit) are waited out. Permanent errors, such as a rejected token, fail at once.
 
