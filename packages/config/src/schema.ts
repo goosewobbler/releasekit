@@ -24,7 +24,7 @@ export const GitConfigSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell: quote an argument that contains spaces, and run a project-local tool through npx or pnpm exec, since the GitHub Action doesn't put node_modules/.bin on the PATH. Pass a flag that skips files the formatter can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed.",
+      "Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell, so quote an argument that contains spaces. Run a project-local tool through npx or pnpm exec, and pass a flag that skips files it can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed.",
     ),
 });
 
@@ -100,7 +100,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .optional()
     .describe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-      'Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. \'v\'), ${packageName} (sanitized package name, e.g. \'scope-pkg\'), ${fullPackageName} (e.g. \'@scope/pkg\'), ${unscopedPackageName} (e.g. \'pkg\'; packages that share it get the same tags). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}".',
+      "Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'; packages that share it get the same tags). Defaults to \"${packageName}@${prefix}${version}\" with packageSpecificTags, otherwise \"${prefix}${version}\".",
     ),
   packageSpecificTags: z.boolean().default(false).describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
@@ -117,7 +117,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .record(z.string(), VersionGroupSchema)
     .optional()
     .describe(
-      'Named version groups. Each group binds a set of package patterns to a fixed, linked, or independent sync mode. fixed: any releasable change in any member releases ALL members at the shared group version (bump(max(member baselines))). linked: only members with releasable changes release, but every releasing member shares the same computed version. independent: only members with releasable changes release, each on its own commit-driven version line (no shared version), but the set is atomic — targeting any member pulls in the whole group. Packages not matched by any group version independently. A package may belong to at most one group. Set version.sync to false when using groups.',
+      'Named groups of packages that version together, each with its own sync mode. A package may belong to at most one group; a package in none versions independently. Set version.sync to false when using groups.',
     ),
   packages: z
     .array(z.string())
@@ -129,13 +129,13 @@ const VersionConfigBaseSchema = z.strictObject({
     .array(z.string())
     .optional()
     .describe(
-      'Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog, release notes and release body, covering those since that package’s previous release. A root changelog lists them once per run, alongside commits that touch no package. Default: none.',
+      'Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog and release notes.',
     ),
   primaryPackages: z
     .array(z.string())
     .default([])
     .describe(
-      "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them.",
+      "Packages users install, as exact names or globs. The standing-PR selection list groups other packages under them. In async mode or grouped releases, each one's release notes also list its group-mates' and internal dependencies' releases.",
     ),
   commitScopes: z
     .record(z.string(), z.string())
@@ -180,7 +180,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history.',
+      "Let `--stable --bump <type>` bump an already-stable manifest on a package's first release, e.g. 1.0.0 → 2.0.0. Otherwise the version step fails. Set it when importing a package with prior external version history.",
     ),
   zeroMajor: z
     .enum(['spec', 'strict'])
@@ -597,7 +597,7 @@ const LLMConfigBaseSchema = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+      "Merge each category's dependency updates into one entry, with an LLM-written description and every update's refs. Default: true.",
     ),
   categories: z
     .array(LLMCategorySchema)
@@ -616,7 +616,7 @@ const LLMConfigBaseSchema = z.strictObject({
       'Write in past tense ("Added feature", not "Add feature"). Be concise and user-focused. Lead with the impact, not the implementation detail.',
     )
     .describe(
-      'Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact.',
+      'Writing-style instruction for the enhance task, alone or combined with categorize, and for merged dependency updates. Default: past tense, concise and user-focused, leading with the impact.',
     ),
   scopes: ScopeConfigSchema.optional().describe('Validation of the scopes the LLM assigns to entries.'),
   prompts: LLMPromptsConfigSchema.optional().describe('Per-task prompt additions.'),
@@ -648,7 +648,7 @@ const LLMConfigBaseSchema = z.strictObject({
     .boolean()
     .default(false)
     .describe(
-      'Cache LLM responses on disk (under the OS temp dir), keyed by a hash of the provider, model, prompt, and request options. A re-run or backfill with the same inputs reuses the cached generation instead of re-calling the provider. Off by default.',
+      'Cache LLM responses on disk, under the OS temp dir, so a re-run with the same inputs reuses them instead of calling the provider again.',
     ),
 });
 
@@ -700,7 +700,7 @@ export const ContributorsConfigSchema = z.strictObject({
 export const ReleaseNotesConfigSchema = z
   .strictObject({
     file: ReleaseNotesFileConfigSchema.optional().describe(
-      'Optional in-repo file output. Omit to keep release notes only on the GitHub release body (the default). When set, writes one immutable Markdown file per version under `dir` — release-notes/<package>/<version>.md in a monorepo, release-notes/<version>.md in a single-package repo — giving a browsable, provider-independent per-release history. Not supported with `ci.releaseStrategy: "standing-pr"`.',
+      'Write one Markdown file per version under `dir`: `<package>/<version>.md` in a monorepo, `<version>.md` in a single-package repo. Omit to keep release notes only on the GitHub release. Not supported with `ci.releaseStrategy: "standing-pr"`.',
     ),
     templates: TemplateConfigSchema.optional().describe(
       'Template for rendering release notes (e.g. to add docs-site frontmatter). Takes precedence over LLM prose and the default formatted section.',
@@ -773,7 +773,7 @@ export const CILabelsConfigSchema = z.strictObject({
     .string()
     .default('graduate:')
     .describe(
-      'Prefix for per-package graduate labels on the standing PR. A `graduate:<package>` label graduates just that prerelease package (and, atomically, any fixed/linked group it belongs to) to its stable base version on the next update, while other prerelease packages stay on their line. The whole-batch `graduate` label still graduates everything. Standing-pr mode only.',
+      'Prefix for per-package graduate labels on the standing PR. A `graduate:<package>` label graduates that prerelease package, and any fixed or linked group it belongs to, to its stable base version. Standing-pr mode only.',
     ),
   prerelease: z
     .string()
@@ -819,7 +819,7 @@ export const StandingPrConfigSchema = z.strictObject({
     ),
   title: z.string().optional().describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-    "PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and carry no CI-skip marker. A title with a CI-skip marker is replaced by 'chore: release preparation'. So is one the skip patterns miss, if they match 'chore: release preparation'. The run warns either way. Default depends on the versioning strategy: 'chore: release ${tag}' in sync mode, 'chore: release ${count} package(s)' otherwise.",
+    "PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and must not contain a marker that skips CI, such as [skip ci]. Default: 'chore: release ${tag}' in sync mode, otherwise 'chore: release ${count} package(s)'.",
   ),
   labels: z
     .array(z.string())
@@ -858,9 +858,7 @@ export const StandingPrConfigSchema = z.strictObject({
       requiredPermission: z
         .enum(['admin', 'maintain', 'write'])
         .default('admin')
-        .describe(
-          'Minimum repository permission an actor needs to steer the standing PR — tick/untick selection checkboxes, flip per-row channel toggles, apply release labels, and (with branch protection) merge. Default: admin.',
-        ),
+        .describe('Minimum repository permission an actor needs to steer the standing PR.'),
       allowedActors: z
         .array(
           // `@octocat` (no slash) is neither a username nor a team and would silently match nobody.
@@ -871,13 +869,13 @@ export const StandingPrConfigSchema = z.strictObject({
         )
         .optional()
         .describe(
-          'Extra actors authorized regardless of permission level: GitHub usernames, or "@org/team-slug" to authorize a whole team. Team-membership checks need a token with read:org scope (a PAT or GitHub App), not the default GITHUB_TOKEN; without it, team entries fail closed — the 403 is surfaced as a warning and the actor is not authorized.',
+          'Extra actors authorized regardless of permission level: GitHub usernames, or "@org/team-slug" to authorize a whole team. Teams need a token with read:org scope (a PAT or GitHub App), not the default GITHUB_TOKEN.',
         ),
       enforceMergeAuthor: z
         .boolean()
         .default(true)
         .describe(
-          'Refuse to publish the standing PR, or to release from a merged PR, when the actor who merged it is not authorized or cannot be determined (defense-in-depth behind a branch-protection ruleset, which is the primary merge gate). Set false to rely on branch protection alone.',
+          'Refuse to publish the standing PR, or to release from a merged PR, when the actor who merged it is not authorized or cannot be determined. Set false to rely on branch protection alone.',
         ),
     })
     .optional()
@@ -888,13 +886,13 @@ export const StandingPrConfigSchema = z.strictObject({
     .enum(['streamlined', 'granular'])
     .default('streamlined')
     .describe(
-      'How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, coupled members shown read-only in a collapsed pane, and a held-back primary cascades to its unit. granular: every package keeps its own checkbox, nested under its primary, with no cascade. No effect when version.primaryPackages is empty.',
+      'How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, which also covers the packages grouped under it. granular: every package has its own checkbox, nested under its primary.',
     ),
   combinedChangelogFooter: z
     .boolean()
     .default(true)
     .describe(
-      'Append the de-duplicated combined-changelog footer to the standing PR: every change listed once, flat across packages and grouped by change type (Added/Changed/Fixed), breaking changes first. Set false to rely on the per-row changelogs; project-wide (shared) changes still show in their own block. Sync releases, which have no per-row changelogs, always show the footer.',
+      'Append a footer to the standing PR that lists every change once, across all packages. Set false to rely on the per-row changelogs. Sync releases always show it.',
     ),
   channelToggle: z
     .boolean()
@@ -932,7 +930,7 @@ export const CIConfigSchema = z.strictObject({
           .boolean()
           .default(false)
           .describe(
-            "After a standing-PR publish, or a `releasekit release` that pushes the release branch, mark the preview on open PRs into that branch as stale until the PR's next push or label change. `releasekit publish` on its own doesn't. Best-effort: a failure never fails the release.",
+            "After a standing-PR publish, or a `releasekit release` that pushes the release branch, mark the preview on open PRs into that branch as stale until the PR's next push or label change.",
           ),
       }),
     ])

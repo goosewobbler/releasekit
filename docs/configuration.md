@@ -39,7 +39,7 @@ Git configuration.
 | `push` | boolean | — | Whether to push changes to remote. Default: true. |
 | `httpsTokenEnv` | string | — | Environment variable name containing a GitHub token for HTTPS pushes |
 | `skipHooks` | boolean | — | Skip Git hooks when committing |
-| `formatCommand` | string | — | Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell: quote an argument that contains spaces, and run a project-local tool through npx or pnpm exec, since the GitHub Action doesn't put node_modules/.bin on the PATH. Pass a flag that skips files the formatter can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed. |
+| `formatCommand` | string | — | Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell, so quote an argument that contains spaces. Run a project-local tool through npx or pnpm exec, and pass a flag that skips files it can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed. |
 
 ---
 
@@ -60,13 +60,13 @@ Versioning configuration.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `tagTemplate` | string | — | Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'; packages that share it get the same tags). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}". |
+| `tagTemplate` | string | — | Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'; packages that share it get the same tags). Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}". |
 | `packageSpecificTags` | boolean | `false` | Tag each package separately, e.g. "scope-pkg@v1.2.3". tagTemplate must then contain ${packageName}, ${fullPackageName} or ${unscopedPackageName}. |
 | `preset` | `"angular"` \| `"conventionalcommits"` | `"conventionalcommits"` | Commit convention preset |
 | `sync` | boolean | `true` | Version every package in lockstep as one fixed group: one version, one changelog and one tag (one of each per package with packageSpecificTags), with the root manifests bumped too. Overrides version.groups, with a warning; set false to use groups. |
 | `packages` | `string[]` | `[]` | Packages to include in versioning. Empty includes every discovered package. `./` matches only a package at the repository root. |
-| `sharedPackages` | `string[]` | — | Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog, release notes and release body, covering those since that package’s previous release. A root changelog lists them once per run, alongside commits that touch no package. Default: none. |
-| `primaryPackages` | `string[]` | `[]` | Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them. |
+| `sharedPackages` | `string[]` | — | Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog and release notes. |
+| `primaryPackages` | `string[]` | `[]` | Packages users install, as exact names or globs. The standing-PR selection list groups other packages under them. In async mode or grouped releases, each one's release notes also list its group-mates' and internal dependencies' releases. |
 | `commitScopes` | object | — | Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn't change which package a commit counts toward. A package's unscoped name and directory name need no entry. |
 | `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | Which release the project-wide entries in the standing PR and the root changelog are listed since, with `sync: false` (see sharedPackages). "union" (default): the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": the newest release in the version record, so nothing recurs (recommended with per-package tags). |
 | `mainPackage` | string | — | The package whose repository URL a sync release uses. With packageSpecificTags off, it also names the changelog. Default: the root package. |
@@ -75,7 +75,7 @@ Versioning configuration.
 | `commitMessage` | string | — | Template for the release commit message. Supports ${version} (the first released version) and ${packageName} (the released packages). Default: 'chore: release ${packageName} v${version}' in sync mode; otherwise 'chore: release' followed by each released package and version. |
 | `versionPrefix` | string | `"v"` | Prefix for version tags. Set "" for tags like "1.2.3". |
 | `prereleaseIdentifier` | string | — | Identifier for prerelease versions (e.g., 'alpha', 'beta'). Default: 'next'. |
-| `allowFirstBump` | boolean | `false` | Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history. |
+| `allowFirstBump` | boolean | `false` | Let `--stable --bump <type>` bump an already-stable manifest on a package's first release, e.g. 1.0.0 → 2.0.0. Otherwise the version step fails. Set it when importing a package with prior external version history. |
 | `zeroMajor` | `"spec"` \| `"strict"` | `"spec"` | How a commit-inferred breaking change bumps a 0.x version. 'spec' (default): the minor (0.24.0 → 0.25.0). 'strict': the major (→ 1.0.0). An explicit major bump always gives 1.0.0. |
 
 ### `version.zeroMajor`
@@ -297,7 +297,7 @@ Release notes for the GitHub Release body and optional per-version files. Off un
 
 #### `notes.releaseNotes.file`
 
-Optional in-repo file output. Omit to keep release notes only on the GitHub release body (the default). When set, writes one immutable Markdown file per version under `dir` — release-notes/<package>/<version>.md in a monorepo, release-notes/<version>.md in a single-package repo — giving a browsable, provider-independent per-release history. Not supported with `ci.releaseStrategy: "standing-pr"`.
+Write one Markdown file per version under `dir`: `<package>/<version>.md` in a monorepo, `<version>.md` in a single-package repo. Omit to keep release notes only on the GitHub release. Not supported with `ci.releaseStrategy: "standing-pr"`.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
@@ -365,11 +365,11 @@ LLM configuration for release notes.
 | `baseURL` | string | — | Custom API base URL. Required for the openai-compatible provider. |
 | `apiKey` | string | — | API key. When unset, releasekit uses the key saved by releasekit-notes auth, then the provider's environment variable (e.g. OPENAI_API_KEY); prefer either to an inline key. |
 | `concurrency` | integer | — | Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5. |
-| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true. |
-| `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
+| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry, with an LLM-written description and every update's refs. Default: true. |
+| `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize, and for merged dependency updates. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
-| `cache` | boolean | `false` | Cache LLM responses on disk (under the OS temp dir), keyed by a hash of the provider, model, prompt, and request options. A re-run or backfill with the same inputs reuses the cached generation instead of re-calling the provider. Off by default. |
+| `cache` | boolean | `false` | Cache LLM responses on disk, under the OS temp dir, so a re-run with the same inputs reuses them instead of calling the provider again. |
 
 #### `notes.releaseNotes.llm.options`
 
@@ -476,7 +476,7 @@ PR preview comments showing what would be released if the PR is merged. `true`/`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `enabled` | boolean | `true` | Whether PR preview comments are posted. |
-| `markStaleAfterRelease` | boolean | `false` | After a standing-PR publish, or a `releasekit release` that pushes the release branch, mark the preview on open PRs into that branch as stale until the PR's next push or label change. `releasekit publish` on its own doesn't. Best-effort: a failure never fails the release. |
+| `markStaleAfterRelease` | boolean | `false` | After a standing-PR publish, or a `releasekit release` that pushes the release branch, mark the preview on open PRs into that branch as stale until the PR's next push or label change. |
 
 ### `ci.labels`
 
@@ -485,7 +485,7 @@ PR label names used for release control. Override to match your repository's lab
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `graduate` | string | `"release:graduate"` | Label that graduates a prerelease to its stable base version (e.g. 1.0.0-next.6 → 1.0.0). A standalone release trigger in label/direct mode; in standing-pr mode it sets the next merge to graduate. |
-| `graduatePackagePrefix` | string | `"graduate:"` | Prefix for per-package graduate labels on the standing PR. A `graduate:<package>` label graduates just that prerelease package (and, atomically, any fixed/linked group it belongs to) to its stable base version on the next update, while other prerelease packages stay on their line. The whole-batch `graduate` label still graduates everything. Standing-pr mode only. |
+| `graduatePackagePrefix` | string | `"graduate:"` | Prefix for per-package graduate labels on the standing PR. A `graduate:<package>` label graduates that prerelease package, and any fixed or linked group it belongs to, to its stable base version. Standing-pr mode only. |
 | `prerelease` | string | `"channel:prerelease"` | Label that makes the release a prerelease. In label-trigger mode it needs a bump label too. |
 | `skip` | string | `"release:skip"` | Label that stops a merged PR from releasing. Commit-trigger mode only; in label mode, leave off the bump label instead. |
 | `immediate` | string | `"release:immediate"` | Label to bypass the standing PR for one merge — triggers a direct release. Standing-pr mode only. |
@@ -503,14 +503,14 @@ Configuration for the standing release PR feature (ci.releaseStrategy: 'standing
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `branch` | string | `"release/next"` | Branch name for the standing release PR. Each update resets it to the base branch and force-pushes it, so don't commit to it. |
-| `title` | string | — | PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and carry no CI-skip marker. A title with a CI-skip marker is replaced by 'chore: release preparation'. So is one the skip patterns miss, if they match 'chore: release preparation'. The run warns either way. Default depends on the versioning strategy: 'chore: release ${tag}' in sync mode, 'chore: release ${count} package(s)' otherwise. |
+| `title` | string | — | PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and must not contain a marker that skips CI, such as [skip ci]. Default: 'chore: release ${tag}' in sync mode, otherwise 'chore: release ${count} package(s)'. |
 | `labels` | `string[]` | `["release"]` | Labels to apply to the standing release PR. Don't include bump, channel, scope or release labels: the standing PR reads its own labels as release overrides. |
 | `deleteBranchOnMerge` | boolean | `true` | Whether to auto-delete the release branch after the PR is merged. Publish keeps it if an update has moved it since the merge, or if the merged PR's head commit can't be read. |
 | `mergeMethod` | `"merge"` \| `"squash"` \| `"rebase"` | `"merge"` | Merge method for releasekit standing-pr merge. Use 'squash' or 'rebase' so the release commit's subject reaches the base branch, where release.ci.skipPatterns can match it. |
 | `minAge` | string | — | Minimum age of the standing PR, counted from when it was first opened, before it can be merged. Duration string, e.g. '6h', '30m', '1d'. Gate enforced via the releasekit/standing-pr commit status check; configure it as a required status check in branch protection to block merges. |
 | `minPackages` | integer | — | Minimum number of packages with releasable changes required to create or maintain the standing PR. Below this threshold the PR is closed and no new PR is opened. |
-| `selection` | `"streamlined"` \| `"granular"` | `"streamlined"` | How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, coupled members shown read-only in a collapsed pane, and a held-back primary cascades to its unit. granular: every package keeps its own checkbox, nested under its primary, with no cascade. No effect when version.primaryPackages is empty. |
-| `combinedChangelogFooter` | boolean | `true` | Append the de-duplicated combined-changelog footer to the standing PR: every change listed once, flat across packages and grouped by change type (Added/Changed/Fixed), breaking changes first. Set false to rely on the per-row changelogs; project-wide (shared) changes still show in their own block. Sync releases, which have no per-row changelogs, always show the footer. |
+| `selection` | `"streamlined"` \| `"granular"` | `"streamlined"` | How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, which also covers the packages grouped under it. granular: every package has its own checkbox, nested under its primary. |
+| `combinedChangelogFooter` | boolean | `true` | Append a footer to the standing PR that lists every change once, across all packages. Set false to rely on the per-row changelogs. Sync releases always show it. |
 | `channelToggle` | boolean | `false` | Add a nested checkbox under each stable row of the standing-PR selection list to ship that package (and its group) as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag). The graduate-to-stable checkbox under a prerelease row is always shown. |
 | `summaryTable` | boolean | `false` | Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. |
 
@@ -520,9 +520,9 @@ Restrict who can steer the standing PR — its selection checkboxes, per-row cha
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `requiredPermission` | `"admin"` \| `"maintain"` \| `"write"` | `"admin"` | Minimum repository permission an actor needs to steer the standing PR — tick/untick selection checkboxes, flip per-row channel toggles, apply release labels, and (with branch protection) merge. Default: admin. |
-| `allowedActors` | `string[]` | — | Extra actors authorized regardless of permission level: GitHub usernames, or "@org/team-slug" to authorize a whole team. Team-membership checks need a token with read:org scope (a PAT or GitHub App), not the default GITHUB_TOKEN; without it, team entries fail closed — the 403 is surfaced as a warning and the actor is not authorized. |
-| `enforceMergeAuthor` | boolean | `true` | Refuse to publish the standing PR, or to release from a merged PR, when the actor who merged it is not authorized or cannot be determined (defense-in-depth behind a branch-protection ruleset, which is the primary merge gate). Set false to rely on branch protection alone. |
+| `requiredPermission` | `"admin"` \| `"maintain"` \| `"write"` | `"admin"` | Minimum repository permission an actor needs to steer the standing PR. |
+| `allowedActors` | `string[]` | — | Extra actors authorized regardless of permission level: GitHub usernames, or "@org/team-slug" to authorize a whole team. Teams need a token with read:org scope (a PAT or GitHub App), not the default GITHUB_TOKEN. |
+| `enforceMergeAuthor` | boolean | `true` | Refuse to publish the standing PR, or to release from a merged PR, when the actor who merged it is not authorized or cannot be determined. Set false to rely on branch protection alone. |
 
 ---
 
