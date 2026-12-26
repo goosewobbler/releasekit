@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Change,
+  renderBundledBlocks,
   renderChangelogBlock,
   resolvePackageNotes,
   sharedPackageEntriesOf,
@@ -88,6 +89,19 @@ describe('resolvePackageNotes', () => {
     });
   });
 
+  it('should hide an entry assigned to other primaries, keeping one assigned to this primary or to none', () => {
+    const entry = (description: string, primaries?: string[]) => ({ type: 'fix', description, primaries });
+    const entries = [entry('for cli', ['cli']), entry('for both', ['cli', 'app']), entry('for everyone')];
+    const releases = [
+      { packageName: 'core', version: '1.0.1', entries },
+      { packageName: 'core', version: '1.0.2', entries: [entry('for cli', ['cli'])] },
+    ];
+
+    expect(notesOf(releases, [{ packageName: 'core', versions: ['1.0.1', '1.0.2'] }]).bundled).toEqual([
+      { packageName: 'core', version: '1.0.1', entries: entries.slice(1) },
+    ]);
+  });
+
   it('should drop a version that holds only a placeholder from the range', () => {
     const fix = { type: 'fix', description: 'Fix utils' };
     const releases = [
@@ -124,6 +138,76 @@ describe('resolvePackageNotes', () => {
       { packageName: 'plugin', version: '1.1.0', entries: [shared] },
       { packageName: 'webdriver', version: '2.0.1', entries: [own] },
     ]);
+  });
+
+  describe('with release links', () => {
+    beforeEach(() => {
+      vi.stubEnv('GITHUB_REPOSITORY', undefined);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const shared = { id: 'aaaaaaaaaaaa', type: 'fix', description: 'format the crates' };
+    const drop = { id: 'bbbbbbbbbbbb', type: 'feat', description: 'drop the old API', breaking: true };
+    const app = {
+      packageName: 'app',
+      version: '2.0.0',
+      entries: [],
+      bundled: [
+        { packageName: '@scope/plugin', versions: ['1.0.0', '1.1.0'] },
+        { packageName: 'core', versions: ['3.0.0'] },
+      ],
+    };
+    const bundledReleases = [
+      { packageName: '@scope/plugin', version: '1.0.0', tag: '@scope/plugin@v1.0.0', entries: [shared] },
+      { packageName: 'core', version: '3.0.0', tag: 'core@v3.0.0', entries: [shared] },
+    ];
+    const plugin = { packageName: '@scope/plugin', version: '1.1.0', tag: '@scope/plugin@v1.1.0', entries: [drop] };
+    const bundledWith = (repoUrl: string | null, releases = bundledReleases) =>
+      resolvePackageNotes(
+        { changelogs: [app, plugin], bundledReleases: releases },
+        { ...app, repoUrl },
+        { perPackage: true, skipPackages: ['core'] },
+      ).bundled;
+    const url = 'https://github.com/o/r/releases/tag/%40scope%2Fplugin%40v';
+
+    it('should link a package with its own releases, keeping its breaking entries and leaving shared ones to a full section', () => {
+      expect(bundledWith('https://github.com/o/r')).toEqual([
+        {
+          packageName: '@scope/plugin',
+          firstVersion: '1.0.0',
+          version: '1.1.0',
+          releases: [
+            { version: '1.0.0', url: `${url}1.0.0` },
+            { version: '1.1.0', url: `${url}1.1.0` },
+          ],
+          entries: [drop],
+          linkedEntries: [shared],
+        },
+        { packageName: 'core', version: '3.0.0', entries: [shared] },
+      ]);
+      expect(renderBundledBlocks(bundledWith('https://github.com/o/r'), 3, 'link', null)[0]).toBe(
+        `### @scope/plugin 1.0.0 → 1.1.0\n\nRelease notes: [1.0.0](${url}1.0.0), [1.1.0](${url}1.1.0)\n\n` +
+          '#### Breaking\n\n- drop the old API',
+      );
+    });
+
+    it.each([
+      ['a repository that is not on GitHub', 'https://gitlab.com/o/r', bundledReleases],
+      ['no repository', null, bundledReleases],
+      ['a version with no recorded tag', 'https://github.com/o/r', bundledReleases.map(({ tag: _, ...r }) => r)],
+      [
+        "a tag that only contains the package's name",
+        'https://github.com/o/r',
+        bundledReleases.map((r) => ({ ...r, tag: `myplugin-v${r.version}` })),
+      ],
+    ])('should bundle in full with %s', (_, repoUrl, releases) => {
+      expect(bundledWith(repoUrl, releases)).toEqual([
+        { packageName: '@scope/plugin', firstVersion: '1.0.0', version: '1.1.0', entries: [shared, drop] },
+      ]);
+    });
   });
 
   describe('with prereleases', () => {

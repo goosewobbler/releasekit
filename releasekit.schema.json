@@ -157,7 +157,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Maps a commit scope to the package it names, such as { \"api\": \"@myorg/api-server\" }. It doesn't change which package a commit counts toward. A package's unscoped name and its directory name already match it, so they need no entry. Notes and changelogs don't label an entry with a scope that just repeats the name of the package it is listed under.",
+          "description": "Maps a commit scope to the package it names, for notes and changelogs, such as { \"api\": \"@myorg/api-server\" }. It doesn't change which package a commit counts toward. A package's unscoped name and directory name need no entry.",
           "propertyNames": {
             "type": "string"
           }
@@ -804,6 +804,10 @@
                         }
                       },
                       "description": "LLM tasks to run. Each is off unless set to true."
+                    },
+                    "combineDependencies": {
+                      "type": "boolean",
+                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
                     },
                     "categories": {
                       "type": "array",

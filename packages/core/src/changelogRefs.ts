@@ -36,29 +36,32 @@ export function renderIssueRefs(
   issueIds: string[],
   mode: ChangelogRefsMode,
   repoUrl: string | null,
-  prNumber?: string,
+  prNumber?: string | readonly string[],
 ): string {
   if (mode === 'strip') {
     return '';
   }
   const ids = issueIds ?? [];
-  // prNumber is normally already in issueIds; fold it in defensively so no path can silently drop it.
-  const allIds =
-    prNumber && !ids.some((id) => Number(id.replace(/^#/, '')) === Number(prNumber.replace(/^#/, '')))
-      ? [prNumber, ...ids]
-      : ids;
+  const numberOf = (ref: string) => Number(ref.replace(/^#/, ''));
+  const prs = [prNumber ?? []].flat().filter((pr) => pr !== '');
+  // A PR is normally already in issueIds; fold it in defensively so no path can silently drop it.
+  const allIds = [...prs.filter((pr) => !ids.some((id) => numberOf(id) === numberOf(pr))), ...ids];
   if (allIds.length === 0) {
     return '';
   }
 
   const ownerRepo = mode === 'link' && repoUrl ? parseGitHubOwnerRepo(repoUrl) : null;
 
-  if (ownerRepo && prNumber) {
+  if (ownerRepo && prs.length > 0) {
     const { owner, repo } = ownerRepo;
-    const pr = prNumber.replace(/^#/, '');
     // `PR #503`, not a bare `#503`: GitHub expands a bare PR link into an inline card that duplicates the entry.
-    const prPart = `PR [#${pr}](https://github.com/${owner}/${repo}/pull/${pr})`;
-    const closes = allIds.map((raw) => raw.replace(/^#/, '')).filter((num) => Number(num) !== Number(pr));
+    const prPart = `${prs.length > 1 ? 'PRs' : 'PR'} ${prs
+      .map((raw) => raw.replace(/^#/, ''))
+      .map((pr) => `[#${pr}](https://github.com/${owner}/${repo}/pull/${pr})`)
+      .join(', ')}`;
+    const closes = allIds
+      .map((raw) => raw.replace(/^#/, ''))
+      .filter((num) => !prs.some((pr) => numberOf(pr) === Number(num)));
     if (closes.length === 0) {
       return `(${prPart})`;
     }
@@ -165,6 +168,8 @@ export interface ChangelogEntryLineInput {
   leadIn?: string;
   issueIds?: string[];
   prNumber?: string;
+  /** In place of `prNumber`, on an entry that combines several. */
+  prNumbers?: string[];
   /** Trusted Markdown between the description and refs, used for contributor thanks in release notes. */
   descriptionSuffix?: string;
 }
@@ -178,12 +183,12 @@ export function renderChangelogEntryLine(
 ): string {
   const description = neutralizeDescriptionRefs(
     entry.description,
-    [...(entry.issueIds ?? []), entry.prNumber],
+    [...(entry.issueIds ?? []), ...(entry.prNumbers ?? [entry.prNumber])],
     mode,
     repoUrl,
   );
   const label = entry.leadIn || entry.scope;
-  const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumber);
+  const refs = renderIssueRefs(entry.issueIds ?? [], mode, repoUrl, entry.prNumbers ?? entry.prNumber);
   const descriptionLine = `- ${label ? `**${label}**: ` : ''}${description}`;
   const ending = `${refs ? ` ${refs}` : ''}${suffix}`;
   const credited = entry.descriptionSuffix;

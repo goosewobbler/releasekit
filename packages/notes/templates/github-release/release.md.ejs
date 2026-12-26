@@ -29,6 +29,10 @@
 <% version.bundled.forEach(function(pkg) { -%>
 
 ### <%- pkg.packageName %> <% if (pkg.firstVersion) { %><%- pkg.firstVersion %> → <% } %><%- pkg.version %>
+<% if (pkg.releases) { -%>
+
+Release notes: <%- pkg.releases.map(function(r) { return '[' + r.version + '](' + r.url + ')'; }).join(', ') %>
+<% } -%>
 <% pkg.sections.forEach(function(section) { -%>
 
 #### <%- section.label %>

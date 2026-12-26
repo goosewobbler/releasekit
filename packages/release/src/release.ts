@@ -180,7 +180,9 @@ async function runNotesPhase(
   let notes: Awaited<ReturnType<typeof runNotesStep>> | undefined;
   if (!options.skipNotes) {
     info('Generating release notes...');
-    notes = await runNotesStep(versionOutput, options);
+    notes = await runNotesStep(versionOutput, options, {
+      linkReleases: !options.skipPublish && !options.skipGithubRelease,
+    });
     success('Release notes generated');
   }
 

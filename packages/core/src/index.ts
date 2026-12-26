@@ -13,10 +13,12 @@ export {
   type Change,
   ChangeIndex,
   type ChangelogBlockEntry,
+  type PackageReleaseSettings,
   PROJECT_WIDE_HEADING,
   renderBundledBlocks,
   renderChangelogBlock,
   renderChangelogSections,
+  repoUrlFallback,
   resolvePackageNotes,
   sharedPackageEntriesOf,
   shownBundledEntries,
@@ -123,7 +125,13 @@ export type {
   VersionPackageChangelog,
   VersionPackageUpdate,
 } from './types.js';
-export { assertNotOption, matchesPackageName, sanitizePackageName, unscopedPackageName } from './utils.js';
+export {
+  assertNotOption,
+  matchesPackageName,
+  sanitizePackageName,
+  startsWithPackageName,
+  unscopedPackageName,
+} from './utils.js';
 export {
   compareVersions,
   containsVersion,

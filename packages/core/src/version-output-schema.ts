@@ -9,6 +9,7 @@ export const VersionChangelogEntrySchema = z.looseObject({
   prNumber: z.string().optional(),
   scope: z.string().optional(),
   packageScope: z.string().optional(),
+  primaries: z.array(z.string()).optional(),
   originalType: z.string().optional(),
   breaking: z.boolean().optional(),
   sharedPackage: z.boolean().optional(),
@@ -42,7 +43,12 @@ export const VersionOutputSchema = z.looseObject({
   sharedEntries: z.array(VersionChangelogEntrySchema).optional(),
   bundledReleases: z
     .array(
-      z.looseObject({ packageName: z.string(), version: z.string(), entries: z.array(VersionChangelogEntrySchema) }),
+      z.looseObject({
+        packageName: z.string(),
+        version: z.string(),
+        tag: z.string().optional(),
+        entries: z.array(VersionChangelogEntrySchema),
+      }),
     )
     .optional(),
   commitMessage: z.string().optional(),

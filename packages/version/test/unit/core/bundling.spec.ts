@@ -48,8 +48,10 @@ const packages = [pkg('app', ['lib']), pkg('cli', ['lib', 'app']), pkg('lib')];
 
 /** One line of history: each commit descends from those before it. */
 const commits = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'HEAD'];
+let tags: string[] = [];
 const git = {
   isAncestor: async (commit: string, of: string) => commits.indexOf(commit) <= commits.indexOf(of),
+  refExists: async (ref: string) => tags.includes(ref),
   independent: async (list: string[]) => [list.reduce((a, b) => (commits.indexOf(a) > commits.indexOf(b) ? a : b))],
 } as unknown as Git;
 
@@ -98,6 +100,7 @@ describe('recordBundledReleases', () => {
   beforeEach(() => {
     enableJsonOutput(true);
     setVersioningStrategy('async');
+    tags = [];
     currents = {
       app: { version: '1.1.0', recorded: true, at: 'c3' },
       cli: { version: '1.0.0', recorded: true, at: 'c1' },
@@ -132,6 +135,33 @@ describe('recordBundledReleases', () => {
       'lib@1.0.1': 'commits in c0..c2',
       'lib@1.0.2': 'commits in c2..c4',
     });
+  });
+
+  it("should leave a dependency's release out of the primaries its commits' scopes don't name", async () => {
+    vi.mocked(commitParser.readCommitRange).mockImplementation(async (_dir, range) =>
+      rangeOf([{ type: 'fix', description: `commits in ${range}`, scope: 'cli' }]),
+    );
+    changelog('app', 'c3', '1.2.0');
+    changelog('cli', 'c1', '1.0.1');
+
+    await bundle();
+
+    expect(Object.fromEntries(getJsonData().changelogs.map((c) => [c.packageName, c.bundled]))).toEqual({
+      app: undefined,
+      cli: [{ packageName: 'lib', versions: ['1.0.1', '1.0.2'] }],
+    });
+  });
+
+  it("should record an earlier release's tag, when it has one", async () => {
+    tags = ['refs/tags/lib@v1.0.2'];
+    changelog('cli', 'c1', '1.0.1');
+
+    await bundle(packages, { ...config, packageSpecificTags: true });
+
+    expect(getJsonData().bundledReleases?.map((r) => [r.version, r.tag])).toEqual([
+      ['1.0.1', undefined],
+      ['1.0.2', 'lib@v1.0.2'],
+    ]);
   });
 
   it('should bundle nothing in a sync release', async () => {
@@ -178,7 +208,8 @@ describe('recordBundledReleases', () => {
     expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.1.0'] }]);
   });
 
-  it("should start a dependency's first recorded release at the newest earlier release of any package", async () => {
+  it("should start a dependency's first recorded release at the newest earlier release of any package, without its tag", async () => {
+    tags = ['refs/tags/newdep@v1.0.0'];
     changelog('app', 'c3', '1.2.0');
     vi.mocked(history.recordedReleases).mockResolvedValue(
       new Map([
@@ -187,7 +218,7 @@ describe('recordBundledReleases', () => {
       ]),
     );
 
-    await bundle([pkg('app', ['newdep']), pkg('newdep')]);
+    await bundle([pkg('app', ['newdep']), pkg('newdep')], { ...config, packageSpecificTags: true });
 
     expect(getJsonData().bundledReleases).toEqual([
       { packageName: 'newdep', version: '1.0.0', entries: [{ type: 'fix', description: 'commits in c3..c5' }] },

@@ -37,7 +37,7 @@ export function releaseEntries(context: TemplateContext): ChangelogEntry[] {
   return [
     ...context.entries,
     ...(context.sharedEntries ?? []),
-    ...(context.bundled ?? []).flatMap((pkg) => pkg.entries),
+    ...(context.bundled ?? []).flatMap((pkg) => [...pkg.entries, ...(pkg.linkedEntries ?? [])]),
   ];
 }
 
@@ -68,21 +68,25 @@ export function withContributors(
 
   const entries = context.entries.map(credit);
   const sharedEntries = context.sharedEntries?.map(credit);
-  const bundled = context.bundled?.map((pkg) => ({ ...pkg, entries: pkg.entries.map(credit) }));
+  const bundled = context.bundled?.map((pkg) => ({
+    ...pkg,
+    entries: pkg.entries.map(credit),
+    ...(pkg.linkedEntries ? { linkedEntries: pkg.linkedEntries.map(credit) } : {}),
+  }));
+  const credited = {
+    ...context,
+    entries,
+    ...(sharedEntries ? { sharedEntries } : {}),
+    ...(bundled ? { bundled } : {}),
+  };
   const contributors: string[] = [];
   const seen = new Set<string>();
-  for (const entry of [...entries, ...(sharedEntries ?? []), ...(bundled ?? []).flatMap((pkg) => pkg.entries)]) {
+  for (const entry of releaseEntries(credited)) {
     if (entry.author && !seen.has(entry.author.toLowerCase())) {
       seen.add(entry.author.toLowerCase());
       contributors.push(entry.author);
     }
   }
 
-  return {
-    ...context,
-    entries,
-    ...(sharedEntries ? { sharedEntries } : {}),
-    ...(bundled ? { bundled } : {}),
-    contributors,
-  };
+  return { ...credited, contributors };
 }

@@ -1,5 +1,11 @@
 import type { MonorepoConfig } from '@releasekit/config';
-import type { BundledPackage, ChangelogRefsMode, VersionBundledPackage, VersionBundledRelease } from '@releasekit/core';
+import type {
+  BundledPackage,
+  ChangelogRefsMode,
+  PackageReleaseSettings,
+  VersionBundledPackage,
+  VersionBundledRelease,
+} from '@releasekit/core';
 import type { RetryOptions } from '../utils/retry.js';
 
 export type { RetryOptions };
@@ -25,11 +31,16 @@ export interface ChangelogEntry {
   /** The PR this entry shipped through (trailing `(#N)` of a squash-merge subject); marks which of
    *  {@link issueIds} is the PR vs. a closed issue. */
   prNumber?: string;
+  /** In place of {@link prNumber}, on an entry that combines several. */
+  prNumbers?: string[];
   scope?: string;
   packageScope?: string;
+  primaries?: string[];
   originalType?: string;
   breaking?: boolean;
   leadIn?: string;
+  /** Set before the LLM tasks run, because categorizing replaces the scope: this entry updates a dependency. */
+  dependency?: boolean;
   /** On a project-wide entry: its commit touched a `sharedPackages` package, so every package's notes list it. */
   sharedPackage?: boolean;
   /** The credited PR author's @username in release notes and their templates. */
@@ -109,11 +120,8 @@ export interface TemplateSection {
 }
 
 /** What a template sees for one version. */
-export interface TemplateBundledPackage {
-  packageName: string;
-  /** Set when the package released more than once since the primary's previous release. */
-  firstVersion?: string;
-  version: string;
+export interface TemplateBundledPackage extends Omit<BundledPackage<ChangelogEntry>, 'entries' | 'linkedEntries'> {
+  /** Only its breaking changes when `releases` is set. */
   sections: TemplateSection[];
 }
 
@@ -185,6 +193,8 @@ export interface ScopeConfig {
 export interface Config {
   changelog?: false | ChangelogConfig;
   releaseNotes?: false | ReleaseNotesConfig;
+  /** The release's `publish.githubRelease`, absent when its GitHub releases can't be linked for a package's notes. */
+  githubRelease?: PackageReleaseSettings;
   monorepo?: MonorepoConfig;
 }
 
@@ -229,7 +239,9 @@ export interface LLMConfig {
   examples?: number;
   categoryOrder?: string[];
   cache?: boolean;
-  categories?: Array<{ name: string; description: string; scopes?: string[] }>;
+  /** Merge each category's dependency updates into one entry. Default true. */
+  combineDependencies?: boolean;
+  categories?: LLMCategory[];
   style?: string;
   scopes?: ScopeConfig;
   prompts?: {

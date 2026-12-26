@@ -123,6 +123,7 @@ const llm = (tasks: Record<string, boolean>) => ({
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -136,6 +137,25 @@ async function render(config: Config) {
 }
 
 describe('Bundled release notes', () => {
+  it("should link a package's own release through the current repository when no manifest names one", async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', 'o/r');
+    vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com');
+    const output = JSON.parse(versionOutput);
+    output.changelogs[1].tag = 'plugin@v1.1.0';
+    const config = {
+      releaseNotes: {},
+      changelog: false as const,
+      githubRelease: { perPackage: true, skipPackages: [] },
+    };
+
+    const { releaseNotes } = await processInput(JSON.stringify(output), config, false);
+
+    expect(releaseNotes?.app).toContain(
+      '### plugin 1.1.0\n\nRelease notes: [1.1.0](https://github.com/o/r/releases/tag/plugin%40v1.1.0)',
+    );
+    expect(releaseNotes?.app).not.toContain('fix plugin');
+  });
+
   it("should follow the primary's own notes in the release body and notes file, but not the changelog", async () => {
     const out = await render({
       changelog: { mode: 'root', file: path.join(tmpDir, 'CHANGELOG.md') },

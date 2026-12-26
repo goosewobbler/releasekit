@@ -148,6 +148,7 @@ function warningsNaming(tag: string): string[] {
 
 describe('GitHub release bodies in the publish pipeline', () => {
   beforeEach(() => {
+    vi.stubEnv('GITHUB_REPOSITORY', undefined);
     vi.clearAllMocks();
     notesFiles.clear();
     vi.mocked(execCommand).mockImplementation(recordNotesFile);
@@ -446,6 +447,32 @@ describe('GitHub release bodies in the publish pipeline', () => {
 
     expect(releaseBodies()['pkg-a/1.2.3']).toBe(
       '### Fixed\n\n- Fix pkg-a\n\n### lib 1.0.1\n\n#### Fixed\n\n- Fix lib\n\n### pkg-b 1.2.3\n\n#### Fixed\n\n- Fix pkg-b',
+    );
+  });
+
+  it("should link a bundled package's own release unless skipPackages leaves it without one", async () => {
+    vi.stubEnv('GITHUB_REPOSITORY', 'owner/repo');
+    const input = recordChangelogTags(perPackageInput({ 'pkg-a': 'pkg-a/1.2.3', 'pkg-b': 'pkg-b/1.2.3' }));
+    input.changelogs = input.changelogs.map((c) =>
+      c.packageName === 'pkg-a' ? { ...c, bundled: [{ packageName: 'pkg-b', versions: ['1.2.3'] }] } : c,
+    );
+    const config = getDefaultConfig();
+
+    await runPipeline(input, config, options);
+    const linked = releaseBodies()['pkg-a/1.2.3'];
+    vi.mocked(execCommand).mockClear();
+    await runPipeline(
+      input,
+      { ...config, githubRelease: { ...config.githubRelease, skipPackages: ['pkg-b'] } },
+      options,
+    );
+
+    expect(linked).toBe(
+      '### Fixed\n\n- Fix pkg-a\n\n### pkg-b 1.2.3\n\n' +
+        'Release notes: [1.2.3](https://github.com/owner/repo/releases/tag/pkg-b%2F1.2.3)',
+    );
+    expect(releaseBodies()['pkg-a/1.2.3']).toBe(
+      '### Fixed\n\n- Fix pkg-a\n\n### pkg-b 1.2.3\n\n#### Fixed\n\n- Fix pkg-b',
     );
   });
 

@@ -141,7 +141,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .record(z.string(), z.string())
     .default({})
     .describe(
-      'Maps a commit scope to the package it names, such as { "api": "@myorg/api-server" }. It doesn\'t change which package a commit counts toward. A package\'s unscoped name and its directory name already match it, so they need no entry. Notes and changelogs don\'t label an entry with a scope that just repeats the name of the package it is listed under.',
+      'Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn\'t change which package a commit counts toward. A package\'s unscoped name and directory name need no entry.',
     ),
   sharedChangelogFloor: z
     .enum(['union', 'sinceLastRelease'])
@@ -593,6 +593,12 @@ const LLMConfigBaseSchema = z.strictObject({
     ),
   retry: LLMRetryConfigSchema.optional().describe('Retries for LLM requests that fail with a retryable error.'),
   tasks: LLMTasksConfigSchema.optional().describe('LLM tasks to run. Each is off unless set to true.'),
+  combineDependencies: z
+    .boolean()
+    .optional()
+    .describe(
+      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+    ),
   categories: z
     .array(LLMCategorySchema)
     .default(() => [
