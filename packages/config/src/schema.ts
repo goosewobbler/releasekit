@@ -24,7 +24,7 @@ export const GitConfigSchema = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell: quote an argument that contains spaces, and run a project-local tool through npx or pnpm exec, since the GitHub Action doesn't put node_modules/.bin on the PATH. Pass a flag that skips files the formatter can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed.",
+      "Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell, so quote an argument that contains spaces. Run a project-local tool through npx or pnpm exec, and pass a flag that skips files it can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed.",
     ),
 });
 
@@ -100,7 +100,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .optional()
     .describe(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-      'Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. \'v\'), ${packageName} (sanitized package name, e.g. \'scope-pkg\'), ${fullPackageName} (e.g. \'@scope/pkg\'), ${unscopedPackageName} (e.g. \'pkg\'; packages that share it get the same tags). Example: "${packageName}-${prefix}${version}" produces "scope-pkg-v1.2.3". Defaults to "${packageName}@${prefix}${version}" with packageSpecificTags, otherwise "${prefix}${version}".',
+      "Template for Git tags, ending with ${version}. Available variables: ${version} (version number), ${prefix} (versionPrefix value, e.g. 'v'), ${packageName} (sanitized package name, e.g. 'scope-pkg'), ${fullPackageName} (e.g. '@scope/pkg'), ${unscopedPackageName} (e.g. 'pkg'; packages that share it get the same tags). Defaults to \"${packageName}@${prefix}${version}\" with packageSpecificTags, otherwise \"${prefix}${version}\".",
     ),
   packageSpecificTags: z.boolean().default(false).describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
@@ -135,7 +135,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .array(z.string())
     .default([])
     .describe(
-      "Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases.",
+      "Packages users install, as exact names or globs. The standing-PR selection list groups other packages under them. In async mode or grouped releases, each one's release notes also list its group-mates' and internal dependencies' releases.",
     ),
   commitScopes: z
     .record(z.string(), z.string())
@@ -819,7 +819,7 @@ export const StandingPrConfigSchema = z.strictObject({
     ),
   title: z.string().optional().describe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: documenting placeholder syntax to the user
-    "PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and carry no CI-skip marker. Default: 'chore: release ${tag}' in sync mode, otherwise 'chore: release ${count} package(s)'.",
+    "PR title template. Variables: ${count} (publishable package count), ${version} (the first publishable package's new version), ${tag} (version with tag prefix). Also the release commit's subject, so it must match a release.ci.skipPatterns entry and must not contain a marker that skips CI, such as [skip ci]. Default: 'chore: release ${tag}' in sync mode, otherwise 'chore: release ${count} package(s)'.",
   ),
   labels: z
     .array(z.string())
@@ -858,9 +858,7 @@ export const StandingPrConfigSchema = z.strictObject({
       requiredPermission: z
         .enum(['admin', 'maintain', 'write'])
         .default('admin')
-        .describe(
-          'Minimum repository permission an actor needs to steer the standing PR — tick/untick selection checkboxes, flip per-row channel toggles, apply release labels, and (with branch protection) merge. Default: admin.',
-        ),
+        .describe('Minimum repository permission an actor needs to steer the standing PR.'),
       allowedActors: z
         .array(
           // `@octocat` (no slash) is neither a username nor a team and would silently match nobody.
@@ -888,7 +886,7 @@ export const StandingPrConfigSchema = z.strictObject({
     .enum(['streamlined', 'granular'])
     .default('streamlined')
     .describe(
-      'How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, coupled members shown read-only in a collapsed pane, and a held-back primary cascades to its unit. granular: every package keeps its own checkbox, nested under its primary, with no cascade. No effect when version.primaryPackages is empty.',
+      'How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, which also covers the packages grouped under it. granular: every package has its own checkbox, nested under its primary.',
     ),
   combinedChangelogFooter: z
     .boolean()
