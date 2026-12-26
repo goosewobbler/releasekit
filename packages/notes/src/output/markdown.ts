@@ -155,7 +155,7 @@ export function contributorsBlock(
 }
 
 export function linksBlock(context: TemplateContext, config: LinksConfig | undefined): string | undefined {
-  if (!context.enhanced?.categories?.length) {
+  if (!context.enhanced?.categories) {
     return undefined;
   }
   const links = resolveLinks(context.entries, config);

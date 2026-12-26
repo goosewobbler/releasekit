@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { assertLlmModel, configuredRefsMode, runsLlmTasks } from '@releasekit/config';
 import {
   BREAKING_SECTION,
+  type BundledPackage,
   debug,
   groupChangelogSections,
   info,
@@ -419,6 +420,30 @@ async function processWithLLM(
   };
 }
 
+function withBundled(
+  ctx: TemplateContext,
+  bundled: BundledPackage<ChangelogEntry>[],
+  foldDependencies: boolean,
+): TemplateContext {
+  if (bundled.length === 0) {
+    return ctx;
+  }
+  // A primary bumped only for its bundled packages: they are its notes, not its placeholder.
+  const entries = ctx.entries.filter((e) => e.description !== `Update version to ${ctx.version}`);
+  if (!foldDependencies) {
+    return { ...ctx, entries, bundled };
+  }
+  const moves = (e: ChangelogEntry): boolean => !e.breaking && Boolean(markDependencyEntry(e).dependency);
+  const kept = bundled
+    .map((pkg) => ({ ...pkg, entries: pkg.entries.filter((e) => !moves(e)) }))
+    .filter((pkg) => pkg.releases || pkg.entries.length > 0);
+  return {
+    ...ctx,
+    entries: [...entries, ...bundled.flatMap((pkg) => pkg.entries.filter(moves))],
+    ...(kept.length > 0 ? { bundled: kept } : {}),
+  };
+}
+
 function withoutThanks(ctx: TemplateContext): TemplateContext {
   const strip = (entries: ChangelogEntry[]): ChangelogEntry[] =>
     entries.map(({ descriptionSuffix: _thanks, ...entry }) => entry);
@@ -514,7 +539,6 @@ export async function runPipeline(
   const notesByPackage = new Map(
     input.packages.map((pkg) => [pkg.packageName, resolvePackageNotes(run, pkg, config.githubRelease)]),
   );
-  const bundledOf = (ctx: TemplateContext) => notesByPackage.get(ctx.packageName)?.bundled ?? [];
   let enhancedBundled = new Map<ChangelogEntry, ChangelogEntry>();
 
   const llmConfig = releaseNotesConfig?.llm;
@@ -528,17 +552,25 @@ export async function runPipeline(
     const projectWide = notesByPackage.get(ctx.packageName)?.projectWide ?? [];
     return projectWide.length > 0 ? { ...ctx, sharedEntries: projectWide } : ctx;
   };
-  releaseNotesContexts = releaseNotesContexts.map(withShared).map((ctx) => {
-    const bundled = bundledOf(ctx);
-    return bundled.length > 0 ? { ...ctx, bundled } : ctx;
-  });
+  // Prose replaces the primary's own entries, so an update moved there wouldn't be listed at all.
+  const foldDependencies = Boolean(
+    llmTasksEnabled &&
+      llmConfig?.tasks?.categorize &&
+      !llmConfig.tasks.releaseNotes &&
+      llmConfig.combineDependencies !== false,
+  );
+  releaseNotesContexts = releaseNotesContexts
+    .map(withShared)
+    .map((ctx) => withBundled(ctx, notesByPackage.get(ctx.packageName)?.bundled ?? [], foldDependencies));
+  // Later steps copy the entries, and the LLM's wording is keyed by these originals.
+  const originalContexts = releaseNotesContexts;
 
   const contributorsConfig = pipelineOptions?.skipReleaseNotes ? undefined : releaseNotesConfig?.contributors;
   const pullRequestsEnabled = Boolean(llmConfig && llmTasksEnabled && llmConfig.context?.pullRequests !== false);
   // Enhance only: categorize would nest its categories under each bundled package's heading.
   const bundledEntries =
     llmConfig && llmTasksEnabled && llmConfig.tasks?.enhance
-      ? releaseNotesContexts.flatMap((ctx) => bundledOf(ctx).flatMap((pkg) => pkg.entries))
+      ? originalContexts.flatMap((ctx) => (ctx.bundled ?? []).flatMap((pkg) => pkg.entries))
       : [];
   const prCache = new Map<number, PRContext | null>();
   const repoUrl = releaseNotesContexts[0]?.repoUrl ?? input.metadata?.repoUrl;
@@ -628,29 +660,26 @@ export async function runPipeline(
 
     if (bundledEntries.length > 0) {
       // So a package's own notes and its bundled sections read the same.
-      const own = ownWording(changelogContexts, releaseNotesContexts);
+      const own = ownWording(originalContexts, releaseNotesContexts);
       const rest = bundledEntries.filter((e) => !own.has(e));
       const enhanced = await enhanceBundledEntries(rest, llmConfig, withPrContext);
       enhancedBundled = new Map([...own, ...enhanced]);
     }
   }
 
-  releaseNotesContexts = releaseNotesContexts.map((ctx) => {
+  releaseNotesContexts = releaseNotesContexts.map((ctx, c) => {
     if (!ctx.bundled) {
       return ctx;
     }
-    // A primary bumped only for its bundled packages: they are its notes, not its placeholder.
-    const entries = ctx.entries.filter((e) => e.description !== `Update version to ${ctx.version}`);
-    // Crediting contributors copies the entries, and the wording is keyed by the originals.
-    const originals = bundledOf(ctx);
+    const originals = originalContexts[c]?.bundled;
     const bundled = ctx.bundled.map((pkg, p) => ({
       ...pkg,
       entries: pkg.entries.map((e, i) => {
-        const original = originals[p]?.entries[i];
+        const original = originals?.[p]?.entries[i];
         return { ...e, ...(original && enhancedBundled.get(original)) };
       }),
     }));
-    return { ...ctx, entries, bundled };
+    return { ...ctx, bundled };
   });
 
   const files: string[] = [];
