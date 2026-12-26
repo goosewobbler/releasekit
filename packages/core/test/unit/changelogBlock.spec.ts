@@ -88,6 +88,19 @@ describe('resolvePackageNotes', () => {
     });
   });
 
+  it('should hide an entry assigned to other primaries, keeping one assigned to this primary or to none', () => {
+    const entry = (description: string, primaries?: string[]) => ({ type: 'fix', description, primaries });
+    const entries = [entry('for cli', ['cli']), entry('for both', ['cli', 'app']), entry('for everyone')];
+    const releases = [
+      { packageName: 'core', version: '1.0.1', entries },
+      { packageName: 'core', version: '1.0.2', entries: [entry('for cli', ['cli'])] },
+    ];
+
+    expect(notesOf(releases, [{ packageName: 'core', versions: ['1.0.1', '1.0.2'] }]).bundled).toEqual([
+      { packageName: 'core', version: '1.0.1', entries: entries.slice(1) },
+    ]);
+  });
+
   it('should drop a version that holds only a placeholder from the range', () => {
     const fix = { type: 'fix', description: 'Fix utils' };
     const releases = [
