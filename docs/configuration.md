@@ -359,10 +359,10 @@ LLM configuration for release notes.
 | `baseURL` | string | — | Custom API base URL. Required for the openai-compatible provider. |
 | `apiKey` | string | — | API key. When unset, releasekit uses the key saved by releasekit-notes auth, then the provider's environment variable (e.g. OPENAI_API_KEY); prefer either to an inline key. |
 | `concurrency` | integer | — | Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5. |
+| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true. |
 | `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
-| `combineDependencies` | boolean | `true` | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of `deps`, `dependencies`, `dependency` or `deps-dev`, and PRs from Dependabot or Renovate. Features, performance changes and human-written fixes don't count. Breaking entries and entries the model gave a lead-in stay separate. Needs the `categorize` task, and `llm.context.pullRequests` with a GitHub token to spot Dependabot and Renovate PRs. |
 | `cache` | boolean | `false` | Cache LLM responses on disk (under the OS temp dir), keyed by a hash of the provider, model, prompt, and request options. A re-run or backfill with the same inputs reuses the cached generation instead of re-calling the provider. Off by default. |
 
 #### `notes.releaseNotes.llm.options`
