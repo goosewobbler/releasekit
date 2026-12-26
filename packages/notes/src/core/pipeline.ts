@@ -22,6 +22,7 @@ import type { Example, LLMProvider } from '../llm/index.js';
 import { createProvider } from '../llm/index.js';
 import { isRetryableLLMError } from '../llm/retryable.js';
 import { categorizeEntries } from '../llm/tasks/categorize.js';
+import { combineDependencyEntries, markDependencyEntry } from '../llm/tasks/combine.js';
 import { enhanceEntries } from '../llm/tasks/enhance.js';
 import { enhanceAndCategorize } from '../llm/tasks/enhance-and-categorize.js';
 import { generateReleaseNotes } from '../llm/tasks/release-notes.js';
@@ -177,7 +178,7 @@ export function createTemplateContext(pkg: PackageChangelog): TemplateContext {
 
 function toTemplateVersion(ctx: TemplateContext, options: FormatVersionOptions): TemplateVersion {
   const refs = options.refs ?? 'link';
-  const withLine = (entry: ChangelogEntry): TemplateEntry => ({
+  const withLine = ({ dependency: _, ...entry }: ChangelogEntry): TemplateEntry => ({
     ...entry,
     line: renderChangelogEntryLine(entry, refs, ctx.repoUrl),
   });
@@ -314,7 +315,8 @@ async function processWithLLM(
     packageNames,
   };
 
-  let entries = context.entries;
+  const combineDependencies = llmConfig.combineDependencies !== false;
+  let entries = combineDependencies ? context.entries.map(markDependencyEntry) : context.entries;
   const enhanced: EnhancedData = {};
 
   let provider: LLMProvider;
@@ -373,6 +375,10 @@ async function processWithLLM(
         taskFailed('categorize', error);
       }
     }
+  }
+
+  if (combineDependencies && enhanced.categories) {
+    enhanced.categories = await combineDependencyEntries(provider, enhanced.categories, llmConfig.style);
   }
 
   const hasNotesContent = entries.length > 0 || !(context.bundled?.length || context.sharedEntries?.length);

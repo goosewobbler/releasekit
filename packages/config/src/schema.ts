@@ -584,6 +584,12 @@ const LLMConfigBaseSchema = z.strictObject({
     ),
   retry: LLMRetryConfigSchema.optional().describe('Retries for LLM requests that fail with a retryable error.'),
   tasks: LLMTasksConfigSchema.optional().describe('LLM tasks to run. Each is off unless set to true.'),
+  combineDependencies: z
+    .boolean()
+    .optional()
+    .describe(
+      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+    ),
   categories: z
     .array(LLMCategorySchema)
     .default(() => [

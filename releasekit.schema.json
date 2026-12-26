@@ -805,6 +805,10 @@
                       },
                       "description": "LLM tasks to run. Each is off unless set to true."
                     },
+                    "combineDependencies": {
+                      "type": "boolean",
+                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
+                    },
                     "categories": {
                       "type": "array",
                       "default": [
