@@ -23,6 +23,8 @@ Comments are supported. You can use `//` line comments and `/* … */` block com
 }
 ```
 
+String values can contain `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.
+
 ---
 
 ## `git`
@@ -34,7 +36,7 @@ Git configuration.
 | `remote` | string | `"origin"` | Git remote name |
 | `branch` | string | — | Branch that releases land on: a direct release pushes its commit here, and the standing release PR targets it. When unset, a direct release pushes the current branch and the standing PR targets main. |
 | `pushMethod` | `"auto"` \| `"ssh"` \| `"https"` | `"auto"` | Method for pushing to remote |
-| `push` | boolean | — | Whether to push changes to remote |
+| `push` | boolean | — | Whether to push changes to remote. Default: true. |
 | `httpsTokenEnv` | string | — | Environment variable name containing a GitHub token for HTTPS pushes |
 | `skipHooks` | boolean | — | Skip Git hooks when committing |
 | `formatCommand` | string | — | Formatter to run on the files a release writes, before committing them, e.g. `npx biome format --write`. ReleaseKit appends their paths and runs the command without a shell: quote an argument that contains spaces, and run a project-local tool through npx or pnpm exec, since the GitHub Action doesn't put node_modules/.bin on the PATH. Pass a flag that skips files the formatter can't handle, e.g. Prettier's `--ignore-unknown`. A non-zero exit fails the release before anything is committed. |
@@ -66,15 +68,15 @@ Versioning configuration.
 | `sharedPackages` | `string[]` | — | Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog, release notes and release body, covering those since that package’s previous release. A root changelog lists them once per run, alongside commits that touch no package. Default: none. |
 | `primaryPackages` | `string[]` | `[]` | Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them. |
 | `commitScopes` | object | — | Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn't change which package a commit counts toward. A package's unscoped name and directory name need no entry. |
-| `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package's own notes list the shared-package entries since its previous release. "union" (default): repo-level commits accrue from the union of the releasing packages' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. "sinceLastRelease": floor the block at the newest release in the version record, so global commits already shown by the most recent release don't recur (recommended for per-package-tag monorepos). A package with no entry takes that floor in either mode. |
-| `mainPackage` | string | — | The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog. |
+| `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | Which release the project-wide entries in the standing PR and the root changelog are listed since, with `sync: false` (see sharedPackages). "union" (default): the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": the newest release in the version record, so nothing recurs (recommended with per-package tags). |
+| `mainPackage` | string | — | The package whose repository URL a sync release uses. With packageSpecificTags off, it also names the changelog. Default: the root package. |
 | `skip` | `string[]` | — | Packages to exclude from versioning (glob patterns or exact names). Private packages ("private": true) are skipped automatically — see includePrivate — so they do not need to be listed here. |
-| `includePrivate` | boolean | `false` | Include npm packages marked "private": true (in package.json) in the release flow. Default false: private packages are skipped at discovery — they cannot be published to any registry, mirroring the Cargo `publish = false` and pub `publish_to: none` skips already applied during discovery. Set true to version a private package for internal tracking. A private package listed in version.packages by its exact package name or exact directory path (e.g. "packages/app") is always included regardless of this setting; one matched only by a glob (e.g. "packages/*" or "@scope/*") is still skipped. |
+| `includePrivate` | boolean | `false` | Include npm packages marked "private": true (in package.json) in the release flow. Off by default, since they can't be published; turn it on to version them for internal tracking. A private package listed in version.packages by its exact name or directory (e.g. "packages/app") is always included; a glob match isn't enough. |
 | `commitMessage` | string | — | Template for the release commit message. Supports ${version} (the first released version) and ${packageName} (the released packages). Default: 'chore: release ${packageName} v${version}' in sync mode; otherwise 'chore: release' followed by each released package and version. |
 | `versionPrefix` | string | `"v"` | Prefix for version tags. Set "" for tags like "1.2.3". |
-| `prereleaseIdentifier` | string | — | Identifier for prerelease versions (e.g., 'alpha', 'beta') |
+| `prereleaseIdentifier` | string | — | Identifier for prerelease versions (e.g., 'alpha', 'beta'). Default: 'next'. |
 | `allowFirstBump` | boolean | `false` | Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history. |
-| `zeroMajor` | `"spec"` \| `"strict"` | `"spec"` | Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always graduate to 1.0.0. |
+| `zeroMajor` | `"spec"` \| `"strict"` | `"spec"` | How a commit-inferred breaking change bumps a 0.x version. 'spec' (default): the minor (0.24.0 → 0.25.0). 'strict': the major (→ 1.0.0). An explicit major bump always gives 1.0.0. |
 
 ### `version.zeroMajor`
 
@@ -83,7 +85,7 @@ How a **commit-inferred** breaking change (`feat!:` / `BREAKING CHANGE:`) bumps 
 - `"spec"` (default): bumps the 0.x minor — `0.24.0` → `0.25.0`. Per [semver §4](https://semver.org/#spec-item-4); also matches npm caret (`^0.24.0` excludes `0.25.0`), Cargo, and changesets.
 - `"strict"`: bumps the next major — `0.24.0` → `1.0.0` (the semantic-release convention).
 
-Inferred path only. Explicit overrides (`--bump major`, `bump:major` on the standing PR, `release:immediate` + `bump:major` on a feeder PR) always graduate to `1.0.0` — cutting 1.0 stays a deliberate act.
+Inferred path only. Explicit overrides (`--bump major`, `bump:major` on the standing PR, `release:immediate` + `bump:major` on a feeder PR) always bump to `1.0.0`, so cutting 1.0 stays a deliberate act.
 
 ### `version.groups`
 
@@ -97,7 +99,7 @@ prerequisites vs. selection. Each entry under `groups` is a group name mapping t
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `packages` | `string[]` | — | Package patterns (exact names, @scope/*, or globs) whose matched packages form this group. Same matching rules as version.packages. |
-| `sync` | `"fixed"` \| `"linked"` \| `"independent"` | — | fixed: all members release together at the shared group version. linked: only changed members release, all at the same computed version. independent: only changed members release, each on its own commit-driven version line (no shared version), but the set ships atomically. |
+| `sync` | `"fixed"` \| `"linked"` \| `"independent"` | — | fixed: all members release, at one shared version. linked: only changed members release, at one shared version. independent: only changed members release, each at its own version. |
 
 - **`fixed`** — any releasable change in *any* member releases **all** members at the shared
   group version, computed as `bump(max(member baselines))`. This is the changesets `fixed`
@@ -107,7 +109,7 @@ prerequisites vs. selection. Each entry under `groups` is a group name mapping t
   shares the same computed version. Unchanged members are left untouched (no empty re-release).
 - **`independent`** — only members with a releasable change release, each on its **own**
   commit-driven version line (no shared group version). The set is still atomic: targeting any
-  member pulls in the whole group, and dropping a changed member (via `config.skip`) warns. Use
+  member pulls in the whole group, and dropping a changed member (via `version.skip`) warns. Use
   this for packages coupled by a contract but versioned separately (e.g. a wire protocol across
   an npm package and a Rust crate on different version lines).
 
@@ -184,11 +186,11 @@ NPM publishing configuration.
 |-----|------|---------|-------------|
 | `enabled` | boolean | `true` | Publish to npm. Detected npm packages are published by default; set false to opt out (version and tag only). |
 | `auth` | `"auto"` \| `"oidc"` \| `"token"` | `"auto"` | Authentication method |
-| `provenance` | boolean | `true` | Enable npm provenance attestation |
+| `provenance` | boolean | `true` | Enable npm provenance attestation. Applies with OIDC authentication only. |
 | `access` | `"public"` \| `"restricted"` | `"public"` | Package access level |
 | `registry` | string | `"https://registry.npmjs.org"` | NPM registry URL |
 | `copyFiles` | `string[]` | `["LICENSE"]` | Files to copy to package before publishing |
-| `tag` | string | `"latest"` | NPM dist tag |
+| `tag` | string | `"latest"` | NPM dist-tag for stable releases. A prerelease uses its identifier, e.g. next. |
 | `publishOrder` | `string[]` | `[]` | Explicit publish order for npm packages; empty auto-sorts dependencies first |
 
 ### `publish.cargo`
@@ -278,7 +280,7 @@ Changelog generation, on by default. Set to false to disable.
 |-----|------|---------|-------------|
 | `mode` | `"root"` \| `"packages"` \| `"both"` | — | Where to write changelog files: 'root' (the default) at the repo root, 'packages' in each package (monorepos only), or 'both'. |
 | `file` | string | — | Changelog file name override (default: CHANGELOG.md) |
-| `refs` | `"strip"` \| `"escape"` \| `"link"` | `"link"` | How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Applies to the whole entry — both the appended label and any bare `#N` carried over from the commit subject into the description (a description ref that also appears in the appended label is de-duplicated away). 'link' (default): the PR and the issues it closed are labelled as `(PR #503 · closes #500)`, where the PR links to its canonical /pull/ URL with `PR #503` as the visible text — this keeps the GitHub hovercard but stops the bare-token rich inline card that duplicated the entry; closed issues link to /issues/. An entry with no identifiable PR (a non-squash commit, or a non-GitHub repo) falls back to a plain ref list. 'escape': plain text \\#NNN (no link, no hovercard, no PR/closes labelling). 'strip': refs are removed entirely. Scoped-package / @user mentions in entry text are always neutralised regardless of this setting. |
+| `refs` | `"strip"` \| `"escape"` \| `"link"` | `"link"` | How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed. |
 
 #### `notes.changelog.templates`
 
@@ -510,7 +512,7 @@ Configuration for the standing release PR feature (ci.releaseStrategy: 'standing
 | `selection` | `"streamlined"` \| `"granular"` | `"streamlined"` | How the selection list renders when version.primaryPackages is set. streamlined: one checkbox per primary, coupled members shown read-only in a collapsed pane, and a held-back primary cascades to its unit. granular: every package keeps its own checkbox, nested under its primary, with no cascade. No effect when version.primaryPackages is empty. |
 | `combinedChangelogFooter` | boolean | `true` | Append the de-duplicated combined-changelog footer to the standing PR: every change listed once, flat across packages and grouped by change type (Added/Changed/Fixed), breaking changes first. Set false to rely on the per-row changelogs; project-wide (shared) changes still show in their own block. Sync releases, which have no per-row changelogs, always show the footer. |
 | `channelToggle` | boolean | `false` | Add a nested checkbox under each stable row of the standing-PR selection list to ship that package (and its group) as a prerelease (→ X.Y.Z-next.0 on the `next` dist-tag). The graduate-to-stable checkbox under a prerelease row is always shown. |
-| `summaryTable` | boolean | `false` | Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. A scannable from → to overview (the Dependabot mental model) that complements the interactive checkbox list — which GitHub only renders as a list, never in a table cell. Off by default. |
+| `summaryTable` | boolean | `false` | Render a collapsed "Version summary" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. |
 
 #### `ci.standingPr.authorization`
 

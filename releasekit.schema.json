@@ -35,7 +35,7 @@
         },
         "push": {
           "type": "boolean",
-          "description": "Whether to push changes to remote"
+          "description": "Whether to push changes to remote. Default: true."
         },
         "httpsTokenEnv": {
           "type": "string",
@@ -116,7 +116,7 @@
                   "linked",
                   "independent"
                 ],
-                "description": "fixed: all members release together at the shared group version. linked: only changed members release, all at the same computed version. independent: only changed members release, each on its own commit-driven version line (no shared version), but the set ships atomically."
+                "description": "fixed: all members release, at one shared version. linked: only changed members release, at one shared version. independent: only changed members release, each at its own version."
               }
             },
             "required": [
@@ -169,11 +169,11 @@
             "sinceLastRelease"
           ],
           "default": "union",
-          "description": "How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package's own notes list the shared-package entries since its previous release. \"union\" (default): repo-level commits accrue from the union of the releasing packages' ranges, floored by the OLDEST unreleased baseline — so a genuinely-global commit recurs in every release until the oldest-baselined package is released past it. \"sinceLastRelease\": floor the block at the newest release in the version record, so global commits already shown by the most recent release don't recur (recommended for per-package-tag monorepos). A package with no entry takes that floor in either mode."
+          "description": "Which release the project-wide entries in the standing PR and the root changelog are listed since, with `sync: false` (see sharedPackages). \"union\" (default): the oldest last release among the releasing packages, so an entry can recur until every package has released past it. \"sinceLastRelease\": the newest release in the version record, so nothing recurs (recommended with per-package tags)."
         },
         "mainPackage": {
           "type": "string",
-          "description": "The package whose release tags a sync release reads (default: the first package) and whose repository URL it uses. With packageSpecificTags off, it also names the changelog."
+          "description": "The package whose repository URL a sync release uses. With packageSpecificTags off, it also names the changelog. Default: the root package."
         },
         "skip": {
           "type": "array",
@@ -185,7 +185,7 @@
         "includePrivate": {
           "type": "boolean",
           "default": false,
-          "description": "Include npm packages marked \"private\": true (in package.json) in the release flow. Default false: private packages are skipped at discovery — they cannot be published to any registry, mirroring the Cargo `publish = false` and pub `publish_to: none` skips already applied during discovery. Set true to version a private package for internal tracking. A private package listed in version.packages by its exact package name or exact directory path (e.g. \"packages/app\") is always included regardless of this setting; one matched only by a glob (e.g. \"packages/*\" or \"@scope/*\") is still skipped."
+          "description": "Include npm packages marked \"private\": true (in package.json) in the release flow. Off by default, since they can't be published; turn it on to version them for internal tracking. A private package listed in version.packages by its exact name or directory (e.g. \"packages/app\") is always included; a glob match isn't enough."
         },
         "commitMessage": {
           "type": "string",
@@ -198,7 +198,7 @@
         },
         "prereleaseIdentifier": {
           "type": "string",
-          "description": "Identifier for prerelease versions (e.g., 'alpha', 'beta')"
+          "description": "Identifier for prerelease versions (e.g., 'alpha', 'beta'). Default: 'next'."
         },
         "allowFirstBump": {
           "type": "boolean",
@@ -212,7 +212,7 @@
             "strict"
           ],
           "default": "spec",
-          "description": "Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always graduate to 1.0.0."
+          "description": "How a commit-inferred breaking change bumps a 0.x version. 'spec' (default): the minor (0.24.0 → 0.25.0). 'strict': the major (→ 1.0.0). An explicit major bump always gives 1.0.0."
         },
         "npm": {
           "type": "object",
@@ -339,7 +339,7 @@
             "provenance": {
               "type": "boolean",
               "default": true,
-              "description": "Enable npm provenance attestation"
+              "description": "Enable npm provenance attestation. Applies with OIDC authentication only."
             },
             "access": {
               "type": "string",
@@ -368,7 +368,7 @@
             "tag": {
               "type": "string",
               "default": "latest",
-              "description": "NPM dist tag"
+              "description": "NPM dist-tag for stable releases. A prerelease uses its identifier, e.g. next."
             },
             "publishOrder": {
               "type": "array",
@@ -651,7 +651,7 @@
                     "link"
                   ],
                   "default": "link",
-                  "description": "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Applies to the whole entry — both the appended label and any bare `#N` carried over from the commit subject into the description (a description ref that also appears in the appended label is de-duplicated away). 'link' (default): the PR and the issues it closed are labelled as `(PR #503 · closes #500)`, where the PR links to its canonical /pull/ URL with `PR #503` as the visible text — this keeps the GitHub hovercard but stops the bare-token rich inline card that duplicated the entry; closed issues link to /issues/. An entry with no identifiable PR (a non-squash commit, or a non-GitHub repo) falls back to a plain ref list. 'escape': plain text \\#NNN (no link, no hovercard, no PR/closes labelling). 'strip': refs are removed entirely. Scoped-package / @user mentions in entry text are always neutralised regardless of this setting."
+                  "description": "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed."
                 }
               },
               "description": "Changelog file configuration"
@@ -1335,7 +1335,7 @@
             "summaryTable": {
               "type": "boolean",
               "default": false,
-              "description": "Render a collapsed \"Version summary\" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag. A scannable from → to overview (the Dependabot mental model) that complements the interactive checkbox list — which GitHub only renders as a list, never in a table cell. Off by default."
+              "description": "Render a collapsed \"Version summary\" table near the top of the standing PR: one row per publishing package showing its current version, next version, bump magnitude, and dist-tag."
             }
           },
           "description": "Configuration for the standing release PR feature (ci.releaseStrategy: 'standing-pr')."
