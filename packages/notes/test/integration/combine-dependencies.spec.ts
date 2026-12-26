@@ -14,6 +14,8 @@ vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
     12: 'renovate[bot]',
     13: 'release-bot[bot]',
     14: 'renovate-docs',
+    21: 'ana',
+    22: 'ben',
   };
   return {
     ...actual,
@@ -26,7 +28,12 @@ vi.mock('../../src/llm/context/prFetcher.js', async (importOriginal) => {
       cache: Map<number, unknown>,
     ) => {
       for (const number of numbers) {
-        cache.set(number, { number, title: '', body: '', author: { login: authors[number], type: 'Bot' } });
+        cache.set(number, {
+          number,
+          title: '',
+          body: '',
+          author: { login: authors[number], type: number > 20 ? 'User' : 'Bot' },
+        });
       }
     },
   };
@@ -67,6 +74,9 @@ beforeEach(async () => {
         combinePrompts.push(content);
         combineSystems.push(system.content);
         return { content: combineResponse() };
+      }
+      if (system?.content.startsWith('You are improving')) {
+        return { content: `Reworded: ${content.split('\n')[1]}` };
       }
       const categorized = [...content.matchAll(/<entry index="(\d+)"[^>]*>\n(.*)/g)].map(([, index, description]) => ({
         index: Number(index),
@@ -264,5 +274,130 @@ describe('combineDependencies', () => {
     expect(await render(false)).toContain('update Biome');
     expect(await render(undefined, undefined, [entries[0], entries[1]])).toContain('update Electron');
     expect(combinePrompts).toEqual([]);
+  });
+});
+
+describe('dependency updates in bundled sections', () => {
+  const PLACEHOLDER = entry('Update version to 1.1.0', { originalType: undefined });
+  const libFix = entry('fix lib', { type: 'fixed', originalType: 'fix' });
+  const libUpdate = entry('update Vite', { scope: 'deps', prNumber: '#21', issueIds: ['#21', '#5'] });
+  const pluginUpdate = entry('update Rollup', { scope: 'deps', prNumber: '#22' });
+
+  async function renderBundled(
+    { own, lib, plugin = [] }: { own: unknown[]; lib: unknown[]; plugin?: unknown[] },
+    llm: Record<string, unknown> = {},
+    config: Record<string, unknown> = {},
+  ) {
+    const input = {
+      changelogs: [
+        {
+          packageName: 'app',
+          version: '1.1.0',
+          previousVersion: 'v1.0.0',
+          revisionRange: 'v1.0.0..HEAD',
+          repoUrl: 'https://github.com/o/r',
+          entries: own,
+          bundled: [
+            { packageName: 'lib', versions: ['2.0.0'] },
+            { packageName: 'plugin', versions: ['3.0.0'] },
+          ],
+        },
+      ],
+      bundledReleases: [
+        { packageName: 'lib', version: '2.0.0', tag: 'lib@v2.0.0', entries: lib },
+        { packageName: 'plugin', version: '3.0.0', tag: 'plugin@v3.0.0', entries: plugin },
+      ],
+    };
+    const releaseNotes = {
+      contributors: {},
+      llm: {
+        provider: 'openai' as const,
+        model: 'stub',
+        examples: 0,
+        context: { pullRequests: false },
+        retry: { maxAttempts: 1 },
+        tasks: { enhance: true, categorize: true },
+        categories: [{ name: 'Developer', description: 'Internal changes' }],
+        ...llm,
+      },
+    };
+    const result = await processInput(JSON.stringify(input), { changelog: false, releaseNotes, ...config }, false);
+    return result.releaseNotes?.app;
+  }
+
+  it("should join the primary's combined entry, keeping refs, thanks and breaking entries", async () => {
+    combineResponse = () => 'Updated Electron, Vite and Rollup';
+
+    const notes = await renderBundled({
+      own: entries.slice(0, 2),
+      lib: [libFix, libUpdate, entry('update Node, dropping 20', { scope: 'deps', breaking: true })],
+      plugin: [pluginUpdate],
+    });
+
+    const pull = (n: number) => `[#${n}](https://github.com/o/r/pull/${n})`;
+    const issue = (n: number) => `[#${n}](https://github.com/o/r/issues/${n})`;
+    expect(notes).toContain(
+      '### Developer\n\n- **Dependencies**: Updated Electron, Vite and Rollup, thank you @ana, thank you @ben ' +
+        `(PRs ${pull(3)}, ${pull(21)}, ${pull(22)} · closes ${issue(1)}, ${issue(5)})\n- **Testing**: test the parser\n\n` +
+        '### lib 2.0.0\n\n#### Breaking\n\n- **deps**: Reworded: update Node, dropping 20\n\n' +
+        '#### Fixed\n\n- Reworded: fix lib\n',
+    );
+    expect(notes).not.toContain('### plugin');
+    expect(combinePrompts).toHaveLength(1);
+  });
+
+  it.each([
+    ['has no dependency entry', [entries[1]]],
+    ['has only its placeholder', [PLACEHOLDER]],
+  ])('should form one entry when the primary %s', async (_, own) => {
+    combineResponse = () => 'Updated Vite and Rollup';
+
+    const notes = await renderBundled({ own, lib: [libUpdate], plugin: [pluginUpdate] });
+
+    expect(notes).toContain('- **Dependencies**: Updated Vite and Rollup');
+    expect(notes).not.toContain('Update version');
+    expect(notes).not.toMatch(/### (lib|plugin)/);
+  });
+
+  it('should list the moved entries separately when the merge call fails', async () => {
+    combineResponse = () => {
+      throw new Error('API down');
+    };
+
+    const notes = await renderBundled({ own: [entries[0]], lib: [libUpdate] });
+
+    expect(notes).toMatch(/### Developer\n\n.*update Electron.*\n.*update Vite/);
+    expect(notes).not.toContain('### lib');
+  });
+
+  it.each([
+    ['combineDependencies is false', { combineDependencies: false }],
+    ['only enhance is on', { tasks: { enhance: true } }],
+  ])('should stay in their section when %s', async (_, llm) => {
+    const notes = await renderBundled({ own: [entries[0]], lib: [libUpdate] }, llm);
+
+    expect(notes).toMatch(
+      /### lib 2\.0\.0\n\n#### Dependencies & version bumps\n\n- \*\*deps\*\*: Reworded: update Vite/,
+    );
+  });
+
+  it('should keep the section of a package linked to its own release', async () => {
+    const notes = await renderBundled({ own: [entries[0]], lib: [libUpdate] }, undefined, {
+      githubRelease: { perPackage: true, skipPackages: [] },
+    });
+
+    expect(notes).toContain('### lib 2.0.0\n\nRelease notes: [2.0.0]');
+    expect(notes).not.toContain('update Vite');
+  });
+
+  it.each([
+    ['enhance', { enhance: true }],
+    ['categorize', { categorize: true }],
+    ['enhance and categorize', { enhance: true, categorize: true }],
+  ])("should not show a primary's placeholder above a bundled fix with %s", async (_, tasks) => {
+    const notes = await renderBundled({ own: [PLACEHOLDER], lib: [libFix] }, { tasks });
+
+    expect(notes).toContain('fix lib');
+    expect(notes).not.toContain('Update version');
   });
 });
