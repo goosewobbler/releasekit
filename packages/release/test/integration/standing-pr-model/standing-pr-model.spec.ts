@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { commandArbitraries } from './commands.js';
 import type { StatefulForge } from './forge.js';
@@ -25,7 +25,7 @@ describe('standing-PR lifecycle model', () => {
   it(
     'should keep the release invariants through any sequence of standing-PR events',
     async () => {
-      const property = fc.asyncProperty(
+      const property = fc.property(
         fc.record({ sync: fc.boolean(), enforceMergeAuthor: fc.boolean() }),
         fc.commands(commandArbitraries(KNOWN_BUGS), { maxCommands: 30, size: 'max', replayPath: REPLAY }),
         async (config, commands) => {
@@ -45,20 +45,34 @@ describe('standing-PR lifecycle model', () => {
           }
         },
       );
-      const details = await fc.check(property, {
-        numRuns: RUNS,
-        seed: SEED === undefined ? undefined : Number(SEED),
-        path: PATH,
-        interruptAfterTimeLimit: BUDGET_MS,
-      });
+      let failure: { seed: number; counterexamplePath: string | null; counterexample: unknown } | undefined;
       let report: string | undefined;
-      if (details.failed) {
-        const replay = /replayPath="([^"]*)"/.exec(fc.stringify(details.counterexample))?.[1];
-        report =
-          `${fc.defaultReportMessage(details)}\n\n${details.errorInstance}\n\nReplay with ` +
-          `RELEASEKIT_MODEL_RUNS=${RUNS} RELEASEKIT_MODEL_SEED=${details.seed} ` +
-          `RELEASEKIT_MODEL_PATH=${details.counterexamplePath} RELEASEKIT_MODEL_REPLAY='${replay}' ` +
-          `RELEASEKIT_MODEL_KNOWN_BUGS='${[...KNOWN_BUGS].join(',')}' pnpm --filter @releasekit/release test:integration\n`;
+      try {
+        await fc.assert(property, {
+          numRuns: RUNS,
+          seed: SEED === undefined ? undefined : Number(SEED),
+          path: PATH,
+          noDefaultPlugins: true,
+          plugins: [
+            fc.interruptAfterTimeLimit(BUDGET_MS),
+            fc.defaultReporter({ includeErrorInReport: true }),
+            () => ({
+              onAllRunsComplete: (details) => {
+                failure = details.failed ? details : undefined;
+              },
+            }),
+          ],
+        });
+      } catch (err) {
+        report = err instanceof Error ? err.message : String(err);
+        if (failure) {
+          const replay = /replayPath="([^"]*)"/.exec(fc.stringify(failure.counterexample))?.[1];
+          report +=
+            `\n\nReplay with ` +
+            `RELEASEKIT_MODEL_RUNS=${RUNS} RELEASEKIT_MODEL_SEED=${failure.seed} ` +
+            `RELEASEKIT_MODEL_PATH=${failure.counterexamplePath} RELEASEKIT_MODEL_REPLAY='${replay}' ` +
+            `RELEASEKIT_MODEL_KNOWN_BUGS='${[...KNOWN_BUGS].join(',')}' pnpm --filter @releasekit/release test:integration\n`;
+        }
       }
       expect(report).toBeUndefined();
     },

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { runRelease } from '../../../src/release.js';
 import {
   parseManifest,
