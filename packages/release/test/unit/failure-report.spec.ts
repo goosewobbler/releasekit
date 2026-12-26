@@ -195,6 +195,22 @@ describe('renderFailureReport', () => {
     expect(body).toContain('| ❌ failed | Command failed: npm publish npm error a \\| b |\n| `@scope/b` |');
   });
 
+  it('should cut a long error short in the table and give it in full below', () => {
+    const reason = `Command failed: ${'x'.repeat(40_000)}`;
+    const body = renderFailureReport({
+      versionOutput,
+      publishOutput: publishOutputFor([
+        npmResult({ packageName: '@scope/a', version: '0.24.0', success: false, reason }),
+      ]),
+      failedStage: 'npm-publish',
+      errorMessage: reason,
+      recovery: { mode: 'standing-pr', standingPrNumber: 42 },
+    });
+    expect(body).toContain('x… |\n| `@scope/b` |');
+    expect(body).toContain(`\n${reason}\n`);
+    expect(body.length).toBeLessThan(65_536);
+  });
+
   it('should render the per-package ledger with status icons and the published fraction', () => {
     const body = renderFailureReport({
       versionOutput,
