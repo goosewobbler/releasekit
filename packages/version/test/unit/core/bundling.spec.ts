@@ -227,6 +227,46 @@ describe('recordBundledReleases', () => {
     expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'lib', versions: ['1.0.2'] }]);
   });
 
+  describe("with a dependency's graduation that has no changes of its own", () => {
+    beforeEach(() => {
+      vi.mocked(history.recordedReleases).mockResolvedValue(
+        new Map([
+          [
+            'types',
+            [
+              { version: '2.6.1', at: 'c0' },
+              { version: '3.0.0-next.1', at: 'c4' },
+              { version: '3.0.0', at: 'c5' },
+            ],
+          ],
+        ]),
+      );
+      vi.mocked(commitParser.readCommitRange).mockImplementation(async (_dir, range) =>
+        rangeOf(range === 'c4..c5' ? [] : [{ type: 'fix', description: `commits in ${range}` }]),
+      );
+    });
+    const list = [pkg('app', ['types']), pkg('types')];
+
+    it('should give a stable primary the graduation too', async () => {
+      changelog('app', 'c3', '1.2.0');
+
+      await bundle(list);
+
+      expect(getJsonData().changelogs[0]?.bundled).toEqual([
+        { packageName: 'types', versions: ['3.0.0-next.1', '3.0.0'] },
+      ]);
+      expect(getJsonData().bundledReleases?.find((r) => r.version === '3.0.0')?.entries).toEqual([]);
+    });
+
+    it('should give a prerelease primary only the prerelease', async () => {
+      changelog('app', 'c3', '1.2.0-next.0');
+
+      await bundle(list);
+
+      expect(getJsonData().changelogs[0]?.bundled).toEqual([{ packageName: 'types', versions: ['3.0.0-next.1'] }]);
+    });
+  });
+
   it("should reach back to a graduating primary's last stable release", async () => {
     changelog('svc', 'c0', '2.0.0');
 
