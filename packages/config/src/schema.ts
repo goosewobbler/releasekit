@@ -597,7 +597,7 @@ const LLMConfigBaseSchema = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true.",
+      "Merge each category's dependency updates into one entry, with an LLM-written description and every update's refs. Default: true.",
     ),
   categories: z
     .array(LLMCategorySchema)
@@ -616,7 +616,7 @@ const LLMConfigBaseSchema = z.strictObject({
       'Write in past tense ("Added feature", not "Add feature"). Be concise and user-focused. Lead with the impact, not the implementation detail.',
     )
     .describe(
-      'Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact.',
+      'Writing-style instruction for the enhance task, alone or combined with categorize, and for merged dependency updates. Default: past tense, concise and user-focused, leading with the impact.',
     ),
   scopes: ScopeConfigSchema.optional().describe('Validation of the scopes the LLM assigns to entries.'),
   prompts: LLMPromptsConfigSchema.optional().describe('Per-task prompt additions.'),

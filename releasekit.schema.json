@@ -807,7 +807,7 @@
                     },
                     "combineDependencies": {
                       "type": "boolean",
-                      "description": "Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true."
+                      "description": "Merge each category's dependency updates into one entry, with an LLM-written description and every update's refs. Default: true."
                     },
                     "categories": {
                       "type": "array",
@@ -858,7 +858,7 @@
                     },
                     "style": {
                       "type": "string",
-                      "description": "Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact."
+                      "description": "Writing-style instruction for the enhance task, alone or combined with categorize, and for merged dependency updates. Default: past tense, concise and user-focused, leading with the impact."
                     },
                     "scopes": {
                       "type": "object",

@@ -365,8 +365,8 @@ LLM configuration for release notes.
 | `baseURL` | string | — | Custom API base URL. Required for the openai-compatible provider. |
 | `apiKey` | string | — | API key. When unset, releasekit uses the key saved by releasekit-notes auth, then the provider's environment variable (e.g. OPENAI_API_KEY); prefer either to an inline key. |
 | `concurrency` | integer | — | Maximum packages processed at once and, separately, entries the standalone enhance task rewrites at once. Default: 5. |
-| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry with an LLM-written description and every update's refs. Dependency updates are entries with a commit scope of deps, dependencies, dependency or deps-dev, and PRs from Dependabot or Renovate. Breaking entries stay separate. Default: true. |
-| `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize. Default: past tense, concise and user-focused, leading with the impact. |
+| `combineDependencies` | boolean | — | Merge each category's dependency updates into one entry, with an LLM-written description and every update's refs. Default: true. |
+| `style` | string | — | Writing-style instruction for the enhance task, alone or combined with categorize, and for merged dependency updates. Default: past tense, concise and user-focused, leading with the impact. |
 | `examples` | integer | `3` | Number of the project's past GitHub Releases (0–5) used as style examples in the combined enhance and categorize prompt and the releaseNotes prompt. Needs GITHUB_TOKEN or GH_TOKEN. |
 | `categoryOrder` | `string[]` | — | Order of the rendered categories. Listed ones come first; the rest keep their order in categories, except Breaking, which stays first unless listed. |
 | `cache` | boolean | `false` | Cache LLM responses on disk, under the OS temp dir, so a re-run with the same inputs reuses them instead of calling the provider again. |
