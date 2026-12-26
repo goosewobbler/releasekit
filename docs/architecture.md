@@ -99,7 +99,7 @@ How and when releases are delivered. Configure under `ci.releaseStrategy`.
 | `manual` | Human-triggered only (`workflow_dispatch`) |
 | `standing-pr` | Changes accumulate in a bot-maintained release PR; merged when ready |
 
-See [CI setup](../packages/release/docs/ci-setup.md) for prerequisites and the standing-PR lifecycle, and [`examples/`](../examples/README.md) for the workflows.
+See [CI setup](../packages/release/docs/ci-setup.md) for prerequisites, the [standing release PR guide](../packages/release/docs/standing-pr.md) for that strategy, and [`examples/`](../examples/README.md) for the workflows.
 
 ---
 
@@ -120,7 +120,7 @@ Both modes support `bump:major` as an override, `channel:prerelease` as a channe
 | Skip a release | add `release:skip` label | omit bump label |
 | Override to major | add `bump:major` label | add `bump:major` label |
 
-> **In standing-pr strategy, label semantics differ.** Feeder PR labels (`bump:*`, `scope:*`, `channel:*`) are advisory — they're rendered in the preview but don't drive behavior on merge. The standing PR itself is the canonical override surface: add `bump:major` etc. to the standing PR to drive the next release. To bypass the queue and ship a single PR directly, label it `release:immediate`. See [CI setup → Label semantics in standing-pr mode](../packages/release/docs/ci-setup.md#label-semantics-in-standing-pr-mode).
+> **In standing-pr strategy, label semantics differ.** Feeder PR labels (`bump:*`, `scope:*`, `channel:*`) are advisory — they're rendered in the preview but don't drive behavior on merge. The standing PR itself is the canonical override surface: add `bump:major` etc. to the standing PR to drive the next release. To bypass the queue and ship a single PR directly, label it `release:immediate`. See [Label semantics in standing-pr mode](../packages/release/docs/standing-pr.md#label-semantics-in-standing-pr-mode).
 
 ### Coordinating multiple packages
 
@@ -132,16 +132,7 @@ Past "everything moves together," ReleaseKit separates three concerns: **explici
 
 LLM processing is an optional pass inside the **notes** stage only. A failed LLM step warns and never blocks publish, with one exception: a direct release fails before it writes anything if `llm.model` is missing ([ADR-0006](./adr/0006-check-llm-model-when-the-llm-runs.md)). See [Error handling and fallback](../packages/notes/docs/llm-release-notes.md#error-handling-and-fallback).
 
-Available tasks:
-
-| Task | What it does |
-|---|---|
-| `enhance` | Rewrites each entry description to be clearer |
-| `summarize` | Generates a release summary of 2-3 sentences |
-| `categorize` | Groups entries into semantic categories (New, Changed, Fixed, Developer); breaking entries lead under Breaking |
-| `releaseNotes` | Generates full prose release notes for the GitHub Release body |
-
-Supported providers: OpenAI, Anthropic, Ollama (local), and any OpenAI-compatible endpoint. All LLM config lives under `notes.releaseNotes.llm` in `releasekit.config.json`.
+[LLM-enhanced release notes](../packages/notes/docs/llm-release-notes.md) describes the tasks, and [LLM providers](../packages/notes/docs/llm-providers.md) the supported providers. All LLM config lives under `notes.releaseNotes.llm` in `releasekit.config.json`.
 
 ---
 
@@ -170,17 +161,19 @@ The run is **fail-fast**: the first registry failure stops the pipeline.
 2. Verify. Verification only warns.
 3. Only if every publish succeeded: push the branch, then the tags, then create GitHub Releases.
 
-Nothing is pushed on failure. In direct mode the version bump is **not** on `main`. Packages that already published stay on the registry. Re-run; those versions are skipped. Do not delete a tag for a version that was published.
+Nothing is pushed on failure, so in direct mode the version bump is **not** on `main`. Packages that already published stay on the registry.
 
 **Per-package mode** — any update has a `tag` (async, groups, or sync with `packageSpecificTags`):
 
 For each update: publish that package (npm, then crates.io, then pub.dev) → verify → push the branch → push its tag. GitHub Releases are created only after every package succeeds.
 
-On failure, earlier packages' tags **and the release commit are already on the remote**, and no package has a GitHub Release. Do not delete those tags. Roll forward with the next release.
+On failure, earlier packages' tags **and the release commit are already on the remote**, and no package has a GitHub Release.
 
-**Standing-PR mode** uses the same batch or per-package publish, but the version commit is already on `main` from the merge. Recover with the `release:retry` label on the merged standing PR (or `standing-pr publish --pr` from its merge commit). Do not delete a tag whose version was published.
+**Standing-PR mode** uses the same batch or per-package publish, but the version commit is already on `main` from the merge.
 
 Already-published versions are skipped on a later run. A local tag that points at the current commit is not recreated, and an existing GitHub Release for a tag is not duplicated. A retry never reverts a commit or deletes a tag.
+
+To recover, see [Recovering from a failed publish](./publish-recovery.md).
 
 ---
 
@@ -200,7 +193,8 @@ If there are no releasable commits since the last release, or the head commit's 
 ## Further reading
 
 - [docs/configuration.md](./configuration.md) — full config reference
-- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works, including the standing PR
+- [CI setup](../packages/release/docs/ci-setup.md) — how each CI setup works
+- [Standing release PR](../packages/release/docs/standing-pr.md) — setting up, securing and using the standing PR
 - [CI examples](../examples/README.md) — the workflows, validated in CI
 - [@releasekit/version README](../packages/version/README.md) — versioning strategies, JSON output schema
 - [@releasekit/notes README](../packages/notes/README.md) — changelog modes, templates, LLM tasks

@@ -156,7 +156,7 @@ Only the pushed commit's PR counts. A push that carries several merges is decide
 
 In a `workflow_run`, the pushed commit is the one the triggering run tested. If the branch has moved past it, the run skips rather than release untested commits, so while merges land faster than CI finishes, nothing releases until a run tests the tip. The next release includes the skipped commits; to release them sooner, dispatch the release workflow with the bump the PR's labels asked for (`--bump`, `--prerelease` or `--stable`).
 
-Under `ci.standingPr.authorization.enforceMergeAuthor`, `release` refuses a merged PR whose merger lacks the required permission, and posts the [failure report](./troubleshooting.md#the-failure-report) on it. A direct push has no merger, so it isn't checked.
+Under `ci.standingPr.authorization.enforceMergeAuthor`, `release` refuses a merged PR whose merger lacks the required permission, and posts the [failure report](./publish-recovery.md#the-failure-report) on it. A direct push has no merger, so it isn't checked.
 
 Looking up the PR needs `pull-requests: read`. If the lookup fails, `release` fails and names the permission. `--draft` and `--from-draft` ignore PR labels.
 
@@ -176,7 +176,7 @@ releasekit release --draft
 releasekit release --from-draft 123
 ```
 
-Re-running `--draft` updates its open draft in place. The draft is pinned to the commit it was computed at: if `main` moves before you dispatch, `--from-draft` refuses and asks you to re-run `--draft`. To cancel a draft, close its issue: `--from-draft` refuses a closed issue, or one without the `release:draft` label. Any other refusal posts the [failure report](./troubleshooting.md#the-failure-report) on the draft issue. `--draft --dry-run` reports the issue it would open or update without writing to GitHub. Both phases need `GITHUB_REPOSITORY` and a `GITHUB_TOKEN` with `issues: write`. Use the workflow's token or a GitHub App installation token: `--from-draft` only accepts a manifest posted by the bot that opened the draft issue, so `--draft` fails with a personal token.
+Re-running `--draft` updates its open draft in place. The draft is pinned to the commit it was computed at: if `main` moves before you dispatch, `--from-draft` refuses and asks you to re-run `--draft`. To cancel a draft, close its issue: `--from-draft` refuses a closed issue, or one without the `release:draft` label. Any other refusal posts the [failure report](./publish-recovery.md#the-failure-report) on the draft issue. `--draft --dry-run` reports the issue it would open or update without writing to GitHub. Both phases need `GITHUB_REPOSITORY` and a `GITHUB_TOKEN` with `issues: write`. Use the workflow's token or a GitHub App installation token: `--from-draft` only accepts a manifest posted by the bot that opened the draft issue, so `--draft` fails with a personal token.
 
 ---
 
@@ -203,18 +203,18 @@ Calculate versions, commit to the release branch, and create/update the standing
 | `-t, --target <packages>` | string | labels | Ad-hoc override: release only these packages (comma-separated). Wins over label-derived targets |
 | `--include-prerequisites` | boolean | `false` | With `--target`, also release the changed internal dependencies (and group members) of the targets |
 | `--reconcile` | boolean | `false` | Bypass the skip-pattern guard so a post-release reconcile run still updates the standing PR (HEAD is a release commit at that point), and analyse the latest `origin/<base>` rather than the checkout |
-| `--ack` | boolean | `false` | On a `labeled`, `unlabeled`, `edited` or `workflow_dispatch` run, show an in-progress banner at the top of the standing PR body while the update runs. See [In-progress feedback](../packages/release/docs/ci-setup.md#in-progress-feedback) |
+| `--ack` | boolean | `false` | On a `labeled`, `unlabeled`, `edited` or `workflow_dispatch` run, show an in-progress banner at the top of the standing PR body while the update runs. See [In-progress feedback](../packages/release/docs/standing-pr.md#in-progress-feedback) |
 
 ```bash
 releasekit standing-pr update --reconcile
 ```
 
-While the base branch holds a release whose tags aren't on the remote yet, the update returns `noop` with a `reason` instead of bumping on top of it. [CI setup](../packages/release/docs/ci-setup.md#lifecycle-and-edge-cases) says when it goes ahead anyway.
+While the base branch holds a release whose tags aren't on the remote yet, the update returns `noop` with a `reason` instead of bumping on top of it. [Lifecycle and edge cases](../packages/release/docs/standing-pr.md#lifecycle-and-edge-cases) says when it goes ahead anyway.
 
 The standing PR body carries a **Packages to release** checklist — untick a changed package to hold
 it back from the next release (it is excluded from the version step, never bumped). The workflow must run an update when the
 standing PR is edited (the example relays the `edited` event as a dispatch); see the [release taxonomy](./release-taxonomy.md#selection--what-to-act-on-now)
-for how this composes with groups and prerequisites, and [CI setup](../packages/release/docs/ci-setup.md)
+for how this composes with groups and prerequisites, and the [standing release PR guide](../packages/release/docs/standing-pr.md#choosing-packages)
 for the workflow.
 
 ### `releasekit standing-pr publish`
@@ -245,7 +245,7 @@ releasekit standing-pr resolve --output target.json
 
 Merge the open standing release PR. The publish workflow then publishes it, as for a merge in GitHub's UI. A merge made with a workflow's default `GITHUB_TOKEN` doesn't start other workflows, so set `GITHUB_TOKEN` to a personal access token or GitHub App token.
 
-Before merging, it checks the release manifest as `standing-pr publish` does (written by the release bot, valid, override labels unchanged). A refusal posts the [failure report](./troubleshooting.md#the-failure-report) on the PR. It merges only the release-branch commit the manifest describes, so it fails if an update has moved the branch.
+Before merging, it checks the release manifest as `standing-pr publish` does (written by the release bot, valid, override labels unchanged). A refusal posts the [failure report](./publish-recovery.md#the-failure-report) on the PR. It merges only the release-branch commit the manifest describes, so it fails if an update has moved the branch.
 
 ```bash
 releasekit standing-pr merge

@@ -53,7 +53,7 @@ To bypass a ruleset, or to make those pushes start `on: push` workflows, pass a 
 
 ### Standing-PR and refresh modes
 
-`standing-pr-update`, `standing-pr-publish` and `refresh-after-release` need the permissions and repo setting in [CI setup](../packages/release/docs/ci-setup.md#setup-requirements).
+`standing-pr-update`, `standing-pr-publish` and `refresh-after-release` need the permissions and repo setting in the standing-PR [setup requirements](../packages/release/docs/standing-pr.md#setup-requirements).
 
 ## Inputs
 
@@ -110,7 +110,7 @@ To bypass a ruleset, or to make those pushes start `on: push` workflows, pass a 
 |---|---|---|
 | `pr` | - | Merged standing PR number (`standing-pr-publish`, when not triggered by a `pull_request` event) |
 | `reconcile` | `false` | `standing-pr-update` only: bypass the skip-pattern guard. Set this for a post-release reconcile run, where HEAD is the just-pushed release commit (which matches the skip pattern). Without it the reconcile run no-ops and the standing PR keeps holding the just-published versions. It also analyses the latest `origin/<base>` rather than the checkout. |
-| `ack` | `false` | `standing-pr-update` only: show an in-progress banner on the standing PR while a label edit, body edit or dispatched run updates it. See [In-progress feedback](../packages/release/docs/ci-setup.md#in-progress-feedback). |
+| `ack` | `false` | `standing-pr-update` only: show an in-progress banner on the standing PR while a label edit, body edit or dispatched run updates it. See [In-progress feedback](../packages/release/docs/standing-pr.md#in-progress-feedback). |
 
 ### Backfill mode inputs
 

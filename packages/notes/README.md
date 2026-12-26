@@ -132,10 +132,12 @@ LLM configuration lives under `notes.releaseNotes.llm`:
 
 | Task | What it does |
 |------|-------------|
-| `enhance` | Rewrites each entry description in the release notes to be clearer |
-| `summarize` | Generates a 2–3 sentence summary, printed above the entries |
-| `categorize` | Groups entries into semantic categories (default set: New, Changed, Fixed, Developer); breaking entries lead under Breaking |
-| `releaseNotes` | Generates full prose release notes (use as GitHub release body) |
+| `enhance` | Rewrites entry descriptions |
+| `categorize` | Groups entries into semantic categories |
+| `summarize` | Writes a short release summary |
+| `releaseNotes` | Writes full prose release notes |
+
+See **[LLM-enhanced release notes](./docs/llm-release-notes.md)** for each task's output and options.
 
 ## Templates
 
@@ -222,10 +224,10 @@ const result = await runPipeline(input, config, false);
 
 **Getting Started**
 - [Configuration reference](../../docs/configuration.md#notes) — all `notes.*` options
-- [LLM providers](./docs/llm-providers.md) — provider setup, auth, tasks, prompt customisation
+- [LLM providers](./docs/llm-providers.md) — provider setup, models, auth
 
 **Guides**
-- [LLM-enhanced release notes](./docs/llm-release-notes.md) — full guide to LLM tasks, categories, output rendering
+- [LLM-enhanced release notes](./docs/llm-release-notes.md) — LLM tasks, categories, prompt customisation, output rendering
 - [Templates](./docs/templates.md) — custom template authoring and context reference
 - [Monorepo](./docs/monorepo.md) — per-package and root output modes
 

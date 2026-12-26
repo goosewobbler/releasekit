@@ -19,14 +19,14 @@ the workflow. One workflow file (`standing-pr.yml`) carries six jobs:
 
 The jobs that write mint a GitHub App token when the App's secrets are in the
 `release` environment, and use `GITHUB_TOKEN` otherwise. See
-[The release environment](../../../packages/release/docs/ci-setup.md#the-release-environment)
-and [The release App](../../../packages/release/docs/ci-setup.md#the-release-app-optional).
+[The release environment](../../../packages/release/docs/standing-pr.md#the-release-environment)
+and [The release App](../../../packages/release/docs/standing-pr.md#the-release-app-optional).
 
 ## Editing release notes before merge (optional)
 
 By default the standing PR carries changelogs only; release notes are generated at publish time. To **review and edit** them first, label the standing PR **`release:preview-notes`**: the next `update` run generates LLM release notes into an editable, per-package region in the PR body (delimited by `<!-- releasekit-notes:<package> -->` markers). Edit the prose between the markers — your edits are preserved across update runs and win at merge.
 
-Needs `notes.releaseNotes.llm` configured and the matching LLM secret uncommented on the `update` job (and on `release` and `immediate`, which generate the final notes). Standing-pr mode only — see [Previewing and editing release notes](../../../packages/release/docs/ci-setup.md#previewing-and-editing-release-notes).
+Needs `notes.releaseNotes.llm` configured and the matching LLM secret uncommented on the `update` job (and on `release` and `immediate`, which generate the final notes). Standing-pr mode only — see [Previewing and editing release notes](../../../packages/release/docs/standing-pr.md#previewing-and-editing-release-notes).
 
 ## Files
 
@@ -42,7 +42,7 @@ Needs `notes.releaseNotes.llm` configured and the matching LLM secret uncommente
   requests"**. Without it the first `update` run fails with HTTP 403. The
   `pull-requests: write` workflow permission is necessary but **not** sufficient
   — this toggle is separate. It also lets any workflow token approve pull
-  requests: see [Workflow token approvals](../../../packages/release/docs/ci-setup.md#workflow-token-approvals).
+  requests: see [Workflow token approvals](../../../packages/release/docs/standing-pr.md#workflow-token-approvals).
 - **Environment (required):** a `release` environment whose deployment branches
   are restricted to `main`, with no required reviewers, holding the registry
   secrets (none with npm OIDC) and, optionally, the App's.
@@ -59,5 +59,5 @@ Shared [correctness rules](../../README.md#cross-cutting-correctness-rules) appl
 
 - `release`, `immediate` and `reconcile` start from the push of the merge to `main`, not from `pull_request: closed`, so the `release` environment's secrets never reach a run on another ref.
 - `release` checks out the merge commit `standing-pr resolve` names, so neither a retry nor a later push's run builds later commits into the release. `standing-pr publish` refuses any other checkout.
-- Releases and rebuilds use separate concurrency groups, so no update can replace a queued release: see [Workflow](../../../packages/release/docs/ci-setup.md#workflow).
+- Releases and rebuilds use separate concurrency groups, so no update can replace a queued release: see [Workflow](../../../packages/release/docs/standing-pr.md#workflow).
 - The relayed `release:retry` publishes with `--pr`, then removes the label so each application is exactly one retry.
