@@ -23,7 +23,7 @@ Comments are supported. You can use `//` line comments and `/* … */` block com
 }
 ```
 
-String values can take `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.
+String values can contain `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.
 
 ---
 
@@ -68,7 +68,7 @@ Versioning configuration.
 | `sharedPackages` | `string[]` | — | Foundational packages whose changes belong in every package’s notes, as exact names or globs. With `sync: false`, commits touching a shared package and no non-shared package are listed under "Project-wide changes" in each released package’s changelog, release notes and release body, covering those since that package’s previous release. A root changelog lists them once per run, alongside commits that touch no package. Default: none. |
 | `primaryPackages` | `string[]` | `[]` | Packages users install, as exact names or globs. Each anchors a release unit with its group-mates and the internal dependencies it releases with. Used by the standing-PR selection list. In async mode or grouped releases, each primary's release notes also list its group-mates' and internal dependencies' releases since its previous release, as the version record's history holds them. |
 | `commitScopes` | object | — | Maps a commit scope to the package it names, for notes and changelogs, such as { "api": "@myorg/api-server" }. It doesn't change which package a commit counts toward. A package's unscoped name and directory name need no entry. |
-| `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package's own notes list the shared-package entries since its previous release. "union" (default): since the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": since the newest release in the version record, so nothing recurs (recommended with per-package tags). A package with no entry takes that floor in either mode. |
+| `sharedChangelogFloor` | `"union"` \| `"sinceLastRelease"` | `"union"` | Which release the project-wide entries in the standing PR and the root changelog are listed since, with `sync: false` (see sharedPackages). "union" (default): the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": the newest release in the version record, so nothing recurs (recommended with per-package tags). |
 | `mainPackage` | string | — | The package whose repository URL a sync release uses. With packageSpecificTags off, it also names the changelog. Default: the root package. |
 | `skip` | `string[]` | — | Packages to exclude from versioning (glob patterns or exact names). Private packages ("private": true) are skipped automatically — see includePrivate — so they do not need to be listed here. |
 | `includePrivate` | boolean | `false` | Include npm packages marked "private": true (in package.json) in the release flow. Off by default, since they can't be published; turn it on to version them for internal tracking. A private package listed in version.packages by its exact name or directory (e.g. "packages/app") is always included; a glob match isn't enough. |
@@ -76,7 +76,7 @@ Versioning configuration.
 | `versionPrefix` | string | `"v"` | Prefix for version tags. Set "" for tags like "1.2.3". |
 | `prereleaseIdentifier` | string | — | Identifier for prerelease versions (e.g., 'alpha', 'beta'). Default: 'next'. |
 | `allowFirstBump` | boolean | `false` | Apply a bump on a first release with an already-stable manifest. On a first release (no entry in the version record), `--stable --bump <type>` applies the bump (e.g. 1.0.0 → 2.0.0) rather than graduating, overshooting the staged first version, so the version step fails unless this is set (or --allow-first-bump is passed). Set it when importing a package with prior external version history. |
-| `zeroMajor` | `"spec"` \| `"strict"` | `"spec"` | Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always bump to 1.0.0. |
+| `zeroMajor` | `"spec"` \| `"strict"` | `"spec"` | How a commit-inferred breaking change bumps a 0.x version. 'spec' (default): the minor (0.24.0 → 0.25.0). 'strict': the major (→ 1.0.0). An explicit major bump always gives 1.0.0. |
 
 ### `version.zeroMajor`
 
@@ -99,7 +99,7 @@ prerequisites vs. selection. Each entry under `groups` is a group name mapping t
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `packages` | `string[]` | — | Package patterns (exact names, @scope/*, or globs) whose matched packages form this group. Same matching rules as version.packages. |
-| `sync` | `"fixed"` \| `"linked"` \| `"independent"` | — | fixed: all members release together at the shared group version. linked: only changed members release, all at the same computed version. independent: only changed members release, each on its own commit-driven version line (no shared version), but the set ships atomically. |
+| `sync` | `"fixed"` \| `"linked"` \| `"independent"` | — | fixed: all members release, at one shared version. linked: only changed members release, at one shared version. independent: only changed members release, each at its own version. |
 
 - **`fixed`** — any releasable change in *any* member releases **all** members at the shared
   group version, computed as `bump(max(member baselines))`. This is the changesets `fixed`
@@ -280,7 +280,7 @@ Changelog generation, on by default. Set to false to disable.
 |-----|------|---------|-------------|
 | `mode` | `"root"` \| `"packages"` \| `"both"` | — | Where to write changelog files: 'root' (the default) at the repo root, 'packages' in each package (monorepos only), or 'both'. |
 | `file` | string | — | Changelog file name override (default: CHANGELOG.md) |
-| `refs` | `"strip"` \| `"escape"` \| `"link"` | `"link"` | How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Covers the refs after an entry and any `#N` in its text. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed. |
+| `refs` | `"strip"` \| `"escape"` \| `"link"` | `"link"` | How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed. |
 
 #### `notes.changelog.templates`
 

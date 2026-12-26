@@ -467,7 +467,7 @@ emit(
   '}',
   '```',
   '',
-  "String values can take `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.",
+  "String values can contain `{env:NAME}`, replaced by an environment variable, and `{file:path}`, replaced by the contents of a file in the config file's directory. Keep secrets in `{env:NAME}`.",
   '',
   '---',
   '',

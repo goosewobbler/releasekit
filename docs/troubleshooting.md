@@ -112,9 +112,9 @@ Also consider reducing `llm.concurrency` (default `5`) if the provider rate-limi
 
 **Symptom:** Some or all entries are under a **General** heading with their original wording, and the log warns that an LLM task `failed` for them.
 
-**Cause:** The request for those entries failed, or the model's reply didn't match the expected format, on every attempt. With both `enhance` and `categorize` on, entries are sent in batches of 30, so one bad batch affects only its own entries. With `categorize` alone they are sent together, so one failure affects them all.
+**Cause:** The request for those entries failed, or the model's reply didn't match the expected format, on every attempt.
 
-**Fix:** The warning has the error. Fix the provider problem it names, or try a more capable model if the replies don't validate. To see what was sent, set `RELEASEKIT_DEBUG=1`; it prints each request's messages, PR bodies included, so don't leave it on in public CI logs. If entries land in the wrong categories instead, reword the `description` fields in `notes.releaseNotes.llm.categories` or add `prompts.instructions.categorize`.
+**Fix:** Fix the provider problem the warning names, or try a more capable model if the replies don't validate. To see what was sent, set `RELEASEKIT_DEBUG=1`; it prints PR bodies, so don't leave it on in public CI logs.
 
 ---
 
@@ -175,7 +175,7 @@ If a release needs longer, raise [`publish.maxRateLimitWait`](./configuration.md
 - **`No NPM authentication method detected`:** the job has neither `id-token: write` nor a token in `NODE_AUTH_TOKEN` or `NPM_TOKEN`.
 - **`ENEEDAUTH`:** npm rejected the method in use. With OIDC, the package has no trusted publisher on npmjs.com for this workflow, or the npm version is too old for trusted publishing. With a token, it's missing, expired or lacks publish access.
 
-**Fix:** For OIDC trusted publishing (recommended), ensure `id-token: write` is in workflow permissions and that each package has a trusted publisher configured at npmjs.com. See [ci-setup.md — npm OIDC Trusted Publishing](../packages/release/docs/ci-setup.md#npm-oidc-trusted-publishing-recommended) for the full setup. For token-based publishing, set:
+**Fix:** For OIDC (recommended), follow [npm OIDC Trusted Publishing](../packages/release/docs/ci-setup.md#npm-oidc-trusted-publishing-recommended). For a token, set:
 
 ```yaml
 env:
@@ -230,7 +230,7 @@ This passes `--no-verify` to `cargo publish`, which skips the tarball rebuild. T
 
 **Symptom:** `cargo publish` fails with an authentication error, or the publish stage logs `CARGO_REGISTRY_TOKEN not set`.
 
-**Cause:** The `CARGO_REGISTRY_TOKEN` environment variable is not present. Unlike npm, crates.io does not support OIDC or short-lived tokens — a long-lived API token is required.
+**Cause:** The `CARGO_REGISTRY_TOKEN` environment variable is not present. releasekit doesn't support crates.io's trusted publishing yet ([#546](https://github.com/goosewobbler/releasekit/issues/546)), so it needs an API token.
 
 **Fix:** Generate a token at [crates.io/settings/tokens](https://crates.io/settings/tokens), add it as a repository secret, and pass it to the publish step:
 
@@ -238,8 +238,6 @@ This passes `--no-verify` to `cargo publish`, which skips the tarball rebuild. T
 env:
   CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 ```
-
-There is no OIDC equivalent for crates.io at this time.
 
 ---
 
@@ -281,7 +279,7 @@ A [standing PR](../packages/release/docs/ci-setup.md#standing-release-pr) avoids
 
 ### A `workflow_run` release is skipped
 
-**Symptom:** A workflow using `workflow_run` as its trigger never starts, or starts and skips its job, after the upstream workflow was cancelled.
+**Symptom:** A workflow triggered by `workflow_run` skips its job after the upstream workflow was cancelled.
 
 **Cause:** `workflow_run` fires for a cancelled run too, with `conclusion: cancelled`, so a job guarded by `conclusion == 'success'` skips. A push to `main` that cancels the previous push's CI run (`cancel-in-progress: true`) causes this.
 
@@ -305,9 +303,9 @@ See [ci-setup.md — CI concurrency caveat](../packages/release/docs/ci-setup.md
 
 - **Label trigger mode:** the merged PR has no `bump:*` or `release:graduate` label. The log says `Not releasing: No release labels found`.
 - **Commit mode:** no commit since the last release is a releasable type under the preset.
-- **Either mode:** the HEAD commit's subject contains a `release.ci.skipPatterns` entry, wherever in the subject. Earlier commits aren't checked. The log says `Skipping release: commit message matches skip pattern`.
+- **Either mode:** the HEAD commit's subject contains a `release.ci.skipPatterns` entry. Earlier commits aren't checked. The log says `Skipping release: commit message matches skip pattern`.
 
-**Fix:** In label mode, ensure the merged PR carries a `bump:patch`, `bump:minor`, or `bump:major` label. In commit mode, confirm releasable commits (`feat:`, `fix:`) exist since the package's last release with `git log <at>..HEAD --oneline -- <package dir>`, where `<at>` is its entry's `at` in `releasekit.versions.json`; commits that change that file don't count. Run with `--dry-run --verbose` to see the commit analysis without making changes.
+**Fix:** In label mode, ensure the merged PR carries a `bump:patch`, `bump:minor`, or `bump:major` label. In commit mode, confirm releasable commits (`feat:`, `fix:`) exist since the package's last release with `git log <at>..HEAD --oneline -- <package dir>`, where `<at>` is its entry's `at` in `releasekit.versions.json`; commits that change that file don't count. If a skip pattern matched by accident, narrow it. Run with `--dry-run --verbose` to see the commit analysis without making changes.
 
 ---
 
@@ -394,7 +392,7 @@ The report contains a per-package ledger (✅ published / ⏭ skipped / ❌ fail
 
 Re-run when the failed run was batch mode or a standing-PR publish. The publish path skips versions already on the registry. In batch mode the retry then pushes the branch, tags, and GitHub Releases. In per-package mode the commit and earlier tags are already on the remote — roll forward instead of trying to undo them.
 
-- **Standing-pr mode:** add the **`release:retry`** label to the merged standing PR. A workflow validates that the PR is a merged standing PR, dispatches the manifest-driven publish for it, and removes the label — so each application is exactly one retry and you can re-apply the label to retry again. (Applying it to a non-standing or unmerged PR is a no-op: the workflow leaves a comment explaining why and removes the label.) Equivalently, dispatch the release workflow yourself targeting the merged standing PR (`standing-pr publish --pr <number>`, from its merge commit). The label name is configurable via `ci.labels.retry`.
+- **Standing-pr mode:** add the **`release:retry`** label to the merged standing PR. The workflow publishes that PR's manifest again and removes the label, so re-apply it for another retry. On any other PR the label does nothing. Equivalently, dispatch the release workflow yourself targeting the merged standing PR (`standing-pr publish --pr <number>`, from its merge commit). The label name is configurable via `ci.labels.retry`.
 - **Direct / label mode:** use GitHub's **"Re-run failed jobs"** on the failed workflow run, unless the branch push landed (above). A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
 
 A successful retry marks the failure report resolved and clears the supersede warning described below.
@@ -405,7 +403,7 @@ The release commit recorded the failed versions in `releasekit.versions.json`, s
 
 ### The supersede warning on the next standing PR
 
-So a failed publish does not silently fade away, ReleaseKit warns while a partially-published or refused release remains unresolved. The **next** standing PR's body and the release preview include a block such as:
+Until a partially published or refused release is resolved, the **next** standing PR's body and the release preview carry a warning such as:
 
 > ⚠️ **Previous release v0.24.0 is partially published** (2/4 packages on the registry). Retry it via `release:retry` on the merged standing PR (#42) to publish its versions. Until then, a package that didn't publish stays unpublished, and a later release only bumps it once it has new commits, so packages that depend on it may not install. Do not delete tags for versions that were published.
 
@@ -441,4 +439,4 @@ releasekit ships three flags useful for diagnosing issues:
 
 **`--json`** — emits structured JSON on stdout. Useful for piping between stages or for scripted inspection. The result is wrapped in an envelope whose `schemaVersion` changes only on a breaking change to its shape (see the [JSON output contract](./cli.md#json-output-contract)).
 
-**In CI logs:** expand the failing step to see the full output. Look for `[DRY RUN]` to confirm dry-run mode is active, and check for `[WARN]` lines that may indicate soft failures (such as a failed LLM setup) that did not abort the run but produced degraded output.
+**In CI logs:** check for `[WARN]` lines. They mark problems that didn't stop the run but may have degraded its output, such as a failed LLM setup.

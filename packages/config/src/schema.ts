@@ -82,7 +82,7 @@ export const VersionGroupSchema = z.strictObject({
   sync: z
     .enum(['fixed', 'linked', 'independent'])
     .describe(
-      'fixed: all members release together at the shared group version. linked: only changed members release, all at the same computed version. independent: only changed members release, each on its own commit-driven version line (no shared version), but the set ships atomically.',
+      'fixed: all members release, at one shared version. linked: only changed members release, at one shared version. independent: only changed members release, each at its own version.',
     ),
 });
 
@@ -147,7 +147,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .enum(['union', 'sinceLastRelease'])
     .default('union')
     .describe(
-      'How project-wide entries in the standing PR and the root changelog are bounded with `sync: false` (see sharedPackages); each package\'s own notes list the shared-package entries since its previous release. "union" (default): since the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": since the newest release in the version record, so nothing recurs (recommended with per-package tags). A package with no entry takes that floor in either mode.',
+      'Which release the project-wide entries in the standing PR and the root changelog are listed since, with `sync: false` (see sharedPackages). "union" (default): the oldest last release among the releasing packages, so an entry can recur until every package has released past it. "sinceLastRelease": the newest release in the version record, so nothing recurs (recommended with per-package tags).',
     ),
   mainPackage: z
     .string()
@@ -186,7 +186,7 @@ const VersionConfigBaseSchema = z.strictObject({
     .enum(['spec', 'strict'])
     .default('spec')
     .describe(
-      "Pre-1.0 handling of commit-inferred breaking changes. 'spec' (default): bump the 0.x minor (0.24.0 → 0.25.0), per semver §4. 'strict': bump the next major (→ 1.0.0). Inferred path only — explicit overrides (--bump major, bump:major) always bump to 1.0.0.",
+      "How a commit-inferred breaking change bumps a 0.x version. 'spec' (default): the minor (0.24.0 → 0.25.0). 'strict': the major (→ 1.0.0). An explicit major bump always gives 1.0.0.",
     ),
   npm: VersionNpmConfigSchema.optional().describe('npm/JavaScript version handling'),
   cargo: VersionCargoConfigSchema.optional().describe('Cargo/Rust configuration'),
@@ -475,7 +475,7 @@ export const ChangelogConfigSchema = z
       .enum(['strip', 'escape', 'link'])
       .default('link')
       .describe(
-        "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. Covers the refs after an entry and any `#N` in its text. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed.",
+        "How `#NNN` issue/PR refs in changelog entries are rendered, wherever the entries appear. 'link' (default): links, labelled `(PR #503 · closes #500)` when the entry's PR is known. 'escape': plain text \\#NNN with no links or labels. 'strip': refs are removed.",
       ),
   })
   .describe('Changelog file configuration');
