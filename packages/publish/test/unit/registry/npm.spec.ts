@@ -19,22 +19,15 @@ describe('npmRegistry.precheckSkip', () => {
   });
 
   const ctx = (): PipelineContext => ({ cwd }) as unknown as PipelineContext;
-  const target = (overrides: { filePath?: string } = {}) => ({
+  const target = () => ({
     packageName: '@scope/pkg',
     version: '1.0.0',
     filePath: 'package.json',
-    ...overrides,
   });
 
   function writePkg(pkg: Record<string, unknown>): void {
     fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(pkg));
   }
-
-  it('should skip non-package.json manifests as not-npm', () => {
-    expect(npmRegistry.precheckSkip(target({ filePath: 'Cargo.toml' }), ctx())).toEqual({
-      reason: 'Not an npm package',
-    });
-  });
 
   it('should skip a package with "private": true', () => {
     writePkg({ name: '@scope/pkg', version: '1.0.0', private: true });

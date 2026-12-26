@@ -43,7 +43,10 @@ export interface Registry<T extends RegistryTarget = RegistryTarget, S = unknown
   /** Setup that runs only when there is at least one target (cargo dirty check, pub token registration). */
   prepare?(ctx: PipelineContext, session: S): Promise<void>;
 
-  /** Skips unrelated to idempotency (npm: non-npm manifest, private package). */
+  /** False for a discovered target that belongs to another registry, which gets no result from this one. */
+  handles?(target: T): boolean;
+
+  /** Skips unrelated to idempotency (npm: private package). */
   precheckSkip?(target: T, ctx: PipelineContext, session: S): SkipDecision | undefined;
 
   isPublished(target: T, ctx: PipelineContext, session: S): Promise<boolean>;

@@ -199,21 +199,24 @@ export async function runPipeline(
             },
           };
 
-          if (options.registry === 'all' || options.registry === 'npm') {
-            await runNpmPublishStage(singleCtx);
+          try {
+            if (options.registry === 'all' || options.registry === 'npm') {
+              await runNpmPublishStage(singleCtx);
+            }
+            if (options.registry === 'all' || options.registry === 'cargo') {
+              await runCargoPublishStage(singleCtx);
+            }
+            if (options.registry === 'all' || options.registry === 'pub') {
+              await runPubPublishStage(singleCtx);
+            }
+            if (!options.skipVerification) {
+              await runVerifyStage(singleCtx);
+            }
+          } finally {
+            // A stage records its failed result before it throws.
             ctx.output.npm.push(...singleCtx.output.npm);
-          }
-          if (options.registry === 'all' || options.registry === 'cargo') {
-            await runCargoPublishStage(singleCtx);
             ctx.output.cargo.push(...singleCtx.output.cargo);
-          }
-          if (options.registry === 'all' || options.registry === 'pub') {
-            await runPubPublishStage(singleCtx);
             ctx.output.pub.push(...singleCtx.output.pub);
-          }
-
-          if (!options.skipVerification) {
-            await runVerifyStage(singleCtx);
             ctx.output.verification.push(...singleCtx.output.verification);
           }
 

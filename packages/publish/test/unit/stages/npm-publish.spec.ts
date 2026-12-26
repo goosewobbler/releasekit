@@ -160,11 +160,11 @@ describe('npm-publish stage', () => {
     expect(ctx.output.npm[0]?.reason).toContain('private');
   });
 
-  it('should skip non-package.json manifests (Cargo.toml) without trying to read them', async () => {
+  it('should record nothing for a non-package.json manifest (Cargo.toml), without trying to read it', async () => {
     const { execCommand } = await import('../../../src/utils/exec.js');
     const dir = createTmpDir();
 
-    // No Cargo.toml is created on disk: the guard must skip before any read attempt.
+    // No Cargo.toml is created on disk: the stage must leave it before any read attempt.
     const ctx = createContext(dir, {
       input: {
         dryRun: false,
@@ -175,8 +175,7 @@ describe('npm-publish stage', () => {
     });
     await runNpmPublishStage(ctx);
 
-    expect(ctx.output.npm[0]?.skipped).toBe(true);
-    expect(ctx.output.npm[0]?.reason).toBe('Not an npm package');
+    expect(ctx.output.npm).toEqual([]);
     expect(execCommand).not.toHaveBeenCalled();
     expect(debugMock).not.toHaveBeenCalledWith(expect.stringContaining('Failed to read package.json'));
   });

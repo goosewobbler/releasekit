@@ -253,6 +253,18 @@ function standingPrRetry(ctx: RecoveryContext): string[] {
   return lines;
 }
 
+const MAX_DETAIL_LENGTH = 300;
+
+/**
+ * A command's error spans lines and can hold a `|`, either of which would break the table row. It's cut short because
+ * the report repeats it in full, and twice over could pass GitHub's comment size limit.
+ */
+function tableCell(text: string): string {
+  const line = text.trim().replace(/\s+/g, ' ');
+  const shown = line.length > MAX_DETAIL_LENGTH ? `${line.slice(0, MAX_DETAIL_LENGTH)}…` : line;
+  return untrusted(shown.replaceAll('|', '\\|'));
+}
+
 function renderLedger(ledger: LedgerEntry[]): string[] {
   return [
     '### Package ledger',
@@ -261,7 +273,7 @@ function renderLedger(ledger: LedgerEntry[]): string[] {
     '|---------|---------|--------|--------|',
     ...ledger.map(
       (e) =>
-        `| \`${e.packageName}\` | ${e.version} | ${STATUS_ICON[e.status]} ${STATUS_LABEL[e.status]} | ${e.detail ?? ''} |`,
+        `| \`${e.packageName}\` | ${e.version} | ${STATUS_ICON[e.status]} ${STATUS_LABEL[e.status]} | ${tableCell(e.detail ?? '')} |`,
     ),
   ];
 }

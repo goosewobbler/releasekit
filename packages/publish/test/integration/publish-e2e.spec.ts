@@ -14,7 +14,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runPipeline } from '../../src/pipeline/index.js';
 import { getDefaultConfig, type PublishCliOptions, type PublishConfig } from '../../src/types.js';
 
@@ -240,6 +240,7 @@ afterEach(async () => {
     }
   }
   Object.assign(process.env, savedEnv);
+  vi.unstubAllGlobals();
 });
 
 // ===========================================================================
@@ -352,7 +353,7 @@ describe('Publish pipeline e2e (non-dry-run guards)', () => {
 
     const output = await runPipeline(input, config, options);
 
-    expect(output.npm.map((r) => r.reason)).toEqual(['Not an npm package', 'Package is private']);
+    expect(output.npm.map((r) => r.reason)).toEqual(['Package is private']);
   });
 
   it('should demand npm credentials before publishing anything when a later package needs them', async () => {
@@ -362,15 +363,20 @@ describe('Publish pipeline e2e (non-dry-run guards)', () => {
 
     const dir = mkTemp('npm-later-package');
     writeNpmPackage(dir, 'releasekit-e2e-later', '1.0.0');
+    writeCrate(path.join(dir, 'crate'), 'crate', '1.0.0');
     process.chdir(dir);
+    process.env.CARGO_REGISTRY_TOKEN = 'fake-token-for-stub';
+    const cargoLog = path.join(dir, 'cargo.log');
+    process.env.CARGO_STUB_LOG = cargoLog;
 
     const config = makeConfig((c) => {
       c.npm.auth = 'auto';
+      c.cargo.enabled = true;
     });
     const input = {
       dryRun: false,
       updates: [
-        { packageName: 'crate', newVersion: '1.0.0', filePath: 'Cargo.toml', tag: 'crate@v1.0.0' },
+        { packageName: 'crate', newVersion: '1.0.0', filePath: 'crate/Cargo.toml', tag: 'crate@v1.0.0' },
         { packageName: 'releasekit-e2e-later', newVersion: '1.0.0', filePath: 'package.json', tag: 'later@v1.0.0' },
       ],
       changelogs: [],
@@ -380,8 +386,41 @@ describe('Publish pipeline e2e (non-dry-run guards)', () => {
 
     await expect(runPipeline(input, config, options)).rejects.toMatchObject({
       failedStage: 'npm-publish',
-      partialOutput: { npm: [] },
+      partialOutput: { npm: [], cargo: [] },
     });
+    expect(fs.existsSync(cargoLog)).toBe(false);
+  });
+
+  it('should publish a crate without npm credentials when no update is an npm package', async () => {
+    delete process.env.NPM_TOKEN;
+    delete process.env.NODE_AUTH_TOKEN;
+    delete process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 404 }));
+
+    const dir = mkTemp('cargo-only');
+    writeCrate(path.join(dir, 'crate'), 'crate', '1.0.0');
+    process.chdir(dir);
+    process.env.CARGO_REGISTRY_TOKEN = 'fake-token-for-stub';
+    const cargoLog = path.join(dir, 'cargo.log');
+    process.env.CARGO_STUB_LOG = cargoLog;
+
+    const config = makeConfig((c) => {
+      c.npm.auth = 'auto';
+      c.cargo.enabled = true;
+    });
+    const input = {
+      dryRun: false,
+      updates: [{ packageName: 'crate', newVersion: '1.0.0', filePath: 'crate/Cargo.toml' }],
+      changelogs: [],
+      tags: [],
+    };
+    const options = makeCliOptions({ skipGit: true, skipGithubRelease: true, skipVerification: true });
+
+    const output = await runPipeline(input, config, options);
+
+    expect(output.npm).toEqual([]);
+    expect(output.cargo).toMatchObject([{ packageName: 'crate', success: true, skipped: false }]);
+    expect(fs.readFileSync(cargoLog, 'utf-8')).toContain('publish');
   });
 
   it('should demand a cargo token only when crates are actually present (the inverse)', async () => {

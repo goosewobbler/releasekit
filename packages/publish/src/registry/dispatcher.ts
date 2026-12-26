@@ -35,6 +35,10 @@ export async function runPublishStage<T extends RegistryTarget, S>(
     await registry.prepare?.(ctx, session);
 
     for (const target of targets) {
+      if (registry.handles?.(target) === false) {
+        continue;
+      }
+
       const result: PublishResult = {
         packageName: target.packageName,
         updatePackageName: target.updatePackageName,
