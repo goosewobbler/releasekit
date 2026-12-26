@@ -132,16 +132,7 @@ Past "everything moves together," ReleaseKit separates three concerns: **explici
 
 LLM processing is an optional pass inside the **notes** stage only. A failed LLM step warns and never blocks publish, with one exception: a direct release fails before it writes anything if `llm.model` is missing ([ADR-0006](./adr/0006-check-llm-model-when-the-llm-runs.md)). See [Error handling and fallback](../packages/notes/docs/llm-release-notes.md#error-handling-and-fallback).
 
-Available tasks:
-
-| Task | What it does |
-|---|---|
-| `enhance` | Rewrites each entry description to be clearer |
-| `summarize` | Generates a release summary of 2-3 sentences |
-| `categorize` | Groups entries into semantic categories (New, Changed, Fixed, Developer); breaking entries lead under Breaking |
-| `releaseNotes` | Generates full prose release notes for the GitHub Release body |
-
-Supported providers: OpenAI, Anthropic, Ollama (local), and any OpenAI-compatible endpoint. All LLM config lives under `notes.releaseNotes.llm` in `releasekit.config.json`.
+[LLM-enhanced release notes](../packages/notes/docs/llm-release-notes.md) describes the tasks, and [LLM providers](../packages/notes/docs/llm-providers.md) the supported providers. All LLM config lives under `notes.releaseNotes.llm` in `releasekit.config.json`.
 
 ---
 
