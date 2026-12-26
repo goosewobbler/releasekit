@@ -6,7 +6,12 @@ import type { VersionChangelogEntry } from '@releasekit/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { processInput } from '../../src/core/pipeline.js';
 
-const SHARED_PACKAGE: VersionChangelogEntry = { type: 'fix', description: 'Fix the bundled core', sharedPackage: true };
+const SHARED_PACKAGE: VersionChangelogEntry = {
+  id: 'aaaaaaaaaaaa',
+  type: 'fix',
+  description: 'Fix the bundled core',
+  sharedPackage: true,
+};
 const REPO_LEVEL: VersionChangelogEntry = { type: 'ci', description: 'Pin the CI runner' };
 
 const PACKAGE_BLOCK = '### Project-wide changes\n\n#### Fixed\n\n- Fix the bundled core\n';
@@ -93,7 +98,9 @@ describe('Shared entries in notes output', () => {
 
   it("should not repeat a shared-package entry in the shared package's own notes", async () => {
     const result = await processInput(
-      versionOutput([SHARED_PACKAGE], { a: [{ type: 'fix', description: 'Fix the bundled core' }] }),
+      versionOutput([SHARED_PACKAGE], {
+        a: [{ id: SHARED_PACKAGE.id, type: 'fix', description: 'Fix the bundled core' }],
+      }),
       { changelog: { mode: 'packages' }, releaseNotes: {} },
       false,
     );
@@ -105,7 +112,9 @@ describe('Shared entries in notes output', () => {
 
   it("should leave a released shared package's own entries out of the root changelog's project-wide block", async () => {
     await processInput(
-      versionOutput([SHARED_PACKAGE, REPO_LEVEL], { a: [{ type: 'fix', description: 'Fix the bundled core' }] }),
+      versionOutput([SHARED_PACKAGE, REPO_LEVEL], {
+        a: [{ id: SHARED_PACKAGE.id, type: 'fix', description: 'Fix the bundled core' }],
+      }),
       { changelog: { mode: 'root' } },
       false,
     );

@@ -365,6 +365,12 @@ With `ci.releaseStrategy: "standing-pr"`, config loading now fails if `notes.rel
 Standing-PR release notes go to the GitHub release only, and publish tags the merged release commit rather than a
 separate notes commit.
 
+### Standing PRs offer graduation
+
+The standing PR offers to graduate prereleases with nothing queued. If you copied the
+[standing-PR example](../examples/ci/standing-pr/standing-pr.yml) from an older version, check that it runs
+`standing-pr update --reconcile` after the standing-PR publish, or the rows won't appear right after a release.
+
 ### The standing-PR workflow writes only on `main`
 
 The [standing-PR example](../examples/ci/standing-pr/standing-pr.yml) no longer publishes from `pull_request` events.

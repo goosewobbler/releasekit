@@ -51,6 +51,11 @@ function discoverNpmPackages(workspaceRoot: string): Package[] | null {
   }
 }
 
+/** A linked worktree's `.git` is a file, as is a submodule's. */
+function isLinkedWorktree(entries: fs.Dirent[]): boolean {
+  return entries.some((entry) => entry.name === '.git' && entry.isFile());
+}
+
 function discoverCargoTomlPackages(workspaceRoot: string): Package[] {
   let workspaceMembers: string[] | null = null;
   const rootCargoPath = path.join(workspaceRoot, 'Cargo.toml');
@@ -71,6 +76,10 @@ function discoverCargoTomlPackages(workspaceRoot: string): Package[] {
   const findCargoToml = (dir: string, relativePath: string = '') => {
     try {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
+      if (relativePath !== '' && isLinkedWorktree(entries)) {
+        log(`Skipping ${relativePath}: a linked git worktree`, 'debug');
+        return;
+      }
 
       for (const entry of entries) {
         const fullPath = path.join(dir, entry.name);
@@ -192,6 +201,10 @@ function discoverPubspecPackages(workspaceRoot: string): Package[] {
   const findPubspec = (dir: string, relativePath: string = '') => {
     try {
       const entries = fs.readdirSync(dir, { withFileTypes: true });
+      if (relativePath !== '' && isLinkedWorktree(entries)) {
+        log(`Skipping ${relativePath}: a linked git worktree`, 'debug');
+        return;
+      }
 
       for (const entry of entries) {
         const fullPath = path.join(dir, entry.name);

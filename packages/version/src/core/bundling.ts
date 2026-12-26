@@ -16,9 +16,11 @@ import type { VersionRecord } from '../record/recordFile.js';
 import { versionRecordKey, versionRecordPath } from '../record/versionRecord.js';
 import type { Config, CurrentVersion } from '../types.js';
 import { resolveCommitScope } from '../utils/commitScope.js';
+import { formatTag, formatVersionPrefix } from '../utils/formatting.js';
 import { setBundled } from '../utils/jsonOutput.js';
 import { log } from '../utils/logging.js';
-import { resolveGroups } from './groupResolution.js';
+import { type GroupResolution, resolveGroups } from './groupResolution.js';
+import type { EntryLabeller } from './packageScope.js';
 import type { Workspace } from './workspace.js';
 import { buildWorkspaceGraph } from './workspaceGraph.js';
 
@@ -27,12 +29,13 @@ function isPlaceholder(entry: VersionChangelogEntry, version: string): boolean {
 }
 
 /** Group-mates, then internal dependencies transitively, without following into another primary. */
-function bundledPackageNames(
+export function bundledPackageNames(
   primary: string,
   graph: WorkspaceDependencyGraph,
-  groupMates: string[],
+  groups: GroupResolution,
   isPrimary: (name: string) => boolean,
 ): string[] {
+  const groupMates = groups.groupOf(primary)?.members.map((p) => p.packageJson.name) ?? [];
   const names = new Set(groupMates.filter((name) => name !== primary && !isPrimary(name)));
   const seen = new Set([primary]);
   const visit = (name: string) => {
@@ -69,6 +72,7 @@ export async function recordBundledReleases(
   workspace: Pick<Workspace, 'root' | 'discovered' | 'releasable'>,
   config: Config,
   record: VersionRecord,
+  label: EntryLabeller,
   git: Git = createGitCli(),
 ): Promise<void> {
   const { root: repoRoot, discovered: packages } = workspace;
@@ -99,6 +103,15 @@ export async function recordBundledReleases(
   const history = await recordedReleases(repoRoot, record.snapshot(), git);
   const skip = await recordCommits(versionRecordPath(repoRoot), repoRoot, git);
   const releases = new Map<string, VersionBundledRelease>();
+  // A group member's tag always names it.
+  const tagOf = (name: string, version: string) =>
+    formatTag(
+      version,
+      formatVersionPrefix(config.versionPrefix),
+      name,
+      config.tagTemplate,
+      !!config.packageSpecificTags || groups.groupOf(name) !== undefined,
+    );
   const bundledByPrimary = new Map<string, VersionBundledPackage[]>();
   const ancestry = new Map<string, Promise<boolean>>();
   const isAncestor = (commit: string, of: string): Promise<boolean> => {
@@ -126,7 +139,7 @@ export async function recordBundledReleases(
   const releasesSince = async (
     name: string,
     since: string,
-    shows: (release: VersionBundledRelease) => boolean,
+    includes: (release: VersionBundledRelease, earlier: readonly string[]) => boolean,
   ): Promise<string[]> => {
     const pkg = byName.get(name);
     if (!pkg) {
@@ -155,11 +168,11 @@ export async function recordBundledReleases(
       const key = `${name}@${version}`;
       if (!releases.has(key)) {
         // A package's first recorded release starts at the newest earlier release of any package, as a first tag did.
-        const previous =
-          (await newestBefore(
-            recorded.map((release) => release.at),
-            at,
-          )) ?? (await newestBefore(recordedAts, at));
+        const ownPrevious = await newestBefore(
+          recorded.map((release) => release.at),
+          at,
+        );
+        const previous = ownPrevious ?? (await newestBefore(recordedAts, at));
         const revisionRange = previous ? `${previous}..${at}` : at;
         const entries = await readCommitRange(pkg.dir, revisionRange, config.preset, scope, { skip, git }).then(
           (range) => changelogEntriesOf(range.commits).filter((e) => !isPlaceholder(e, version)),
@@ -172,10 +185,18 @@ export async function recordBundledReleases(
             return [];
           },
         );
-        releases.set(key, { packageName: name, version, entries });
+        const tag = tagOf(name, version);
+        // The first recorded release can cover older ones that its own notes don't, so it isn't linked.
+        const linkable = !!ownPrevious && (await git.refExists(`refs/tags/${tag}`, repoRoot));
+        releases.set(key, {
+          packageName: name,
+          version,
+          ...(linkable ? { tag } : {}),
+          entries: entries.map((entry) => label(name, entry)),
+        });
       }
       const release = releases.get(key);
-      if (release && shows(release)) {
+      if (release && includes(release, versions)) {
         versions.push(version);
       }
     }
@@ -183,18 +204,25 @@ export async function recordBundledReleases(
   };
 
   for (const { primary, since } of primaries) {
-    const groupMates = groups.groupOf(primary.packageName)?.members.map((p) => p.packageJson.name) ?? [];
     const primaryNotes = {
+      packageName: primary.packageName,
       entries: primary.entries,
       projectWide: sharedPackageEntriesOf(primary, output.sharedEntries ?? []),
     };
     const bundled: VersionBundledPackage[] = [];
-    for (const name of bundledPackageNames(primary.packageName, graph, groupMates, isPrimary)) {
-      const shows = (release: { version: string; entries: readonly VersionChangelogEntry[] }) =>
-        shownBundledEntries(release, primaryNotes).length > 0;
-      const versions = await releasesSince(name, since, shows);
+    for (const name of bundledPackageNames(primary.packageName, graph, groups, isPrimary)) {
+      const includes = (
+        release: { version: string; entries: readonly VersionChangelogEntry[] },
+        earlier: readonly string[],
+      ) => {
+        // A stable primary's notes list earlier prereleases under this version, so it counts even with no changes itself.
+        const graduates =
+          !isPrerelease(primary.version) && !isPrerelease(release.version) && isPrerelease(earlier.at(-1) ?? '');
+        return graduates || shownBundledEntries(release, primaryNotes).length > 0;
+      };
+      const versions = await releasesSince(name, since, includes);
       const own = thisRun.get(name);
-      if (own && shows(own)) {
+      if (own && includes(own, versions)) {
         versions.push(own.version);
       }
       if (versions.length > 0) {

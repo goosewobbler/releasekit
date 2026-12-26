@@ -42,6 +42,8 @@ function toChangelogEntry(entry: VersionChangelogEntry): ChangelogEntry {
     issueIds: entry.issueIds,
     prNumber: entry.prNumber,
     scope: entry.scope,
+    ...(entry.packageScope === undefined ? {} : { packageScope: entry.packageScope }),
+    ...(entry.primaries ? { primaries: entry.primaries } : {}),
     originalType: entry.originalType,
     breaking: entry.breaking ?? entry.originalType?.includes('!') ?? false,
     ...(entry.sharedPackage ? { sharedPackage: true } : {}),

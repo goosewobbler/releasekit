@@ -272,8 +272,17 @@ function unitWord(unit: ReleaseUnit): string {
 
 /** Never a task item (GitHub would make it interactive and fight the cascade) and markerless: its state derives
  *  from its primary each run. */
-function childBullet(child: Update, groupSync?: string): string {
-  return `  - \`${child.packageName}\` → ${versionDisplay(child)} · ${childWord(child, groupSync)}`;
+function childBullet(child: Update, unit: ReleaseUnit, channel: ChannelToggleConfig | undefined): string {
+  const bullet = `  - \`${child.packageName}\` → ${versionDisplay(child)} · ${childWord(child, unit.groupSync)}`;
+  const { primaryUpdate } = unit;
+  const movesWithPrimary =
+    primaryUpdate !== undefined &&
+    channelOf(primaryUpdate) === 'prerelease' &&
+    (unit.groupSync === 'fixed' || unit.groupSync === 'linked') &&
+    child.group === primaryUpdate.group;
+  return channel?.graduatable.has(child.packageName) && channelOf(child) === 'prerelease' && !movesWithPrimary
+    ? `${bullet} · label \`${channel.graduateLabel(child.packageName)}\` to graduate`
+    : bullet;
 }
 
 /** Injected so this module stays free of changelog formatting (see changelog-region.ts). */
@@ -297,8 +306,11 @@ function attachChangelog(
 
 /** Shifts one package's channel without narrowing the release; ticks round-trip via {@link extractChannelSelection}. */
 export interface ChannelToggleConfig {
-  prereleased: ReadonlySet<string>;
+  graduatable: ReadonlySet<string>;
   graduated: ReadonlySet<string>;
+  graduateLabel(packageName: string): string;
+  /** Stable rows get a "ship as prerelease" toggle only when set. */
+  prereleased?: ReadonlySet<string>;
   prereleaseIdentifier?: string;
 }
 
@@ -314,12 +326,15 @@ function attachChannelToggle(
   }
   const name = update.packageName;
   if (channelOf(update) === 'stable') {
+    if (!channel.prereleased) {
+      return;
+    }
     const preid = channel.prereleaseIdentifier ?? 'next';
     const ticked = channel.prereleased.has(name);
     lines.push(
       `${indent}- ${checkbox(ticked)} ship as prerelease → \`${update.newVersion}-${preid}.0\` · \`${preid}\` ${rkPreMarker(name)}`,
     );
-  } else {
+  } else if (channel.graduatable.has(name)) {
     const ticked = channel.graduated.has(name);
     lines.push(
       `${indent}- ${checkbox(ticked)} graduate to stable → \`${stableBase(update.newVersion) ?? update.newVersion}\` ${rkGradMarker(name)}`,
@@ -397,7 +412,7 @@ function renderUnit(
       // The blank line after <summary> lets GitHub render the nested markdown list.
       lines.push(`  <details><summary>ships ${unit.children.length} ${unitWord(unit)}</summary>`, '');
       for (const child of unit.children) {
-        lines.push(childBullet(child, unit.groupSync));
+        lines.push(childBullet(child, unit, heldBack ? undefined : channel));
       }
       lines.push('  </details>');
     }
@@ -580,6 +595,8 @@ export interface ChannelSelection {
   prereleased: string[];
   /** Ticked `rk-grad` toggles nested under a release row. */
   graduated: string[];
+  /** Packages with an unticked `rk-grad` toggle. One with the toggle on several rows can be in `graduated` too. */
+  ungraduated: string[];
   /** Ticked `rk-grad` graduation rows, told apart from the nested toggles by having no `rk-sel` row of their own. */
   graduationRows: string[];
 }
@@ -588,19 +605,20 @@ export interface ChannelSelection {
 export function extractChannelSelection(body: string): ChannelSelection {
   const region = extractSelectionRegion(body);
   if (region === undefined) {
-    return { prereleased: [], graduated: [], graduationRows: [] };
+    return { prereleased: [], graduated: [], ungraduated: [], graduationRows: [] };
   }
   const rows = markerHits(region, 'rk-sel');
   const heldBack = new Set(rows.filter((h) => !h.ticked).map((h) => h.name));
   const hasRow = new Set(rows.map((h) => h.name));
-  const pick = (marker: string): string[] =>
+  const pick = (marker: string, ticked = true): string[] =>
     markerHits(region, marker)
-      .filter((h) => h.ticked && !heldBack.has(h.name))
+      .filter((h) => h.ticked === ticked && !heldBack.has(h.name))
       .map((h) => h.name);
   const graduated = pick('rk-grad');
   return {
     prereleased: pick('rk-pre'),
     graduated: graduated.filter((name) => hasRow.has(name)),
+    ungraduated: pick('rk-grad', false).filter((name) => hasRow.has(name)),
     graduationRows: graduated.filter((name) => !hasRow.has(name)),
   };
 }
