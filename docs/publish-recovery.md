@@ -6,8 +6,9 @@ Start from what you see:
 
 | What you see | Go to |
 |---|---|
-| A package failed to publish, whether or not others reached the registry | [A partial publish](#a-partial-publish) |
+| A package failed to publish, or the release commit couldn't be pushed | [A partial publish](#a-partial-publish) |
 | A direct release pushed its commit, but not its tags | [A failed tag push](#a-failed-tag-push) |
+| A standing-PR publish couldn't push its tags | [Retry a standing-PR publish](#retry-a-standing-pr-publish) |
 | `standing-pr publish` refused, and nothing was tagged or published | [A refused publish](#a-refused-publish) |
 
 ReleaseKit also posts a [failure report](#the-failure-report) with the state of each package and the steps for that release. The order in which things are published and pushed is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
@@ -20,7 +21,7 @@ What to do depends on how the release ran:
 
 - **Standing-PR mode:** the merge already put the version commit on `main`. [Retry with `release:retry`](#retry-a-standing-pr-publish).
 - **Direct release, batch mode** (one shared tag): nothing was pushed, and the version commit is still local to the failed run. [Re-run it](#retry-a-direct-release): once every package is published, the run pushes the branch and tags and creates the GitHub Releases.
-- **Direct release, per-package mode** (each update has its own tag): if no package's tag was pushed, because the first one failed, [re-run it](#retry-a-direct-release). Otherwise the release commit and the tags of the packages that published are already on the remote, with no GitHub Release, so roll forward with the next release. It bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path first.
+- **Direct release, per-package mode** (each update has its own tag): if nothing was pushed, [re-run it](#retry-a-direct-release). Otherwise the release commit and the tags of the packages that published are already on the remote, with no GitHub Release, so roll forward with the next release. It bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path first.
 
 ### Retry a standing-PR publish
 
