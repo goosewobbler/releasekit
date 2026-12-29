@@ -10,6 +10,9 @@ Start from what you see:
 | A direct release pushed its commit, but not its tags | [A failed tag push](#a-failed-tag-push) |
 | A standing-PR publish couldn't push its tags | [Retry a standing-PR publish](#retry-a-standing-pr-publish) |
 | `standing-pr publish` refused, and nothing was tagged or published | [A refused publish](#a-refused-publish) |
+| The release's tag is already on the remote at another commit | [Tag vX.Y.Z already exists on the remote](./troubleshooting.md#tag-vxyz-already-exists-on-the-remote) |
+
+If branch protection or a ruleset rejected a push, fix the workflow's push access first ([Protected branch update failed](./troubleshooting.md#protected-branch-update-failed)), or it fails the same way again.
 
 ReleaseKit also posts a [failure report](#the-failure-report) with the state of each package and the steps for that release. The order in which things are published and pushed is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
 
@@ -39,10 +42,7 @@ A successful retry marks the failure report resolved and clears the [supersede w
 
 Use GitHub's **"Re-run failed jobs"** on the failed workflow run. A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
 
-If the push of the release commit was rejected, a re-run alone is rejected too:
-
-- **By branch protection or a ruleset:** fix the workflow's push access first ([Protected branch update failed](./troubleshooting.md#protected-branch-update-failed)).
-- **Because the branch moved during the run:** a re-run starts from the old commit, so start a new release run from the branch's tip instead. If it computes the same version, packages already on the registry are skipped: changes merged since the failed run are in that version's changelog, but not in the published package.
+If the release commit's push was rejected because the branch moved during the run, a re-run starts from the old commit and is rejected too. Start a new release run from the branch's tip instead, with the bump and scope the PR's labels asked for, since a dispatched run ignores labels. If it computes the same version, packages already on the registry are skipped: changes merged since the failed run are in that version's changelog, but not in the published package.
 
 ### If you don't retry
 
