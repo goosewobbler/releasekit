@@ -6,7 +6,7 @@ Start from what you see:
 
 | What you see | Go to |
 |---|---|
-| Some packages reached the registry, then the run stopped | [A partial publish](#a-partial-publish) |
+| A package failed to publish, whether or not others reached the registry | [A partial publish](#a-partial-publish) |
 | A direct release pushed its commit, but not its tags | [A failed tag push](#a-failed-tag-push) |
 | `standing-pr publish` refused, and nothing was tagged or published | [A refused publish](#a-refused-publish) |
 
@@ -20,7 +20,7 @@ What to do depends on how the release ran:
 
 - **Standing-PR mode:** the merge already put the version commit on `main`. [Retry with `release:retry`](#retry-a-standing-pr-publish).
 - **Direct release, batch mode** (one shared tag): nothing was pushed, and the version commit is still local to the failed run. [Re-run it](#retry-a-direct-release): once every package is published, the run pushes the branch and tags and creates the GitHub Releases.
-- **Direct release, per-package mode** (each update has its own tag): the release commit and the tags of the packages that published are already on the remote, with no GitHub Release. Roll forward with the next release. It bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path first.
+- **Direct release, per-package mode** (each update has its own tag): if no package's tag was pushed, because the first one failed, [re-run it](#retry-a-direct-release). Otherwise the release commit and the tags of the packages that published are already on the remote, with no GitHub Release, so roll forward with the next release. It bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path first.
 
 ### Retry a standing-PR publish
 
@@ -56,9 +56,12 @@ Roll forward with the next release; this version gets no GitHub Release. Before 
 
 Before it creates a tag or publishes anything, `standing-pr publish` checks the merged standing PR's manifest: the release bot wrote it and nobody else made its latest edit, it parses, its override labels still match the PR, the merger has the required permission (`ci.standingPr.authorization`), and it matches the merged source. If a check fails, the publish refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It reads the PR from the GitHub API, whatever triggered it, and refuses a PR that hasn't merged or isn't the standing PR without posting a report there.
 
-The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit. The exceptions are a PR that couldn't be read from the GitHub API, or whose merge commit is unknown: [retry those](#retry-a-standing-pr-publish) once the API is reachable.
+The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit. The exceptions, which you can [retry](#retry-a-standing-pr-publish):
 
-Otherwise, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
+- **GitHub couldn't be read,** or didn't give the PR's merge commit: retry once the API is reachable.
+- **The run wasn't on the PR's merge commit:** check that commit out, then retry.
+
+If the report says retrying won't help, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
 
 ```sh
 git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'

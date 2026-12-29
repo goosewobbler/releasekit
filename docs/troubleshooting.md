@@ -376,7 +376,7 @@ Background for all of these: the [release taxonomy](./release-taxonomy.md) (grou
 
 ## Recovering from a failed publish
 
-**Symptom:** A publish run failed after some packages reached the registry, after the release commit was pushed but not its tags, or with a refusal before anything was published. The PR behind the release, or the workflow summary, has a failure report.
+**Symptom:** A publish run failed on a package, after the release commit was pushed but not its tags, or with a refusal before anything was published. The PR behind the release, or the workflow summary, has a failure report.
 
 **Fix:** Follow [Recovering from a failed publish](./publish-recovery.md), which starts from which of these you see.
 

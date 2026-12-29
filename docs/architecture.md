@@ -167,7 +167,7 @@ Nothing is pushed on failure, so in direct mode the version bump is **not** on `
 
 For each update: publish that package (npm, then crates.io, then pub.dev) → verify → push the branch → push its tag. GitHub Releases are created only after every package succeeds.
 
-On failure, earlier packages' tags **and the release commit are already on the remote**, and no package has a GitHub Release.
+On failure, if an earlier package published, its tag **and the release commit are already on the remote**. If the first package failed, nothing is pushed. No package has a GitHub Release.
 
 **Standing-PR mode** uses the same batch or per-package publish, but the version commit is already on `main` from the merge.
 
