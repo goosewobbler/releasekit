@@ -39,6 +39,11 @@ A successful retry marks the failure report resolved and clears the [supersede w
 
 Use GitHub's **"Re-run failed jobs"** on the failed workflow run. A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
 
+If the push of the release commit was rejected, a re-run alone is rejected too:
+
+- **By branch protection or a ruleset:** fix the workflow's push access first ([Protected branch update failed](./troubleshooting.md#protected-branch-update-failed)).
+- **Because the branch moved during the run:** a re-run starts from the old commit, so start a new release run from the branch's tip instead. If it computes the same version, packages already on the registry are skipped: changes merged since the failed run are in that version's changelog, but not in the published package.
+
 ### If you don't retry
 
 The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait.
@@ -50,6 +55,8 @@ The release commit recorded the failed versions in `releasekit.versions.json`, s
 In a direct release, in either mode, the branch is pushed before the tags. If the tag push fails, the release commit is on the remote without its tags. A re-run fails every time, because its new release commit can't be pushed over this one.
 
 Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
+
+In per-package mode, the packages after the failed push weren't published. Each needs a commit in its path before a release publishes it.
 
 ---
 
