@@ -8,7 +8,7 @@ ReleaseKit never rewrites history to undo a failed publish: you either retry the
 
 ## Retry or roll forward
 
-Fix the cause first. The next step depends on whether the release commit reached the remote ([publish order](./architecture.md#publish-order-and-partial-failure)):
+Fix the cause first. Unless the report says retrying won't help, the next step depends on whether the release commit reached the remote ([publish order](./architecture.md#publish-order-and-partial-failure)):
 
 - **Standing-PR mode:** the merge already put it on `main`. [Retry with `release:retry`](#retry-a-standing-pr-publish).
 - **Direct release, commit not pushed:** [re-run it](#retry-a-direct-release).
