@@ -1,6 +1,6 @@
 # Recovering from a failed publish
 
-ReleaseKit posts a [failure report](#the-failure-report) on the PR behind the release, or in the workflow summary. Start there: it shows what was published, and gives the steps for that release. This page explains them.
+When a publish fails or is refused, ReleaseKit posts a [failure report](#the-failure-report). Start there: it shows what was published and gives the steps for that release. This page explains those steps.
 
 ReleaseKit never rewrites history to undo a failed publish: you either retry the same release or roll forward with the next one. A retry skips versions already on the registry. Don't delete a tag whose version was published.
 
@@ -20,7 +20,7 @@ Add the **`release:retry`** label (configurable via `ci.labels.retry`) to the **
 
 1. The `relay` job checks the label and the PR, then dispatches the workflow on `main` with the PR's number. Its guard hardcodes the label name, because workflow `if` expressions can't read the config. If you rename the label, update the guard and the `release` job's step that removes the label.
 2. The `release` job checks out the PR's merge commit, publishes the packages that didn't land, then pushes tags and creates GitHub Releases. It removes the label, so re-apply it to retry again.
-3. The `reconcile` job rebuilds the open standing PR now the release's tags exist.
+3. The `reconcile` job rebuilds the open standing PR once the release's tags exist.
 
 To retry without the label, run the workflow on `main` with the PR's number as its `pr` input. In your own workflow, run `standing-pr publish --pr <number>` from the PR's merge commit.
 
@@ -32,19 +32,19 @@ Use GitHub's **"Re-run failed jobs"** on the failed workflow run. A release trig
 
 ### Roll forward
 
-Run the next release as usual; this version gets no GitHub Release. If the report lists tags to restore, restore them first, so the next changelog can link back to this one. A package that didn't publish needs a commit in its path before a release publishes it.
+Run the next release as usual; this version gets no GitHub Release. If the report lists tags to restore, restore them first, so the next changelog can link back to this one.
 
-### If you don't retry
+### Packages that didn't publish
 
-The release commit recorded the failed versions in `releasekit.versions.json`, so later releases count each package's commits from there. A package that didn't publish stays unpublished until it has new commits; its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry rather than wait.
+If you roll forward or don't retry, a package that didn't publish stays unpublished until it has new commits. The release commit recorded its version in `releasekit.versions.json`, so later releases count commits from there. Its next release then bumps on top of the unpublished version (a failed 1.3.0 is followed by 1.3.1 or 1.4.0), and its changelog lists only the newer commits. Until then, packages that depend on the unpublished version may not install, so retry if you can.
 
 ---
 
 ## A refused publish
 
-Before it creates a tag or publishes anything, `standing-pr publish` checks the merged standing PR's manifest: the release bot wrote it and nobody else made its latest edit, it parses, its override labels still match the PR, the merger has the required permission (`ci.standingPr.authorization`), and it matches the merged source. If a check fails, the publish refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It reads the PR from the GitHub API, whatever triggered it, and refuses a PR that hasn't merged or isn't the standing PR without posting a report there.
+Before it tags or publishes anything, `standing-pr publish` checks that the release manifest can be trusted ([Manifest integrity](../packages/release/docs/standing-pr.md#manifest-integrity)), that the PR's override labels still match it, and that the merger has the required permission (`ci.standingPr.authorization`). If a check fails, it refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It also refuses a PR that hasn't merged or isn't the standing PR, without posting a report there.
 
-The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit.
+The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has one from an earlier attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit.
 
 If the report says retrying won't help, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
 
@@ -52,9 +52,9 @@ If the report says retrying won't help, restore `releasekit.versions.json` and t
 git restore --source=<release commit>^ --staged --worktree -- releasekit.versions.json ':(glob)**/CHANGELOG.md'
 ```
 
-Use your changelog file's name if `changelog.file` sets another. For a package the refused release was the first release of, restore its manifest too: with no entry, its version starts from the manifest, which already holds the refused version.
+Use your changelog file's name if `changelog.file` sets another. If this was a package's first release, restore its manifest too: with no entry in the record, its version starts from the manifest, which already holds the refused version.
 
-Don't revert the rest of the release commit. Nothing of the release was published, so the next standing PR computes those versions again.
+Don't revert the rest of the release commit. Nothing was published, so the next standing PR computes those versions again.
 
 `standing-pr merge`, `release --from-draft` and a `release` refused under `enforceMergeAuthor` post the same report on the standing PR, the draft issue or the merged PR, with the recovery for that path. A refused merge put nothing on `main`, so it raises no supersede warning.
 
@@ -62,13 +62,13 @@ Don't revert the rest of the release commit. Nothing of the release was publishe
 
 ## The failure report
 
-When a publish fails or is refused, ReleaseKit posts a **failure report** so the state is visible outside the workflow logs. Where it lands depends on the release mode:
+Where the report is posted depends on the release:
 
-- **Standing-PR mode:** a comment on the merged standing PR whose manifest drove the publish.
-- **Direct or label mode:** a comment on the merged feature PR that triggered the release.
+- **Standing-PR mode:** a comment on the merged standing PR.
+- **Direct release:** a comment on the merged PR that triggered it.
 - **Manual dispatch (no PR):** the workflow step summary.
 
-The report contains a per-package ledger (✅ published / ⏭ skipped / ❌ failed / ⏸ not attempted), the stage that failed and its error, and recovery instructions for the mode. A repeated failure updates the same report, and a later successful run flips it to **resolved**.
+It lists each package's status (✅ published / ⏭ skipped / ❌ failed / ⏸ not attempted), the stage that failed and its error, and the recovery steps. A repeated failure updates the same report, and a later successful run flips it to **resolved**.
 
 ## The supersede warning
 

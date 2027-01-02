@@ -330,7 +330,7 @@ See [Lifecycle and edge cases](../packages/release/docs/standing-pr.md#lifecycle
 3. There are releasable conventional commits (`feat:`, `fix:`) since the last release.
 4. The `update` job's logs, which print the dry-run version output.
 
-Other standing-PR symptoms are in the [guide's own table](../packages/release/docs/standing-pr.md#troubleshooting).
+Other standing-PR symptoms are in the [standing-PR guide](../packages/release/docs/standing-pr.md#troubleshooting).
 
 ---
 

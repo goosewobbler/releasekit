@@ -1,12 +1,8 @@
 # Standing Release PR
 
-Accumulate release changes in a persistent "standing" PR that auto-updates as commits land on `main`. Maintainers review and merge the PR when ready to release.
+Release changes accumulate in one "standing" PR that updates itself as commits land on `main`. Review it, and merge it when you're ready to release. To ship one change without waiting, see [Combining queued and immediate releases](#combining-queued-and-immediate-releases).
 
-- Changes accumulate in a single PR, which makes release notes and version decisions easier to review.
-- Merging controls the timing, so a release can wait for business or product goals.
-- It coexists with label-triggered direct releases: see [Combining queued and immediate releases](#combining-queued-and-immediate-releases).
-
-This guide goes from setup, through securing the PR, to using it and its edge cases. Which parts of the PR's body are read back, and what an edit to each does, is in [The standing-PR body is an interface](../../../docs/standing-pr-body.md).
+[The standing-PR body is an interface](../../../docs/standing-pr-body.md) says which parts of the PR's body are read back, and what editing each one does.
 
 ---
 
@@ -25,7 +21,7 @@ POST /repos/owner/repo/pulls - 403
 GitHub Actions is not permitted to create or approve pull requests.
 ```
 
-The `pull-requests: write` permission in the workflow is necessary but not sufficient — this is a separate org/repo-level toggle. The same toggle also lets workflow tokens approve pull requests: see [Workflow token approvals](#workflow-token-approvals).
+The workflow's `pull-requests: write` permission isn't enough on its own. This setting also lets workflow tokens approve pull requests: see [Workflow token approvals](#workflow-token-approvals).
 
 **Workflow permissions** (in the workflow YAML): the workflow grants none, and each job names its own. The jobs that write (`update`, `release`, `immediate` and `reconcile`) get:
 
@@ -102,11 +98,9 @@ The jobs use two concurrency groups, and GitHub replaces a group's queued job wi
 
 ## Keeping CI off the standing PR
 
-Every `standing-pr update` force-pushes the release branch (`release/next`), which is a `pull_request: synchronize` on the open standing PR. If your build/test CI triggers on `pull_request` (the usual `[opened, synchronize, reopened]`), **it re-runs the whole matrix on every update** — each feeder merge, and each checkbox toggle that changes the selection. On a large cross-platform matrix that's dozens of jobs per update, all wasted: the release branch only ever carries version bumps and regenerated changelogs on top of `main`, whose code was already validated on each feeder PR and is validated again on push to `main` when the standing PR merges.
+Every `standing-pr update` force-pushes the release branch (`release/next`), which is a `pull_request: synchronize` event on the open standing PR. If your build and test CI triggers on `pull_request`, **the whole matrix re-runs on every update**: each feeder merge, and each checkbox change that alters the selection. Those runs are wasted. The branch only adds version bumps and changelogs to `main`, whose code was tested on each feeder PR and is tested again when the standing PR merges.
 
-Path or change-detection filters won't save you — a release commit touches version files and changelogs across **every** releasing package, so it reads as "everything changed" and fans the matrix out regardless.
-
-`[skip ci]` is **not** the lever: the standing PR's single prep commit deliberately omits it. A squash-merge inherits that commit's message onto `main`, where `[skip ci]` would suppress the publish workflow — so the skip has to live in your CI's triggers, not the commit. Exempt the branch with a head-ref guard:
+Path filters don't help, because a release commit touches version files and changelogs in **every** releasing package. Nor can the standing PR's commit carry `[skip ci]`: a squash merge inherits its message, which would suppress the publish workflow on `main`. Exempt the branch in your CI workflow instead:
 
 ```yaml
 # In your build/test workflow (e.g. ci.yml)
@@ -117,15 +111,15 @@ jobs:
     # ...
 ```
 
-`github.head_ref` is set only for `pull_request` events (it's empty on `push: main`), so your main-branch CI is unaffected. Apply the guard wherever it gates the rest of the run — a single change-detection / entry job that everything else `needs` is the cleanest single point; otherwise guard each job. There's no `on:`-level lever for this: `on.pull_request.branches` filters by the PR's **base** branch (the merge target, `main`), not its head, so a job-level `if` is the only way to target the release branch. (`release/` matches the default `ci.standingPr.branch` of `release/next`; adjust the prefix if you changed it.)
+`github.head_ref` is set only for `pull_request` events, so CI on `main` is unaffected. If every job `needs` one entry job, such as change detection, guard that one; otherwise guard each job. `on.pull_request.branches` can't do this, because it filters by the PR's **base** branch. `release/` matches the default `ci.standingPr.branch`, `release/next`; change it if yours differs.
 
-Skipping entirely is the recommended default — the merge to `main` re-runs CI anyway. If you want a cheap safety net on the release branch, keep a fast lint/typecheck job and guard only the heavy build/e2e legs.
+For a cheap safety net on the release branch, leave a fast lint or typecheck job unguarded.
 
 ## How it works
 
 1. **Update → PR:** On every push to `main`, `standing-pr update` runs a dry-run version analysis of the commits since each package's last release. If there are releasable changes, it force-resets `release/next` from `main`, writes the version bumps and regenerated changelogs, force-pushes, and creates or updates the standing PR with the version table and notes.
-2. **Merge → publish:** Maintainers merge the standing PR when ready. The merge's push to `main` starts the `release` job, which checks out the merge commit, reads the release manifest from the bot's PR comment and publishes the packages. It does not re-run the version-bump computation, but it does **validate the manifest against the merged source** before publishing anything (see [Manifest integrity](#manifest-integrity)), so the publish reflects exactly what was reviewed and merged. The `reconcile` job then runs `standing-pr update --reconcile`, so prereleases that just shipped are offered for graduation without waiting for the next push.
-3. **Recurring re-evaluation:** The hourly `schedule` trigger re-runs `update`, which is essentially free when nothing has changed but advances the `minAge` countdown so the status check transitions from `pending` to `success` as time passes.
+2. **Merge → publish:** Maintainers merge the standing PR when ready. The merge's push to `main` starts the `release` job, which checks out the merge commit, reads the release manifest from the bot's PR comment and publishes the packages. It doesn't compute the versions again: it checks the manifest against the merged source ([Manifest integrity](#manifest-integrity)), then publishes what was reviewed. The `reconcile` job then runs `standing-pr update --reconcile`, so prereleases that just shipped are offered for graduation without waiting for the next push.
+3. **Recurring re-evaluation:** The hourly `schedule` trigger re-runs `update`, so the `minAge` status check turns from `pending` to `success` as time passes.
 
 Release notes go to the GitHub release only: `notes.releaseNotes.file` isn't supported in standing-PR mode.
 
@@ -135,11 +129,11 @@ Use `release:graduate` and `channel:prerelease` labels on **the standing PR itse
 
 ## Securing the standing PR
 
-The standing PR is a **release-control surface**, not just a PR. Its release labels (`bump:*`, `scope:*`, `channel:*`, `release:with-prerequisites`) and selection checkboxes decide *what* publishes, and **merging it is the publish**. But GitHub maps all of that onto coarse repo roles: anyone with **Triage** can apply labels, anyone with **Write** can merge. GitHub itself can't express "Triage, but not release-steering," can't restrict labels per-label, can't hide the PR from some actors, and can't gate checkbox edits.
+The standing PR is a **release-control surface**, not just a PR. Its release labels (`bump:*`, `scope:*`, `channel:*`, `release:with-prerequisites`) and selection checkboxes decide *what* publishes, and **merging it is the publish**. But GitHub maps all of that onto coarse repo roles: anyone with **Triage** can apply any label and edit the checkboxes, and anyone with **Write** can merge.
 
 So control is enforced in two places:
 
-- **Selection + release labels** — enforced *in code* by ReleaseKit, because GitHub can't. The next update, whatever triggers it, reverts an unauthorized edit to the checkboxes or release labels and posts a notice; [Who can change what](../../../docs/standing-pr-body.md#who-can-change-what) has the rules. This is opt-in hardening for teams that delegate triage.
+- **Selection + release labels** — enforced *in code* by ReleaseKit, because GitHub can't. The next update, whatever triggers it, reverts an unauthorized edit to the checkboxes or release labels and posts a notice; [Who can change what](../../../docs/standing-pr-body.md#who-can-change-what) has the rules. It's opt-in, for teams that delegate triage.
 - **Merge (= publish)** — enforced by a **GitHub branch ruleset** (the primary gate, since merge is the privileged action) plus a publish-time **author check** (`enforceMergeAuthor`, defense-in-depth behind the ruleset).
 
 ### The `authorization` config
@@ -175,13 +169,13 @@ With `authorization` configured (threshold `admin` shown):
 
 ### Branch rulesets (the merge gate)
 
-The in-code gates keep the *manifest* clean, but the merge itself is a GitHub action — gate it with two **repository rulesets** (Settings → Rules → Rulesets). Create them once, by hand or via your IaC/Terraform; they're repo policy and want an admin to apply deliberately.
+The in-code gates keep the *manifest* clean, but the merge itself is a GitHub action — gate it with two **repository rulesets** (Settings → Rules → Rulesets). An admin creates them once, in GitHub's settings or through Terraform with an admin-scoped token.
 
 > **Rulesets require the right plan.** They're available on **public** repositories on any plan, and on **private** repositories only with **GitHub Pro / Team / Enterprise** — a private repo on Free has no rulesets at all.
 
 **1. Lock the release branch** — target `release/next` (your `ci.standingPr.branch`). Enable **Restrict creations**, **Restrict updates**, and **Restrict deletions** so only bypass actors can write the branch — no one else can inject a commit that would then be published. If the bypass actor is the Actions bot, that includes every workflow: see [The release App](#the-release-app-optional).
 
-> ⚠️ The release bot pushes (and force-pushes) this branch, so it **must** be on the ruleset's *Bypass list* or releases break — ReleaseKit can't infer the bot's identity for you. **Add the bot as a bypass actor before the ruleset goes `active`.** On GitHub Enterprise you can also create it in **evaluate** (dry-run) mode first, and check in *rule insights* that the bot isn't blocked. (A bypass actor's force-push is not blocked by the lock, so the standing-PR refresh keeps working.)
+> ⚠️ The release bot pushes (and force-pushes) this branch, so it **must** be on the ruleset's *Bypass list* or releases break. **Add the bot as a bypass actor before the ruleset goes `active`.** On GitHub Enterprise you can also create it in **evaluate** (dry-run) mode first, and check in *rule insights* that the bot isn't blocked. (A bypass actor's force-push is not blocked by the lock, so the standing-PR refresh keeps working.)
 
 **2. Require review on the default branch** — target `main` (or `~DEFAULT_BRANCH`). Enable **Require a pull request before merging** (≥ 1 approval), **Block force pushes**, and **Restrict deletions**. Since merging the standing PR is the publish, this gates the publish behind review. Don't rely on "≥ 1 approval" alone: see [Workflow token approvals](#workflow-token-approvals) for the settings to add.
 
@@ -200,12 +194,14 @@ None of this applies to a ruleset's bypass actors. With the example's `GITHUB_TO
 
 ### Token caveats
 
-- **`@org/team` allow-lists** need a token with **`read:org`** scope — a PAT or GitHub App, **not** the default `GITHUB_TOKEN`. Without it, the team-membership check can't be answered, and the two gate types resolve it differently: the **selection and release-label gates fail _closed_** (the actor isn't treated as authorized; their edit is reverted, with a warning), while the **publish-author gate (`enforceMergeAuthor`) fails _open_** (it warns and proceeds, because the branch ruleset is the primary merge gate — a token misconfiguration shouldn't block a legitimate release). So **don't rely on `enforceMergeAuthor` alone for team-based merge control** — set up the branch ruleset. Username and permission-threshold entries work with the default token.
-- **Creating rulesets** needs an **admin-scoped** token (or just do it in the GitHub UI as an admin).
+**`@org/team` entries in `allowedActors`** need a token with the **`read:org`** scope: a PAT or GitHub App, **not** the default `GITHUB_TOKEN`. Usernames and `requiredPermission` work with the default token. Without the scope, ReleaseKit can't check team membership:
+
+- **Selection and release-label edits fail closed:** the edit is reverted, with a warning.
+- **The merge-author check (`enforceMergeAuthor`) fails open:** it warns and publishes, because the branch ruleset is the primary gate. So don't rely on it alone for team-based merge control.
 
 ### Staleness guard
 
-The manifest records the override labels it was computed under. If the standing PR's labels are changed and it's merged before the triggered update re-runs (a narrow race), `standing-pr publish` detects that the merged PR's override labels no longer match the manifest and **refuses to publish** rather than shipping a release the labels no longer describe. So a mismatched manifest can never be released, even though merge itself isn't blocked. See [A refused publish](../../../docs/publish-recovery.md#a-refused-publish) for what to do next.
+The manifest records the override labels it was computed under. If a label changes just before the merge, too late for an update to run, the two no longer match, and `standing-pr publish` **refuses to publish**. See [A refused publish](../../../docs/publish-recovery.md#a-refused-publish) for what to do next.
 
 ### Manifest integrity
 
@@ -240,11 +236,11 @@ With the App, commits and tags are authored as its bot user, `<name>[bot]`. Push
 
 ## Label semantics in standing-pr mode
 
-Labels behave differently in standing-pr mode than in direct mode. There are two surfaces.
+In standing-PR mode, what a label does depends on which PR it's on.
 
 **1. Feeder PRs (PRs being merged into `main`)** — labels are **advisory**.
 
-`bump:*`, `scope:*`, `release:graduate`, and `channel:prerelease` on a feeder PR are shown in the preview comment so reviewers know they were noticed, but they do **not** drive behavior on merge. Bumps for the standing PR come from conventional commits across the union of queued changes; scope is global (the standing PR aggregates everything).
+`bump:*`, `scope:*`, `release:graduate`, and `channel:prerelease` on a feeder PR are shown in the preview comment so reviewers know they were noticed, but they do **not** drive behavior on merge. The standing PR's bumps come from the conventional commits of all queued changes, and it covers every changed package.
 
 **2. The standing PR itself** — labels are the **canonical override surface**.
 
@@ -260,9 +256,7 @@ A maintainer can edit labels directly on the standing PR (via the GitHub UI or `
 
 Conflicts (e.g. both `bump:patch` and `bump:major`) surface as a `pending` `releasekit/standing-pr` status check on the release branch and a workflow warning. The override is dropped (falls back to commit-driven) until the conflict is resolved by removing one of the labels.
 
-The `standing-pr update` workflow **preserves maintainer-added labels across runs** — labels you add stick until you remove them.
-
-**Why this design**: labels live in one canonical place. There's no question about which feeder PR's bump label "wins" when multiple PRs disagree — there is only the standing PR. Provenance is GitHub's own audit log (`gh pr view <n> --json events`).
+Labels you add to the standing PR stay until you remove them.
 
 > **Graduating to 1.0.0 is opt-in.** Pre-1.0, a conventional breaking change auto-bumps the 0.x minor, not `1.0.0` (see [`version.zeroMajor`](../../../docs/configuration.md#versionzeromajor)). To cut `1.0.0`, add the **`bump:major`** label to the standing PR — an explicit bump isn't held below 1.0.
 
@@ -281,7 +275,18 @@ The [release taxonomy](../../../docs/release-taxonomy.md) explains how selection
 
 ### Release units
 
-In a service-shaped monorepo you usually think *"release the tauri service and whatever ships with it,"* not package-by-package. Set [`version.primaryPackages`](../../../docs/configuration.md#version) to the packages users install (globs or exact names) and the checklist renders **release units** (except with `version.sync: true`, where everything releases together): each primary becomes a parent row with its coupled group-mates and changed prerequisites nested beneath. In the default **`streamlined`** mode you toggle one checkbox per primary — its coupled members show as read-only bullets in a collapsed pane, and unticking the primary cascades to hold back the whole unit (a member shared by two primaries keeps releasing until *both* its owners are held). A primary still anchors its unit even when it isn't bumping — common under `linked` groups, where a plugin-only change still shows the service as the parent, marked `— no change`. Switch `ci.standingPr.selection` to **`granular`** to keep an individual checkbox on every package (nested under its primary, no cascade). A changed package that is neither a primary nor one of their coupled members still renders as its own top-level checkbox — units only collapse known hierarchies, never hide a package. Enabling `version.primaryPackages` on an existing standing PR re-seeds the checklist on the next run; a coupled member you'd held back is escalated to holding its whole unit, so nothing you held back slips out.
+In a service-shaped monorepo you usually release a service and whatever ships with it, not one package at a time. Set [`version.primaryPackages`](../../../docs/configuration.md#version) to the packages users install (globs or exact names), and the checklist shows **release units**: each primary is a parent row, with its coupled group-mates and changed prerequisites beneath. With `version.sync: true` everything releases together, so there are no units.
+
+`ci.standingPr.selection` sets how a unit is ticked:
+
+- **`streamlined`** (default): one checkbox per primary. Its coupled members are read-only bullets in a collapsed pane, and unticking the primary holds back the whole unit. A member shared by two primaries keeps releasing until *both* are held back.
+- **`granular`:** a checkbox on every package, nested under its primary, with no cascade.
+
+In either mode:
+
+- A primary that isn't bumping still heads its unit, marked `— no change`. This is common in `linked` groups, where a plugin-only change still shows the service as the parent.
+- A changed package outside every unit keeps its own top-level checkbox.
+- Setting `version.primaryPackages` while a standing PR is open re-seeds the checklist on the next run. In `streamlined` mode, if you'd held back a coupled member, its whole unit is then held back.
 
 ## Graduation rows
 
@@ -296,7 +301,7 @@ A package on a prerelease line with nothing queued gets an unticked **graduate t
 
 ## Previewing and editing release notes
 
-By default the standing PR generates only changelogs — LLM release notes are produced at **publish** time, so the workflow never depends on LLM availability on every push. To review and **edit** the release notes *before* merging, label the standing PR **`release:preview-notes`** (configurable via `ci.labels.previewNotes`).
+By default the standing PR generates only changelogs — LLM release notes are produced at **publish** time, so updates don't depend on the LLM. To review and **edit** the release notes *before* merging, label the standing PR **`release:preview-notes`** (configurable via `ci.labels.previewNotes`).
 
 1. Add the label to the standing PR (`gh pr edit <n> --add-label release:preview-notes`).
 2. The update this starts writes LLM release notes into an editable **`## Release Notes`** region in the PR body, with one block per package delimited by `<!-- releasekit-notes:<package> -->` markers.
@@ -305,7 +310,7 @@ By default the standing PR generates only changelogs — LLM release notes are p
 
 Untouched notes **refresh when their changes do**: a later update regenerates a package's block only if its changelog entries, its version or the `notes.releaseNotes` config changed. A block you edited is **kept** as written, so a push to `main` while you're mid-edit won't clobber your text. To regenerate an edited block, clear it; the next update fills it again. Requires `notes.releaseNotes.llm` configured and the provider secret available to the `update` job (same as publish-time generation).
 
-This is a standing-pr-only feature — it needs a durable pre-publish artifact (the PR body) to edit. In `manual` mode, review the notes in a [release draft](../../../docs/cli.md#draft-then-dispatch-manual-mode). In `direct` mode, edit the GitHub Release, which is a draft by default.
+This works only in standing-PR mode. In `manual` mode, review the notes in a [release draft](../../../docs/cli.md#draft-then-dispatch-manual-mode). In `direct` mode, edit the GitHub Release, which is a draft by default.
 
 > **Edit race:** a standing-PR update reads the live PR body, merges your edits, and rewrites it. An edit saved between that read and rewrite is lost. This is rare; re-apply the edit if it happens.
 
@@ -315,7 +320,7 @@ Ticking a checkbox or changing a label on the standing PR re-runs `standing-pr u
 
 > 🔄 **Updating the release PR** to reflect your change… ([run details](#))
 
-- **Reactive events only.** The banner goes up on `workflow_dispatch` runs, which is how the relay delivers label and checkbox changes; push and schedule updates aren't interactive. It lands after the relay, checkout and install, not within seconds.
+- **Reactive events only.** The banner goes up on `workflow_dispatch` runs, which is how the relay delivers label and checkbox changes; push and schedule updates don't show one.
 - **Self-clearing.** A successful rebuild regenerates the body without the banner. A run that fails or exits without rewriting the body removes its banner on the way out. A cancelled run can't: the run that cancelled it replaces the banner with its own and clears that.
 - **One per PR.** The banner's marker carries the run ID: a run replaces any banner already in the body, and only ever clears its own.
 - **Best-effort.** A failed banner read or write warns and never fails the update. The banner is still a body edit, so a tick saved between its read and write can be lost.
@@ -331,7 +336,7 @@ One workflow file, `standing-pr.yml`, handles both. A PR merged without `release
 | Situation | Action |
 |-----------|--------|
 | Routine feature — batch with others | Merge PR without a label. Bumps come from conventional commits. |
-| Critical fix that needs to ship now | Add `release:immediate` (optionally `+ bump:patch`) to the PR. |
+| Critical fix that needs to ship now | Add `release:immediate`, and optionally `bump:patch`, to the PR. |
 | Adjust the standing PR's bump magnitude | Add `bump:major` (etc.) to the standing PR itself; the next update applies it. |
 | Promote **all** accumulated prereleases to stable | Add `release:graduate` to the standing PR and merge it. |
 | Promote **one** prerelease package to stable (others stay prerelease) | Add `graduate:<package>` to the standing PR (e.g. `graduate:@scope/core`); others keep advancing their line. |
@@ -365,7 +370,7 @@ In `standing-pr.yml`, the merge's push starts:
 - **No releasable commits since last release:** the standing PR is closed with an explanatory comment. A new one opens when releasable commits land. While any package is on a prerelease line, it stays open with only graduation rows instead, and its status check stays `pending` until one is ticked.
 - **A release still publishing:** an update waits while `main` holds a release whose tags aren't on the remote yet, so it can't bump on top of the untagged versions. The `reconcile` job rebuilds the standing PR once they exist. An update goes ahead anyway if that release's publish posted a failure report, or, with a warning, two hours after it landed.
 - **Dependabot and other `chore` commits:** trigger the workflow. Under `conventionalcommits` (the default) they aren't releasable on their own: they join an existing standing PR, or the workflow no-ops. Under `angular`, which releases at least a patch for any commit, they open a standing PR proposing a patch.
-- **Coexistence with label-driven releases:** safe by design. The label-driven path publishes immediately and writes a `chore: release …` commit, with a CI-skip marker, which the standing PR's skip-pattern guard (`release.ci.skipPatterns`, default `["chore: release "]`) recognises, so that commit's push doesn't update the standing PR. The `reconcile` job rebuilds the standing PR instead, and once the release is tagged, scheduled runs, label changes and checkbox edits update it as usual.
+- **Coexistence with label-driven releases:** the label-driven path publishes immediately and writes a `chore: release …` commit, with a CI-skip marker, which the standing PR's skip-pattern guard (`release.ci.skipPatterns`, default `["chore: release "]`) recognises, so that commit's push doesn't update the standing PR. The `reconcile` job rebuilds the standing PR instead, and once the release is tagged, scheduled runs, label changes and checkbox edits update it as usual.
 - **CI concurrency caveat:** if `ci.yml` uses `cancel-in-progress: true` on the `main` branch concurrency group, sequential merges will cancel each other's CI. Any release workflow gated on `workflow_run` completion will then silently skip for the cancelled run. Use a per-SHA group for push events:
 
   ```yaml
@@ -387,7 +392,7 @@ Add the **`release:retry`** label to the **merged** standing PR. [Recovering fro
 |---|---|
 | `403 — GitHub Actions is not permitted to create or approve pull requests` | Repo setting not enabled. See [Setup requirements](#setup-requirements). |
 | Standing PR keeps closing, or shows only graduation rows while changes are queued | `minPackages` is set higher than the current change count. Either lower the threshold or wait for more package changes to accumulate. |
-| Every standing-PR update re-runs my whole build matrix | Your CI triggers on `pull_request` and isn't exempting the release branch. Add a head-ref guard — see [Keeping CI off the standing PR](#keeping-ci-off-the-standing-pr). `[skip ci]` can't be used here (it would suppress publish on merge). |
+| Every standing-PR update re-runs my whole build matrix | Your CI doesn't exempt the release branch. See [Keeping CI off the standing PR](#keeping-ci-off-the-standing-pr). |
 | Standing PR ignores my `bump:*` label on a feeder PR | By design — feeder labels are advisory in standing-pr mode. Add the label to the standing PR itself, or use `release:immediate` to bypass the queue. |
 | Standing PR shows `pending` status `Conflicting bump labels…` | Two conflicting labels on the standing PR (e.g. `bump:patch` + `bump:major`). Remove one and re-run `standing-pr update`. |
 | Update fails with `Release manifest comment is N characters, too long for GitHub's 65536-character comment limit` | The release's changelogs are too long to store on the PR, usually from graduating many packages at once. Untick some graduation rows or packages and release them in batches. |
