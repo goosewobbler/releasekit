@@ -175,7 +175,7 @@ See the [package docs](#documentation) for the full option reference.
 
 **Help**
 - [Troubleshooting](./docs/troubleshooting.md) — symptom-indexed error guide
-- [Recovering from a failed publish](./docs/publish-recovery.md) — partial publishes, failed tag pushes and refused publishes
+- [Recovering from a failed publish](./docs/publish-recovery.md) — when to retry, roll forward or restore the version record
 - [LLM providers](./packages/notes/docs/llm-providers.md) — OpenAI, Anthropic, Ollama setup
 - [GitHub Releases](./packages/publish/docs/github-releases.md) — release body options
 

@@ -1,30 +1,18 @@
 # Recovering from a failed publish
 
-ReleaseKit never rewrites history to undo a failed publish: you either retry the same release or roll forward with the next one. A later run skips versions already on the registry. Don't delete a tag whose version was published.
+ReleaseKit posts a [failure report](#the-failure-report) on the PR behind the release, or in the workflow summary. Start there: it shows what was published, and gives the steps for that release. This page explains them.
 
-Start from what you see:
-
-| What you see | Go to |
-|---|---|
-| A package failed to publish, or the release commit couldn't be pushed | [A partial publish](#a-partial-publish) |
-| A direct release pushed its commit, but not its tags | [A failed tag push](#a-failed-tag-push) |
-| A standing-PR publish couldn't push its tags | [Retry a standing-PR publish](#retry-a-standing-pr-publish) |
-| `standing-pr publish` refused, and nothing was tagged or published | [A refused publish](#a-refused-publish) |
-| The release's tag is already on the remote at another commit | [Tag vX.Y.Z already exists on the remote](./troubleshooting.md#tag-vxyz-already-exists-on-the-remote) |
-
-If branch protection or a ruleset rejected a push, fix the workflow's push access first ([Protected branch update failed](./troubleshooting.md#protected-branch-update-failed)), or it fails the same way again.
-
-ReleaseKit also posts a [failure report](#the-failure-report) with the state of each package and the steps for that release. The order in which things are published and pushed is in [Publish order and partial failure](./architecture.md#publish-order-and-partial-failure).
+ReleaseKit never rewrites history to undo a failed publish: you either retry the same release or roll forward with the next one. A retry skips versions already on the registry. Don't delete a tag whose version was published.
 
 ---
 
-## A partial publish
+## Retry or roll forward
 
-What to do depends on how the release ran:
+Fix the cause first. The next step depends on whether the release commit reached the remote ([publish order](./architecture.md#publish-order-and-partial-failure)):
 
-- **Standing-PR mode:** the merge already put the version commit on `main`. [Retry with `release:retry`](#retry-a-standing-pr-publish).
-- **Direct release, batch mode** (one shared tag): nothing was pushed, and the version commit is still local to the failed run. [Re-run it](#retry-a-direct-release): once every package is published, the run pushes the branch and tags and creates the GitHub Releases.
-- **Direct release, per-package mode** (each update has its own tag): if nothing was pushed, [re-run it](#retry-a-direct-release). Otherwise the release commit and the tags of the packages that published are already on the remote, with no GitHub Release, so roll forward with the next release. It bumps a package only once it has new commits, so a package that didn't publish needs a commit in its path first.
+- **Standing-PR mode:** the merge already put it on `main`. [Retry with `release:retry`](#retry-a-standing-pr-publish).
+- **Direct release, commit not pushed:** [re-run it](#retry-a-direct-release).
+- **Direct release, commit pushed:** [roll forward](#roll-forward). A re-run fails every time, because its new release commit can't be pushed over this one.
 
 ### Retry a standing-PR publish
 
@@ -42,7 +30,9 @@ A successful retry marks the failure report resolved and clears the [supersede w
 
 Use GitHub's **"Re-run failed jobs"** on the failed workflow run. A release triggered by `workflow_run` skips on a re-run once the branch has moved past the commit its CI run tested; dispatch the release workflow instead ([merged-PR labels](./cli.md#merged-pr-labels)).
 
-If the release commit's push was rejected because the branch moved during the run, a re-run starts from the old commit and is rejected too. Start a new release run from the branch's tip instead, with the bump and scope the PR's labels asked for, since a dispatched run ignores labels. If it computes the same version, packages already on the registry are skipped: changes merged since the failed run are in that version's changelog, but not in the published package.
+### Roll forward
+
+Run the next release as usual; this version gets no GitHub Release. If the report lists tags to restore, restore them first, so the next changelog can link back to this one. A package that didn't publish needs a commit in its path before a release publishes it.
 
 ### If you don't retry
 
@@ -50,24 +40,11 @@ The release commit recorded the failed versions in `releasekit.versions.json`, s
 
 ---
 
-## A failed tag push
-
-In a direct release, in either mode, the branch is pushed before the tags. If the tag push fails, the release commit is on the remote without its tags. A re-run fails every time, because its new release commit can't be pushed over this one.
-
-Roll forward with the next release; this version gets no GitHub Release. Before that release, restore the tags with the commands from the failure report, so its changelog can link back to this one.
-
-In per-package mode, the packages after the failed push weren't published. Each needs a commit in its path before a release publishes it.
-
----
-
 ## A refused publish
 
 Before it creates a tag or publishes anything, `standing-pr publish` checks the merged standing PR's manifest: the release bot wrote it and nobody else made its latest edit, it parses, its override labels still match the PR, the merger has the required permission (`ci.standingPr.authorization`), and it matches the merged source. If a check fails, the publish refuses. The version bumps and changelogs are on `main` from the merge, but nothing is tagged or published. It reads the PR from the GitHub API, whatever triggered it, and refuses a PR that hasn't merged or isn't the standing PR without posting a report there.
 
-The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit. The exceptions, which you can [retry](#retry-a-standing-pr-publish):
-
-- **GitHub couldn't be read,** or didn't give the PR's merge commit: retry once the API is reachable.
-- **The run wasn't on the PR's merge commit:** check that commit out, then retry.
+The refusal posts the failure report on the PR, with 0 packages published and the reason, unless the PR already has a report from an earlier publish attempt. The report says whether a retry can help. It usually can't, because a retry reads the same manifest and merged commit.
 
 If the report says retrying won't help, restore `releasekit.versions.json` and the changelogs to their state before the refused release, in a commit of its own:
 
