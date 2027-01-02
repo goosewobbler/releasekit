@@ -224,7 +224,7 @@ Every `ci.*` key, including the label names under `ci.labels`, is in the [config
 
 Both modes support `release:graduate` and `channel:prerelease`. `release:graduate` alone graduates any prerelease packages to their stable base version and skips packages that are already stable — no bump label required (it's a standalone release-flow trigger). `channel:prerelease` makes the release a prerelease; with the `label` trigger it also needs a `bump:*` label.
 
-> **Standing-pr strategy is different.** When `releaseStrategy: "standing-pr"`, labels on **feeder PRs** are advisory only — the standing PR itself is the canonical override surface (add `bump:major` etc. to the standing PR to drive the next release). To bypass the queue and ship one PR directly, label it `release:immediate`. See [CI setup → Label semantics in standing-pr mode](./docs/ci-setup.md#label-semantics-in-standing-pr-mode).
+> **Standing-pr strategy is different.** When `releaseStrategy: "standing-pr"`, labels on **feeder PRs** are advisory only — the standing PR itself is the canonical override surface (add `bump:major` etc. to the standing PR to drive the next release). To bypass the queue and ship one PR directly, label it `release:immediate`. See [Label semantics in standing-pr mode](./docs/standing-pr.md#label-semantics-in-standing-pr-mode).
 
 #### Release Strategy
 
@@ -286,7 +286,7 @@ When `releaseStrategy: "standing-pr"`, the `ci.standingPr` block tunes the bot-m
 }
 ```
 
-See [CI setup — Standing Release PR](./docs/ci-setup.md#standing-release-pr) for prerequisites (required GitHub repo setting, secrets), lifecycle behaviour, and troubleshooting. The workflow is [`examples/ci/standing-pr`](../../examples/ci/standing-pr/standing-pr.yml).
+See the [standing release PR guide](./docs/standing-pr.md) for prerequisites (required GitHub repo setting, secrets), lifecycle behaviour, and troubleshooting. The workflow is [`examples/ci/standing-pr`](../../examples/ci/standing-pr/standing-pr.yml).
 
 ### PR Preview
 
@@ -303,7 +303,8 @@ Copy [`examples/ci/release-preview/release-preview.yml`](../../examples/ci/relea
 ## Documentation
 
 **Getting Started**
-- [CI Setup](./docs/ci-setup.md) — how each CI setup works, including the standing PR
+- [CI Setup](./docs/ci-setup.md) — how each CI setup works
+- [Standing release PR](./docs/standing-pr.md) — setting up, securing and using the standing PR
 - [CI examples](../../examples/README.md) — the workflows, validated in CI
 
 ## License

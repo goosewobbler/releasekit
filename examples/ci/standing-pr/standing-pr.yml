@@ -6,17 +6,17 @@
 # the pull-requests: write permission below is necessary but not sufficient.
 # The toggle also lets any workflow token approve PRs. Before relying on a
 # "≥ 1 approval" ruleset, see
-# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/ci-setup.md#workflow-token-approvals
+# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/standing-pr.md#workflow-token-approvals
 #
 # One-time environment (REQUIRED): Settings -> Environments -> New environment
 # `release`, with deployment branches restricted to `main` and no required
 # reviewers. Every job that writes runs in it, updates included, so registry
 # secrets and the optional GitHub App's secrets reach only runs on `main`. See
-# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/ci-setup.md#the-release-environment
+# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/standing-pr.md#the-release-environment
 #
 # Exempt the release branch (release/*) from your build/test CI, or every update
 # re-runs your whole matrix. See
-# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/ci-setup.md#keeping-ci-off-the-standing-pr
+# https://github.com/goosewobbler/releasekit/blob/main/packages/release/docs/standing-pr.md#keeping-ci-off-the-standing-pr
 name: Standing Release PR
 
 on:

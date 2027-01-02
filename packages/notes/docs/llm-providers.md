@@ -2,6 +2,8 @@
 
 `@releasekit/notes` can use an LLM to shape release notes: rewrite and group their entries, add a summary, or write prose. `CHANGELOG.md` is always rendered from the commit-derived entries. All LLM configuration lives under `notes.releaseNotes.llm` in `releasekit.config.json`.
 
+This page covers providers, models and authentication. For what each task does and how to tune it, see [LLM-enhanced release notes](./llm-release-notes.md#tasks).
+
 ## Supported Providers
 
 | Provider key | Service | Auth |
@@ -119,136 +121,6 @@ For self-hosted or third-party OpenAI-compatible APIs (LM Studio, vLLM, Azure Op
 ```
 
 Set `baseURL` to the endpoint's base path and `model` to the model ID accepted by that endpoint. If the endpoint needs a key, set `OPENAI_API_KEY`, store one with `releasekit-notes auth openai-compatible`, or set `"apiKey": "{env:MY_KEY}"`.
-
----
-
-## LLM Tasks
-
-Tasks are configured under `llm.tasks`. Multiple tasks can be enabled simultaneously.
-
-### `enhance`
-
-Rewrites each entry description in the release notes to be clearer and more user-facing.
-
-**Input:** `"fix: npe in auth middleware when token is null"`
-**Output:** `"Fix crash during authentication when no token is provided"`
-
-```json
-{ "tasks": { "enhance": true } }
-```
-
-Entry descriptions are processed in parallel (default concurrency: `5`). Adjust with `concurrency`:
-
-```json
-{ "concurrency": 3 }
-```
-
-When `enhance` and `categorize` are both enabled, the pipeline runs a single combined `enhanceAndCategorize` call - see [Combined enhance + categorize](#combined-enhance--categorize). The combined call also generates scope assignments and the `leadIn` phrases behind the built-in renderer's `**leadIn**: description` formatting; `enhance` alone produces neither. Routine fixes and bumps receive no `leadIn`.
-
-### `summarize`
-
-Generates a 2–3 sentence summary of the entire release, added to the template context as `enhanced.summary`. The built-in renderer prints it above the entries, unless `releaseNotes` prose replaces them.
-
-```json
-{ "tasks": { "summarize": true } }
-```
-
-### `categorize`
-
-Groups entries into user-friendly categories rather than conventional commit types. The result is available in release-notes templates as `sections`.
-
-```json
-{ "tasks": { "categorize": true } }
-```
-
-**Default categories** (used when `categories` is not configured):
-
-| Name | Description |
-|------|-------------|
-| `New` | New features and capabilities |
-| `Changed` | Changes to existing functionality |
-| `Fixed` | Bug fixes |
-| `Developer` | Internal changes: CI, tooling, dependencies, refactoring |
-
-Provide a custom list to override the defaults:
-
-```json
-{
-  "tasks": { "categorize": true },
-  "categories": [
-    { "name": "New Features", "description": "New user-facing functionality" },
-    { "name": "Bug Fixes", "description": "Corrections to existing behaviour" },
-    { "name": "Under the Hood", "description": "Internal changes users may not notice" }
-  ]
-}
-```
-
-Control the render order of categories with `categoryOrder`. The `Breaking` category is always pinned first even if omitted:
-
-```json
-{ "categoryOrder": ["Breaking", "New", "Fixed", "Changed", "Developer"] }
-```
-
-### `releaseNotes`
-
-Generates complete prose release notes for the version — suitable for a GitHub release body. It becomes the GitHub release body unless `publish.githubRelease.body` is `"changelog"`, `"generated"` or `"none"`.
-
-```json
-{ "tasks": { "releaseNotes": true } }
-```
-
-You don't need `file` configured for this task: the text reaches the GitHub release without it.
-
-### Links section
-
-When LLM categorisation is active, you can configure the built-in renderer to append a links section (migration guides, changelogs, etc.) to each release. It's configured on [`notes.releaseNotes.links`](../../../docs/configuration.md#notesreleasenoteslinks), not inside `llm`.
-
----
-
-## Combined enhance + categorize
-
-When both `enhance: true` and `categorize: true` are set, the pipeline makes a **single LLM call** (`enhanceAndCategorize`) that rewrites descriptions, assigns categories, generates `leadIn` phrases and identifies scopes, all in one pass. This is more efficient than two sequential calls and is the recommended configuration when using both tasks.
-
-```json
-{ "tasks": { "enhance": true, "categorize": true } }
-```
-
-To customise the prompt for the combined call, use the `enhanceAndCategorize` key in `prompts.instructions`. The standalone `enhance` key applies only when `categorize` is disabled:
-
-```json
-{
-  "llm": {
-    "prompts": {
-      "instructions": {
-        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for additive changes.",
-        "enhance": "Applied only when categorize is not enabled."
-      }
-    }
-  }
-}
-```
-
----
-
-## Prompt Customisation
-
-`prompts.instructions` appends extra text to the built-in system prompt for a task. The structured output contract is preserved, so this is safe to use with all tasks.
-
-```json
-{
-  "llm": {
-    "prompts": {
-      "instructions": {
-        "enhance": "Write in a friendly tone for non-technical users. Keep entries under 15 words.",
-        "enhanceAndCategorize": "Prefer 'New' over 'Changed' for purely additive changes.",
-        "releaseNotes": "Start with a one-sentence headline, then group changes by theme."
-      }
-    }
-  }
-}
-```
-
-If you need fully custom output formatting, use the [templates system](./templates.md) instead — release-notes templates get the result after all LLM tasks have run.
 
 ---
 

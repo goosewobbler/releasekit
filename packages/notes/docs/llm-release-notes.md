@@ -366,7 +366,7 @@ Links are de-duplicated by URL. Explicit `items` take precedence over discovered
 
 ## Prompt customisation
 
-Add to the built-in prompt for any task with `prompts.instructions`. The string is appended to that task's system prompt.
+Add to the built-in prompt for any task with `prompts.instructions`. The string is appended to that task's system prompt, and the structured output contract is kept.
 
 ```json
 {
@@ -385,6 +385,8 @@ Add to the built-in prompt for any task with `prompts.instructions`. The string 
 ```
 
 `enhanceAndCategorize` applies when both tasks are on. `enhance` applies when `categorize` is off, and to bundled release notes.
+
+For fully custom output formatting, use [templates](./templates.md) instead: release-notes templates get the result after all LLM tasks have run.
 
 ---
 

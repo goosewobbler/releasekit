@@ -135,7 +135,7 @@ For other setups, see [`examples/`](../examples/README.md) (which also covers np
 
 - Label-based triggers (release only when a PR has a `bump:patch/minor/major` label)
 - npm OIDC trusted publishing (no `NPM_TOKEN` secret required)
-- A standing release PR
+- A [standing release PR](../packages/release/docs/standing-pr.md)
 - PR preview comments
 - Prerelease workflows
 
@@ -147,7 +147,8 @@ If you use the [label-based trigger](../packages/release/docs/ci-setup.md#label-
 
 - **[Architecture](./architecture.md)** — pipeline design, mental model, and how everything fits together
 - **[Release taxonomy](./release-taxonomy.md)** — groups vs prerequisites vs selection, for monorepos with coupled packages
-- **[CI setup guide](../packages/release/docs/ci-setup.md)** — how each CI setup works, including the standing PR; the workflows are in [`examples/`](../examples/README.md)
+- **[CI setup guide](../packages/release/docs/ci-setup.md)** — how each CI setup works; the workflows are in [`examples/`](../examples/README.md)
+- **[Standing release PR](../packages/release/docs/standing-pr.md)** — queue changes in one PR, and merge it to publish
 - **[CLI reference](./cli.md)** — every command and flag
 - **[Configuration reference](./configuration.md)** — all `releasekit.config.json` options
 - **[Troubleshooting](./troubleshooting.md)** — symptom-indexed error guide
